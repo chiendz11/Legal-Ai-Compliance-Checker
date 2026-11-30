@@ -81,10 +81,10 @@ class PdfDocumentIntelligence:
             and all(p.readable and p.text.strip() for p in document.pages)
         )
         pipeline += f"|complete-draft={complete_draft}"
-        version = extraction_version(document.source_sha256, pipeline)
+        version = extraction_version(document.source_sha256, pipeline, max_chars=3000)
         hop_dong_id = case.hop_dong_id
 
-        chunks = chunk_document(document, hop_dong_id=hop_dong_id, version=version)
+        chunks = chunk_document(document, hop_dong_id=hop_dong_id, version=version, max_chars=3000)
         citations = extract_citations(chunks, version=version, document=document)
         profile = extract_profile(
             chunks,
@@ -101,14 +101,20 @@ class PdfDocumentIntelligence:
             )
             # Bind IDs to the actual semantic output, not just a mutable model tag.
             version = extraction_version(
-                document.source_sha256, pipeline + "|" + semantic_result.fingerprint
+                document.source_sha256, pipeline + "|" + semantic_result.fingerprint, max_chars=3000
             )
             original_ids = [chunk.doan_id for chunk in chunks]
-            chunks = chunk_document(document, hop_dong_id=hop_dong_id, version=version)
+            chunks = chunk_document(
+                document, hop_dong_id=hop_dong_id, version=version, max_chars=3000
+            )
             mapping = dict(zip(original_ids, [c.doan_id for c in chunks], strict=True))
             semantic_result.proposals = [
                 row.model_copy(update={"source_id": mapping[row.source_id]})
                 for row in semantic_result.proposals
+            ]
+            semantic_result.regime_proposals = [
+                row.model_copy(update={"source_id": mapping[row.source_id]})
+                for row in semantic_result.regime_proposals
             ]
             semantic_result.diagnostics = [
                 {

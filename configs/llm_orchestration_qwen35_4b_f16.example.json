@@ -1,0 +1,18 @@
+t{
+  "mode": "workload",
+  "deployment": "qwen35_4b_f16",
+  "run": { "calls": 486, "tokens": 7900000, "seconds": 5700 },
+  "limits": {
+    "c02": { "calls": 2, "tokens": 8192, "seconds": 40 },
+    "semantic": { "calls": 180, "tokens": 3100000, "seconds": 2100 },
+    "full_review": { "calls": 220, "tokens": 3600000, "seconds": 2500 },
+    "adverse_recheck": { "calls": 24, "tokens": 250000, "seconds": 240 },
+    "micro_nlg": { "calls": 20, "tokens": 130000, "seconds": 100 },
+    "recovery": { "calls": 24, "tokens": 600000, "seconds": 450 },
+    "c11": { "calls": 16, "tokens": 65536, "seconds": 240 }
+  },
+  "tokenizer_path": "../data/private/llm_orchestration/qwen35-tokenizer.json",
+  "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+  "margin": 32,
+  "optional_c11_borrow": false
+}

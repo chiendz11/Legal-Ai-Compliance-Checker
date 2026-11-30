@@ -6,6 +6,8 @@ from dataclasses import replace
 
 import httpx
 import pytest
+from test_document_service import PDF, FakeStorage, _case
+
 from legal_checker.api.dependencies import document_semantic_extractor
 from legal_checker.core.config import Settings
 from legal_checker.modules.documents.chunker import chunk_document
@@ -25,7 +27,6 @@ from legal_checker.modules.documents.semantic_extractor import (
 )
 from legal_checker.modules.documents.service import PdfDocumentIntelligence
 from legal_checker.shared.contracts.common import Context
-from test_document_service import PDF, FakeStorage, _case
 
 DIGEST = "b" * 64
 CONTEXT = Context(
@@ -414,3 +415,46 @@ def test_quantity_with_copied_unit_is_normalized_without_conversion(value, quote
 def test_explicit_mismatched_unit_is_rejected(value, quote, field):
     with pytest.raises(ValueError):
         normalize(FactProposal(field=field, value=value, quote=quote, source_id="D"))
+
+
+def test_regime_clauses_populate_profile_and_scope_resolver_accepts_arbitration(tmp_path):
+    from legal_checker.modules.applicable_law.scope_resolver import get_field
+
+    class RegimeModel(Model):
+        def complete(self, context, payload, schema, instructions):
+            self.calls += 1
+            text = payload["text"]
+            return {
+                "model": self.options.model,
+                "done": True,
+                "done_reason": "stop",
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "facts": [
+                                {
+                                    "field": payload["requested_fields"][0],
+                                    "value": "KHONG",
+                                    "quote": text,
+                                    "source_id": payload["source_id"],
+                                }
+                            ]
+                        },
+                        ensure_ascii=False,
+                    )
+                },
+            }
+
+    chunks, profile = source(
+        "Mọi tranh chấp sẽ được giải quyết bằng thương lượng hoặc khởi kiện tại Tòa án nhân dân."
+    )
+    extractor = SemanticDocumentExtractor(
+        RegimeModel(),
+        tmp_path,
+        SemanticOptions(max_calls=4, regime_fields=("co_thoa_thuan_trong_tai",)),
+    )
+    result = run(extractor, chunks, profile)
+    assert len(result.regime_proposals) == 1
+    merged = extractor.merge(profile, chunks, result, "r15")
+    assert merged.profile.co_thoa_thuan_trong_tai is False
+    assert get_field(merged, "co_thoa_thuan_trong_tai").value == "KHONG"

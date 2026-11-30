@@ -46,12 +46,19 @@ def add_review_candidates(
             if chunk_id in found:
                 row = found[chunk_id]
                 index = updated.index(row)
-                updated[index] = row.model_copy(
+                new_rank = row.thu_hang
+                if score_key == "consistency_context" and not row.duoc_chon:
+                    new_rank = max((r.thu_hang for r in rows), default=0) + 1
+                updated_row = row.model_copy(
                     update={
                         "duoc_chon": True,
+                        "thu_hang": new_rank,
                         "scores": {**row.scores, score_key: 1.0},
                     }
                 )
+                updated[index] = updated_row
+                rows[rows.index(row)] = updated_row
+                found[chunk_id] = updated_row
             else:
                 rank = max((r.thu_hang for r in rows), default=0) + 1
                 row = RetrievalEvidence(
@@ -89,15 +96,29 @@ def add_review_candidates(
                 and r.giai_doan == "FINAL"
                 and r.duoc_chon
             ]
-            selected.sort(
-                key=lambda r: (
-                    priority.get(r.doan_id, len(priority)),
-                    -r.scores.get("topic_anchor", 0),
-                    -r.scores.get("bm25", 0),
-                    r.thu_hang,
-                    r.doan_id,
+            has_rerank = any("rerank" in r.scores for r in selected)
+            if has_rerank:
+                selected.sort(
+                    key=lambda r: (
+                        -(r.scores.get("verified_content_binding") or 0.0),
+                        -(r.scores.get("rerank") or 0.0),
+                        priority.get(r.doan_id, len(priority)),
+                        -r.scores.get("bm25", 0),
+                        r.thu_hang,
+                        r.doan_id,
+                    )
                 )
-            )
+            else:
+                selected.sort(
+                    key=lambda r: (
+                        priority.get(r.doan_id, len(priority)),
+                        -r.scores.get("topic_anchor", 0),
+                        -r.scores.get("rerank", 0),
+                        -r.scores.get("bm25", 0),
+                        r.thu_hang,
+                        r.doan_id,
+                    )
+                )
             keep = {r.doan_id for r in selected[:6]}
             for row in selected:
                 index = updated.index(row)
@@ -108,6 +129,46 @@ def add_review_candidates(
                             **row.scores,
                             "bounded_content_selection": float(row.doan_id in keep),
                         },
+                    }
+                )
+        # Re-pack FINAL rows for this (requirement, criterion) so duoc_chon=True always leads
+        # ranks 1..K_sel ahead of duoc_chon=False rows.
+        group_indices = [
+            idx
+            for idx, r in enumerate(updated)
+            if r.yeu_cau_ca_id == requirement_id
+            and r.tieu_chi_id == criterion_id
+            and r.giai_doan == "FINAL"
+        ]
+        if group_indices:
+            group_rows = [updated[idx] for idx in group_indices]
+            has_rerank = any("rerank" in r.scores for r in group_rows)
+            if has_rerank:
+                group_rows.sort(
+                    key=lambda r: (
+                        not r.duoc_chon,
+                        -(r.scores.get("verified_content_binding") or 0.0),
+                        r.thu_hang,
+                        r.doan_id,
+                    )
+                )
+            else:
+                group_rows.sort(
+                    key=lambda r: (
+                        not r.duoc_chon,
+                        -(r.scores.get("verified_content_binding") or 0.0),
+                        -(r.scores.get("topic_anchor") or 0.0),
+                        -(r.scores.get("fact") or 0.0),
+                        r.thu_hang,
+                        r.doan_id,
+                    )
+                )
+            for idx, new_rank in zip(group_indices, range(1, len(group_rows) + 1), strict=True):
+                row = group_rows[new_rank - 1]
+                updated[idx] = row.model_copy(
+                    update={
+                        "thu_hang": new_rank,
+                        "truy_xuat_id": retrieval_id(requirement_id, criterion_id, new_rank),
                     }
                 )
     return updated

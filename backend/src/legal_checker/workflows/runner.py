@@ -19,6 +19,7 @@ from legal_checker.modules.reports.repository import ReportStore
 from legal_checker.modules.reports.service import build_run_report
 from legal_checker.shared.contracts.assessment import AssessmentCase
 from legal_checker.shared.contracts.common import Context
+from legal_checker.shared.llm.orchestration import Policy, run_scope
 from legal_checker.workflows.assessment_workflow import (
     DraftAssessmentWorkflow,
     DraftModules,
@@ -88,6 +89,7 @@ class AssessmentRunner:
     knowledge: KnowledgeSnapshot
     source: ModuleSource
     lease: timedelta = timedelta(minutes=10)
+    llm_policy: Policy | None = None
 
     def execute(
         self, ca_id: str, run_id: str, *, on_claim: Callable[[], None] | None = None
@@ -111,9 +113,19 @@ class AssessmentRunner:
 
         try:
             case, modules, evaluator = self.source.prepare(context)
-            draft = DraftAssessmentWorkflow(modules, self.knowledge, evaluator=evaluator).evaluate(
-                case, context, on_stage=on_stage
-            )
+            with run_scope(
+                self.llm_policy,
+                context,
+                case.hop_dong_id,
+                restart=bool(self.llm_policy and record.attempts > 1),
+            ) as budget:
+                draft = DraftAssessmentWorkflow(
+                    modules, self.knowledge, evaluator=evaluator
+                ).evaluate(case, context, on_stage=on_stage)
+                if budget:
+                    draft.evaluation.payload.diagnostics.append(
+                        {"module": "LLM", "code": "ORCHESTRATION_BUDGET", **budget.summary()}
+                    )
             report = build_run_report(draft, self.knowledge, record.module_source)
             # A run cannot become COMPLETED without its initial report. Commit both or neither.
             with connect_postgres(self.runs.database_url) as connection:

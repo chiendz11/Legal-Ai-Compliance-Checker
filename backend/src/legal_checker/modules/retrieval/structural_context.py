@@ -11,14 +11,21 @@ from legal_checker.shared.contracts.document_intelligence import Chunk
 
 POLICY = "BOUNDED_STRUCTURAL_CONTEXT_V1"
 _INTERNAL = re.compile(
-    r"(?P<label>Điều\s+\d+[a-z]?|Phụ\s+lục\s+(?:\d+|[IVXLC]+))"
-    r"\s+(?:(?:đính|kèm)\s+theo\s+|của\s+)?(?:Hợp\s+đồng(?:\s+này)?|dưới\s+đây|nêu\s+trên)",
+    r"(?:(?P<contract_clause>Điều\s+\d+[a-z]?)"
+    r"\s+(?:(?:đính|kèm)\s+theo\s+|của\s+)?(?:Hợp\s+đồng(?:\s+này)?|dưới\s+đây|nêu\s+trên)"
+    r"|(?:quy\s+định\s+tại|theo\s+quy\s+định\s+tại|nêu\s+tại)"
+    r"\s+(?:khoản\s+\d+\s+|điểm\s+[a-zđ]\s+(?:khoản\s+\d+\s+)?)?"
+    r"(?P<cited_clause>Điều\s+\d+[a-z]?)"
+    r"(?!\s+(?:của\s+)?(?:Luật|Bộ\s+luật|Nghị\s+định|Thông\s+tư|Quyết\s+định|Pháp\s+lệnh|Nghị\s+quyết|Bản\s+nội\s+quy)\b)"
+    r"|(?P<annex>Phụ\s+lục(?:\s+số)?\s+(?:\d+|[IVXLC]+))"
+    r"(?!\s+(?:của\s+|kèm\s+theo\s+|ban\s+hành\s+kèm\s+theo\s+)?(?:Luật|Bộ\s+luật|Nghị\s+định|Thông\s+tư|Quyết\s+định|Pháp\s+lệnh|Nghị\s+quyết)\b))",
     re.I,
 )
 
 
 def _label(value: str) -> str:
-    return " ".join(value.casefold().split())
+    folded = " ".join(value.casefold().split())
+    return re.sub(r"^phụ lục(?:\s+số)?\s+0*(\d+)", r"phụ lục \1", folded)
 
 
 def _parent_path(value: str) -> str:
@@ -62,7 +69,8 @@ def context_chunks(
         groups[-1][1].append(chunk.doan_id)
         owner[chunk.doan_id] = len(groups) - 1
     selected = set(selected_ids)
-    candidates = []
+    parent_candidates = []
+    ref_candidates = []
     for rank, anchor in enumerate(selected_ids, 1):
         if anchor not in owner:
             continue
@@ -70,18 +78,28 @@ def context_chunks(
         index = peers.index(anchor)
         # Parent introduction, then nearest siblings. Never return an unbounded article.
         ids = [peers[0], *peers[max(0, index - 1) : index + 2]]
-        candidates.extend((d, "parent_context", rank) for d in dict.fromkeys(ids))
+        parent_candidates.extend((d, "parent_context", rank) for d in dict.fromkeys(ids))
         for match in _INTERNAL.finditer(by_id[anchor].noi_dung):
-            label = _label(match["label"])
+            raw_label = match["contract_clause"] or match["cited_clause"] or match["annex"]
+            if not raw_label:
+                continue
+            label = _label(raw_label)
             targets = [
-                ids
-                for target, ids in groups
+                group_ids
+                for target, group_ids in groups
                 if ">" not in target
                 and "/" not in target
                 and re.match(r"^" + re.escape(label) + r"(?:\b|$)", _label(target))
             ]
             if len(targets) == 1:
-                candidates.append((targets[0][0], "internal_reference_context", rank))
+                ref_candidates.append((targets[0][0], "internal_reference_context", rank))
+                if (
+                    label.startswith("phụ lục ")
+                    and len(targets[0]) > 1
+                    and len(by_id[targets[0][0]].noi_dung) < 350
+                ):
+                    ref_candidates.append((targets[0][1], "internal_reference_context", rank))
+    candidates = ref_candidates + parent_candidates if ref_candidates else parent_candidates
     result, used = {}, 0
     for doan_id, role, rank in candidates:
         if doan_id in selected or doan_id in result:

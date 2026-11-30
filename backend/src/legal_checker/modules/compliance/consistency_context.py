@@ -1,0 +1,472 @@
+"""General cross-clause consistency, fact-sheet, and referenced-schedule checks.
+
+Operates strictly on contract structure, extracted C02 facts, and cross-references,
+without criterion-ID hardcoding or dataset-specific literal rules.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from legal_checker.modules.retrieval.fact_evidence import fold
+
+_PROVINCE_NAMES: tuple[str, ...] = (
+    "ha noi",
+    "ho chi minh",
+    "hai phong",
+    "da nang",
+    "can tho",
+    "khanh hoa",
+    "nha trang",
+    "vung tau",
+    "ba ria",
+    "binh duong",
+    "dong nai",
+    "quang ninh",
+    "thua thien hue",
+    "binh thuan",
+    "lam dong",
+    "da lat",
+    "phu quoc",
+    "kien giang",
+    "long an",
+    "tay ninh",
+    "bac ninh",
+    "hung yen",
+    "hai duong",
+    "thanh hoa",
+    "nghe an",
+    "ha tinh",
+    "quang nam",
+    "quang ngai",
+    "binh dinh",
+    "phu yen",
+)
+_PROVINCE_RE = re.compile(
+    r"\b(" + "|".join(re.escape(p) for p in _PROVINCE_NAMES) + r")\b"
+)
+_LOCATION_CLAUSE_RE = re.compile(
+    r"\b(?:du an|thua dat|vi tri|khu dat|mo ban|so xay dung|ban giao can ho|"
+    r"tai san ban giao|co quan.*nha o|dia diem ban giao)\b"
+)
+_PARTY_RESIDENCE_ONLY_RE = re.compile(
+    r"\b(?:tru so|thuong tru|dia chi lien he|toa an|trong tai|nhan vat gia lap)\b"
+)
+_COMPLETION_YEAR_RE = re.compile(
+    r"(?:hoan thanh|du kien hoan thanh)\s+xay dung[^.\n]{0,45}?\b(?:nam\s+)?(20\d{2})\b"
+)
+_HANDOVER_DATE_YEAR_RE = re.compile(
+    r"(?:ngay\s+ban\s+giao\s+(?:du\s+kien|can\s+ho)|ban\s+giao\s+du\s+kien)"
+    r"[^.\n]{0,30}?(?:\d{1,2}[/.-]\d{1,2}[/.-](20\d{2})|(20\d{2})-\d{2}-\d{2})"
+)
+_GCN_INSTALLMENT_RE = re.compile(
+    r"(?:\b5\s*%|\bdot\s+cuoi\b|khi\s+(?:duoc\s+)?cap\s+giay\s+chung\s+nhan)"
+    r"[^.\n]{0,120}?(?:giay\s+chung\s+nhan|\bgcn\b)"
+)
+_FULL_PAY_BEFORE_GCN_RE = re.compile(
+    r"(?:100\s*%[^.\n]{0,120}?(?:giay\s+chung\s+nhan|\bgcn\b)|"
+    r"(?:giay\s+chung\s+nhan|\bgcn\b)[^.\n]{0,120}?100\s*%)"
+)
+_DOSSIER_RELEASE_RE = re.compile(
+    r"(?:giao\s+ho\s+so|tu\s+lam\s+thu\s+tuc|thu\s+tuc\s+cap)"
+)
+_ANNEX_REF_RE = re.compile(
+    r"\b(ph[uụ]\s+l[uụ]c(?:\s+s[oố])?\s+(?:\d+|[ivxlc]+))"
+    r"(?!\s+(?:c[uủ]a\s+|k[eè]m\s+theo\s+|ban\s+h[aà]nh\s+k[eè]m\s+theo\s+)?"
+    r"(?:lu[aậ]t|b[oộ]\s+lu[aậ]t|ngh[iị]\s+[dđ][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[dđ][iị]nh))",
+    re.I,
+)
+_NAMED_SCHEDULE_RE = re.compile(
+    r"\b(b[aả]n\s+m[oô]\s+t[aả]\s+v[aậ]t\s+li[eệ]u(?:\s+v[aà]\s+thi[eế]t\s+b[iị])?|"
+    r"danh\s+m[uụ]c\s+v[aậ]t\s+li[eệ]u(?:\s+v[aà]\s+thi[eế]t\s+b[iị])?|"
+    r"b[aả]n\s+v[eẽ]\s+m[aặ]t\s+b[aằ]ng|"
+    r"s[oổ]\s+tay\s+c[uư]\s+d[aâ]n|"
+    r"n[oộ]i\s+quy\s+qu[aả]n\s+l[yý]\s+s[uử]\s+d[uụ]ng)\b",
+    re.I,
+)
+_PASSING_REF_PREFIX_RE = re.compile(
+    r"(?:theo|t[aạ]i|quy\s+[dđ][iị]nh\s+(?:t[aạ]i|trong)|tu[aâ]n\s+th[uủ]|c[aă]n\s+c[uứ]|"
+    r"[dđ][ií]nh\s+k[eè]m|k[eè]m\s+theo|thu[oộ]c)\s*$"
+)
+_ROMAN = {
+    "i": 1,
+    "ii": 2,
+    "iii": 3,
+    "iv": 4,
+    "v": 5,
+    "vi": 6,
+    "vii": 7,
+    "viii": 8,
+    "ix": 9,
+    "x": 10,
+}
+_BLANK_LINE_RE = re.compile(
+    r"^\s*(?:[-•*+]\s*|\d+[.)]\s*)?[^:\n]{0,60}:\s*(?:[.…_\s-]{3,}|\[[^\]]*\])\s*$"
+)
+_PLACEHOLDER_TOKEN_RE = re.compile(r"\.{3,}|…+|\[[\s._•●-]*\]|\[chưa[^\]]*\]", re.I)
+
+
+def _norm_annex(label: str) -> str:
+    folded = fold(label)
+    m = re.match(r"phu luc(?:\s+so)?\s+(\d+|[ivxlc]+)$", folded)
+    if not m:
+        return folded
+    token = m.group(1)
+    if token.isdigit():
+        return f"phu luc {int(token)}"
+    if token in _ROMAN:
+        return f"phu luc {_ROMAN[token]}"
+    return folded
+
+
+def _excerpt(chunk, quote: str | None = None) -> dict[str, Any]:
+    text = (quote or chunk.noi_dung).strip()
+    if len(text) > 220:
+        text = text[:217] + "..."
+    return {"doan_id": chunk.doan_id, "page_start": chunk.page_start, "quote": text}
+
+
+def _strip_placeholders(text: str) -> str:
+    cleaned = _PLACEHOLDER_TOKEN_RE.sub(" ", text)
+    return re.sub(r"\W+", " ", cleaned).strip()
+
+
+def _detect_unattached_references(
+    selected: dict[str, Any], all_chunks: list[Any]
+) -> list[dict[str, Any]]:
+    annex_chunks: dict[str, list[Any]] = {}
+    for ch in all_chunks:
+        sec = fold(getattr(ch, "section_path", None) or "")
+        for m in re.finditer(r"\bphu luc(?:\s+so)?\s+(\d+|[ivxlc]+)\b", sec):
+            annex_chunks.setdefault(_norm_annex(m.group(0)), []).append(ch)
+        first_line = fold(ch.noi_dung.splitlines()[0] if ch.noi_dung else "")
+        if m := re.match(r"^(phu luc(?:\s+so)?\s+(?:\d+|[ivxlc]+))\b", first_line):
+            annex_chunks.setdefault(_norm_annex(m.group(1)), []).append(ch)
+    # Deduplicate per annex key preserving order.
+    for key, rows in annex_chunks.items():
+        seen = set()
+        annex_chunks[key] = [r for r in rows if not (r.doan_id in seen or seen.add(r.doan_id))]
+
+    issues: list[dict[str, Any]] = []
+    seen_targets: set[str] = set()
+    for chunk in selected.values():
+        text = chunk.noi_dung
+        for match in _ANNEX_REF_RE.finditer(text):
+            key = _norm_annex(match.group(1))
+            if key in seen_targets:
+                continue
+            seen_targets.add(key)
+            matched = annex_chunks.get(key, [])
+            if not matched:
+                issues.append({"reference": match.group(1), "status": "MISSING_IN_DOCUMENT"})
+                continue
+            lines = [ln for c in matched for ln in c.noi_dung.splitlines() if ln.strip()]
+            body_lines = [ln for ln in lines if not _norm_annex(ln).startswith(key)]
+            substantive = _strip_placeholders(" ".join(body_lines))
+            blank_lines = sum(1 for ln in body_lines if _BLANK_LINE_RE.match(ln))
+            if len(substantive) < 25 or (blank_lines >= 2 and blank_lines >= len(body_lines) / 2):
+                issues.append({"reference": match.group(1), "status": "BLANK_OR_UNFILLED"})
+        for match in _NAMED_SCHEDULE_RE.finditer(text):
+            key = fold(match.group(1))
+            if key in seen_targets:
+                continue
+            seen_targets.add(key)
+            has_heading = any(
+                key in fold(getattr(c, "section_path", None) or "")
+                or any(
+                    fold(ln).startswith(key) and len(_strip_placeholders(ln)) > len(key)
+                    for ln in c.noi_dung.splitlines()[:3]
+                )
+                for c in all_chunks
+            )
+            substantive_defs = 0
+            blank_defs = 0
+            for c in all_chunks:
+                folded_c = fold(c.noi_dung)
+                pos = folded_c.find(key)
+                if pos < 0:
+                    continue
+                prefix = folded_c[max(0, pos - 35) : pos]
+                if not _PASSING_REF_PREFIX_RE.search(prefix):
+                    lines = [ln for ln in c.noi_dung.splitlines() if ln.strip()]
+                    if len(_strip_placeholders(c.noi_dung)) >= len(key) + 45:
+                        substantive_defs += 1
+                    if sum(1 for ln in lines if _BLANK_LINE_RE.match(ln)) >= 2:
+                        blank_defs += 1
+            if not has_heading and substantive_defs == 0:
+                issues.append({"reference": match.group(1), "status": "UNATTACHED_IN_DOCUMENT"})
+            elif blank_defs > 0 and substantive_defs == 0:
+                issues.append({"reference": match.group(1), "status": "BLANK_OR_UNFILLED"})
+    return issues
+
+
+def _cross_clause_signals(
+    all_chunks: list[Any], fact_sheet: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    signals: list[dict[str, Any]] = []
+    extra_ids: list[str] = []
+
+    # 1. Timeline consistency: construction completion year vs expected handover year.
+    completion_hits: list[tuple[int, Any, str]] = []
+    handover_hits: list[tuple[int, Any, str]] = []
+    for ch in all_chunks:
+        for line in ch.noi_dung.splitlines():
+            folded = fold(line)
+            if m := _COMPLETION_YEAR_RE.search(folded):
+                completion_hits.append((int(m.group(1)), ch, line))
+            if m := _HANDOVER_DATE_YEAR_RE.search(folded):
+                yr = int(m.group(1) or m.group(2))
+                handover_hits.append((yr, ch, line))
+    if not handover_hits and isinstance(fact_sheet.get("ngay_ban_giao_du_kien"), str):
+        if m := re.match(r"(20\d{2})-", fact_sheet["ngay_ban_giao_du_kien"]):
+            handover_hits.append((int(m.group(1)), None, fact_sheet["ngay_ban_giao_du_kien"]))
+    if completion_hits and handover_hits:
+        max_comp = max(completion_hits, key=lambda x: x[0])
+        min_hand = min(handover_hits, key=lambda x: x[0])
+        if max_comp[0] > min_hand[0]:
+            excerpts = [_excerpt(max_comp[1], max_comp[2])]
+            extra_ids.append(max_comp[1].doan_id)
+            if min_hand[1] is not None:
+                excerpts.append(_excerpt(min_hand[1], min_hand[2]))
+                extra_ids.append(min_hand[1].doan_id)
+            signals.append(
+                {
+                    "type": "TIMELINE_CONFLICT",
+                    "detail": (
+                        f"Năm hoàn thành xây dựng ({max_comp[0]}) muộn hơn "
+                        f"năm bàn giao dự kiến ({min_hand[0]})."
+                    ),
+                    "excerpts": excerpts,
+                }
+            )
+
+    # 2. Jurisdiction / project-location consistency across clauses.
+    by_province: dict[str, tuple[Any, str]] = {}
+    for ch in all_chunks:
+        for line in ch.noi_dung.splitlines():
+            folded = fold(line)
+            if not _LOCATION_CLAUSE_RE.search(folded):
+                continue
+            if (
+                _PARTY_RESIDENCE_ONLY_RE.search(folded)
+                and "thua dat" not in folded
+                and "du an" not in folded
+            ):
+                continue
+            for m in _PROVINCE_RE.finditer(folded):
+                prov = "khanh hoa" if m.group(1) == "nha trang" else m.group(1)
+                by_province.setdefault(prov, (ch, line))
+    if len(by_province) >= 2:
+        chosen = list(by_province.items())[:3]
+        signals.append(
+            {
+                "type": "LOCATION_OR_JURISDICTION_CONFLICT",
+                "detail": (
+                    "Nhiều địa bàn/tỉnh thành khác nhau được nêu cho dự án/thửa đất/"
+                    f"bàn giao hoặc mở bán: {', '.join(p for p, _ in chosen)}."
+                ),
+                "excerpts": [_excerpt(ch, ln) for _, (ch, ln) in chosen],
+            }
+        )
+        extra_ids.extend(ch.doan_id for _, (ch, _) in chosen)
+
+    # 3. Final 5% GCN installment vs 100% payment before releasing GCN dossier.
+    installment_hit = None
+    prepay_gcn_hit = None
+    for ch in all_chunks:
+        folded = fold(ch.noi_dung)
+        if installment_hit is None and _GCN_INSTALLMENT_RE.search(folded):
+            installment_hit = ch
+        if (
+            prepay_gcn_hit is None
+            and _FULL_PAY_BEFORE_GCN_RE.search(folded)
+            and _DOSSIER_RELEASE_RE.search(folded)
+        ):
+            prepay_gcn_hit = ch
+    if installment_hit is not None and prepay_gcn_hit is not None:
+        signals.append(
+            {
+                "type": "PAYMENT_GCN_CONFLICT",
+                "detail": (
+                    "Lịch thanh toán giữ lại đợt cuối (5%) tới khi cấp GCN mâu thuẫn với "
+                    "điều khoản yêu cầu thanh toán đủ 100% mới giao hồ sơ làm GCN."
+                ),
+                "excerpts": [_excerpt(installment_hit), _excerpt(prepay_gcn_hit)],
+            }
+        )
+        extra_ids.extend([installment_hit.doan_id, prepay_gcn_hit.doan_id])
+
+    return signals, list(dict.fromkeys(extra_ids))
+
+
+def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
+    folded = fold(criterion_text)
+    if signal_type == "TIMELINE_CONFLICT":
+        return any(k in folded for k in ("ban giao", "tien do", "thoi han", "cham"))
+    if signal_type == "LOCATION_OR_JURISDICTION_CONFLICT":
+        return any(
+            k in folded
+            for k in ("dia diem", "vi tri", "thua dat", "can ho", "du an", "day du", "noi dung")
+        )
+    if signal_type == "PAYMENT_GCN_CONFLICT":
+        return any(
+            k in folded for k in ("thanh toan", "giay chung nhan", "gcn", "tien do", "ty le")
+        )
+    return False
+
+
+def _fact_conflict_matches_criterion(field_name: str, criterion_text: str) -> bool:
+    """Scope conflicting C02 fields to criteria whose legal topic depends on that field."""
+    name = fold(field_name.removeprefix("profile.")).strip()
+    folded = fold(criterion_text)
+    if not name or not folded:
+        return False
+    if name in {
+        "gia_ban",
+        "don_gia",
+        "tong_gia",
+        "gia_tri_hop_dong",
+        "phuong_thuc_thanh_toan",
+    } or name.startswith("maintenance_"):
+        return any(
+            k in folded
+            for k in (
+                "gia ban",
+                "gia hop dong",
+                "gia tri hop dong",
+                "don gia",
+                "thanh toan",
+                "tien",
+                "chi phi",
+                "bao tri",
+                "kinh phi",
+            )
+        )
+    if name in {
+        "dien_tich",
+        "dien_tich_thong_thuy",
+        "gross_area_m2",
+        "land_area_m2",
+        "ma_can_ho",
+        "land_parcel_no",
+        "land_map_sheet",
+    }:
+        return any(
+            k in folded
+            for k in (
+                "dien tich",
+                "thong thuy",
+                "ma can",
+                "can ho",
+                "thua dat",
+                "to ban do",
+                "dac diem",
+            )
+        )
+    if name.startswith(("ngay_ban_giao", "warranty_")) or name == "acceptance_date":
+        return any(
+            k in folded
+            for k in ("ban giao", "tien do", "thoi han", "bao hanh", "nghiem thu", "moc")
+        )
+    if (
+        name.startswith(("dia_chi", "ten_ben_"))
+        or name in {"project_name", "land_address"}
+    ):
+        return any(
+            k in folded
+            for k in (
+                "dia chi",
+                "ben ban",
+                "ben mua",
+                "cac ben",
+                "chu the",
+                "ten",
+                "du an",
+                "dia diem",
+                "vi tri",
+                "thua dat",
+            )
+        )
+    tokens = [tok for tok in name.split("_") if len(tok) >= 2]
+    return bool(tokens) and all(tok in folded for tok in tokens)
+
+
+def build_consistency_context(
+    request,
+    profile,
+    selected: dict[str, Any],
+    criterion: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any], list[dict[str, Any]], list[str]]:
+    """Build fact sheet, scoped C02 conflicts, structure summary, and cross-clause signals."""
+    chunks = request.payload.chunks
+    chunk_by_id = {c.doan_id: c for c in chunks}
+    ev_by_id = {e.bang_chung_id: e for e in (profile.evidence if profile else [])}
+
+    fact_sheet: dict[str, Any] = {}
+    enriched_conflicts: list[dict[str, Any]] = []
+
+    for row in (profile.facts if profile else []):
+        if row.trang_thai == "EXTRACTED" and row.gia_tri_chuan_json is not None:
+            if not row.ten_truong.startswith("profile."):
+                fact_sheet[row.ten_truong] = row.gia_tri_chuan_json
+        elif row.trang_thai == "CONFLICT":
+            excerpts = []
+            for eid in row.evidence_ids:
+                ev = ev_by_id.get(eid)
+                if ev and ev.doan_id in chunk_by_id:
+                    excerpts.append(
+                        {
+                            "doan_id": ev.doan_id,
+                            "page_start": chunk_by_id[ev.doan_id].page_start,
+                            "quote": ev.trich_dan,
+                        }
+                    )
+            enriched_conflicts.append(
+                {
+                    "ten_truong": row.ten_truong,
+                    "values": row.gia_tri_chuan_json,
+                    "evidence_ids": row.evidence_ids,
+                    "excerpts": excerpts,
+                }
+            )
+
+    top_sections = list(
+        dict.fromkeys(
+            part
+            for ch in chunks
+            for sp in [getattr(ch, "section_path", None) or ""]
+            if sp
+            for part in [re.split(r"\s*(?:>|/)\s*", sp)[0].strip()]
+            if part and part.casefold() != "hợp đồng"
+        )
+    )[:25]
+    unattached = _detect_unattached_references(selected, chunks)
+    structure_summary = {
+        "top_sections": top_sections,
+        "unattached_referenced_documents": unattached,
+    }
+    signals, _ = _cross_clause_signals(chunks, fact_sheet)
+    crit_text = criterion.get("noi_dung", "") or ""
+    matched_signals = [s for s in signals if _criterion_matches_signal(s["type"], crit_text)]
+    scoped_conflicts = [
+        conflict
+        for conflict in enriched_conflicts
+        if _fact_conflict_matches_criterion(conflict["ten_truong"], crit_text)
+    ]
+    scoped_extra: list[str] = []
+    for sig in matched_signals:
+        for ex in sig["excerpts"]:
+            if ex["doan_id"] in chunk_by_id and ex["doan_id"] not in selected:
+                scoped_extra.append(ex["doan_id"])
+    for conflict in scoped_conflicts:
+        for ex in conflict["excerpts"]:
+            if ex["doan_id"] in chunk_by_id and ex["doan_id"] not in selected:
+                scoped_extra.append(ex["doan_id"])
+    return (
+        fact_sheet,
+        scoped_conflicts,
+        structure_summary,
+        matched_signals,
+        list(dict.fromkeys(scoped_extra)),
+    )

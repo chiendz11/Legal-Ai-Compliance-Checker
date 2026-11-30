@@ -2,6 +2,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
+
 from legal_checker.modules.citation_validation.normalizer import number_key
 from legal_checker.modules.citation_validation.service import CatalogCitationValidator
 from legal_checker.shared.contracts.citation import (
@@ -232,3 +233,15 @@ def test_citations_of_another_contract_are_rejected():
     other = citation("65/2014/QH13").model_copy(update={"hop_dong_id": "HD_OTHER"})
     with pytest.raises(ValueError, match="another contract"):
         CatalogCitationValidator().validate(CONTEXT, profile(), [other], KNOWLEDGE)
+
+
+def test_malformed_year_and_statute_number_mismatch_with_matching_title_are_invalid():
+    malformed = citation("59/210/QH12", "Luật Bảo vệ quyền lợi người tiêu dùng")
+    res_malformed = validate(malformed, profile(date(2020, 1, 1)))
+    assert (res_malformed.status, res_malformed.reason_code) == (
+        "INVALID",
+        "MALFORMED_DOCUMENT_NUMBER",
+    )
+    typo_qh = citation("65/2014/QH11", "Luật Nhà ở")
+    res_typo = validate(typo_qh, profile(date(2020, 1, 1)))
+    assert (res_typo.status, res_typo.reason_code) == ("INVALID", "NUMBER_TITLE_MISMATCH")

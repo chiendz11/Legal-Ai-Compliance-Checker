@@ -512,6 +512,56 @@
           "minimum": 1,
           "title": "Page End",
           "type": "integer"
+        },
+        "ky_tu_bat_dau": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ky Tu Bat Dau"
+        },
+        "ky_tu_ket_thuc": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ky Tu Ket Thuc"
+        },
+        "mention_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mention Text"
+        },
+        "observed_so_hieu": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Observed So Hieu"
         }
       },
       "required": [

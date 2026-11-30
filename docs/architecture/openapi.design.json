@@ -3300,6 +3300,52 @@
             "type": "integer",
             "minimum": 1.0,
             "title": "Page End"
+          },
+          "ky_tu_bat_dau": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ky Tu Bat Dau"
+          },
+          "ky_tu_ket_thuc": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ky Tu Ket Thuc"
+          },
+          "mention_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mention Text"
+          },
+          "observed_so_hieu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed So Hieu"
           }
         },
         "additionalProperties": false,
@@ -5746,16 +5792,16 @@
             "title": "Knowledge Snapshot Sha256"
           },
           "model_version": {
-            "default": "TEMPLATE_ENGINE_NO_LLM",
+            "type": "string",
             "minLength": 1,
             "title": "Model Version",
-            "type": "string"
+            "default": "TEMPLATE_ENGINE_NO_LLM"
           },
           "prompt_version": {
-            "default": "NOT_USED",
+            "type": "string",
             "minLength": 1,
             "title": "Prompt Version",
-            "type": "string"
+            "default": "NOT_USED"
           },
           "review_status": {
             "type": "string",
@@ -7806,16 +7852,16 @@
             "title": "Knowledge Snapshot Sha256"
           },
           "model_version": {
-            "default": "TEMPLATE_ENGINE_NO_LLM",
+            "type": "string",
             "minLength": 1,
             "title": "Model Version",
-            "type": "string"
+            "default": "TEMPLATE_ENGINE_NO_LLM"
           },
           "prompt_version": {
-            "default": "NOT_USED",
+            "type": "string",
             "minLength": 1,
             "title": "Prompt Version",
-            "type": "string"
+            "default": "NOT_USED"
           },
           "review_status": {
             "type": "string",

@@ -68,6 +68,10 @@ CONTENT_BINDINGS = {
     "TC_PV_HYC038_01": (),
     "TC_PV_DS453_01": (),
     "TC_PV_DS453_02": (),
+    "TC_PV_GYC016_01": (),
+    "TC_PV_GYC035_01": (),
+    "TC_PV_GYC036_01": (),
+    "TC_PV_GYC037_01": (),
 }
 
 

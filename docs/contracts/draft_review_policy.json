@@ -72,7 +72,11 @@
     "TC_PV_HYC015_02": [],
     "TC_PV_HYC038_01": [],
     "TC_PV_DS453_01": [],
-    "TC_PV_DS453_02": []
+    "TC_PV_DS453_02": [],
+    "TC_PV_GYC016_01": [],
+    "TC_PV_GYC035_01": [],
+    "TC_PV_GYC036_01": [],
+    "TC_PV_GYC037_01": []
   },
   "local_conditions": {
     "TC_PV_DS418_01": {
@@ -92,7 +96,7 @@
     },
     "TC_PV_DS442_02": {
       "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
-      "question": "Có thỏa thuận rõ về chi phí vận chuyển và chi phí liên quan chuyển quyền sở hữu. Điều khoản thuế/phí/lệ phí đăng ký sở hữu có thể là thỏa thuận liên quan. Không nhầm Điều 442 về chi phí với điều kiện chất lượng tài sản.",
+      "question": "Có thỏa thuận rõ và ĐẦY ĐỦ cho CẢ chi phí vận chuyển LẪN toàn bộ các loại chi phí liên quan chuyển quyền sở hữu (nếu hợp đồng chỉ phân bổ một phần như lệ phí cấp GCN hoặc thuế/phí riêng lẻ mà chưa thỏa thuận toàn bộ chi phí vận chuyển và chi phí phát sinh khác thì đánh ABSENT để vẫn đối chiếu quy tắc mặc định khoản 2–4 Điều 442). Không nhầm Điều 442 về chi phí với điều kiện chất lượng tài sản.",
       "applies_when_present": false
     },
     "TC_PV_DS452_01": {

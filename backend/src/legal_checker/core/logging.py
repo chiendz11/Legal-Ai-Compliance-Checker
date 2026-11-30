@@ -13,7 +13,7 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }
-        for key in ("trace_id", "ca_id", "run_id", "stage", "status", "duration_seconds"):
+        for key in ("trace_id", "ca_id", "run_id", "stage", "status", "duration_seconds", "llm"):
             if hasattr(record, key):
                 event[key] = getattr(record, key)
         # Avoid rendering exception text: URLs/headers may contain credentials.

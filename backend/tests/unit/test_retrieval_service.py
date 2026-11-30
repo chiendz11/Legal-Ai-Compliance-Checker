@@ -2,6 +2,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
+
 from legal_checker.modules.retrieval.fact_evidence import FactEvidence, matching_chunks
 from legal_checker.modules.retrieval.indexer import BM25Index, tokenize
 from legal_checker.modules.retrieval.retriever import SearchCandidate
@@ -485,3 +486,223 @@ def test_ownership_and_risk_cues_preserve_both_parts_of_the_clause():
         "OWNERSHIP",
         "RISK",
     }
+
+
+def test_retrieval_mode_settings_and_integrated_source_wiring(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from legal_checker.core.config import Settings
+    from legal_checker.workflows import integrated
+
+    monkeypatch.delenv("RETRIEVAL_MODE", raising=False)
+    monkeypatch.delenv("RETRIEVAL_MIN_RERANK_SCORE", raising=False)
+    default_settings = Settings.from_env()
+    assert default_settings.retrieval_mode == "lexical"
+    assert default_settings.retrieval_min_rerank_score == 0.15
+
+    monkeypatch.setenv("RETRIEVAL_MODE", "bm25_rerank")
+    monkeypatch.setenv("RETRIEVAL_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("RETRIEVAL_MIN_RERANK_SCORE", "0.2")
+    custom_settings = Settings.from_env()
+    assert custom_settings.retrieval_mode == "bm25_rerank"
+    assert custom_settings.retrieval_cache_dir == Path(tmp_path / "cache")
+    assert custom_settings.retrieval_min_rerank_score == 0.2
+
+    src_lex = integrated.IntegratedModulesSource("postgresql://unused", cases=None)
+    lex = src_lex._build_retrieval_service(lambda _: {}, lambda _: [])
+    assert isinstance(lex, LexicalRetrievalService)
+    assert lex.select_k == 4
+    assert lex.min_term_coverage == 0.30
+    assert lex.min_relative_score == 0.55
+
+    calls = []
+    released = []
+    unloaded = []
+
+    def fake_semantic(**kw):
+        calls.append(kw)
+        return SimpleNamespace(retrieve=lambda *args: ["OK"])
+
+    monkeypatch.setattr(integrated, "semantic_retrieval_service", fake_semantic)
+    monkeypatch.setattr(integrated, "release_models", lambda: released.append(True))
+    monkeypatch.setattr(integrated, "unload_ollama_models", lambda url, **kw: unloaded.append(url))
+
+    for mode, expect_dense, expect_rerank in (
+        ("hybrid", True, False),
+        ("bm25_rerank", False, True),
+        ("rerank", True, True),
+    ):
+        src = integrated.IntegratedModulesSource(
+            "postgresql://unused",
+            cases=None,
+            retrieval_mode=mode,
+            retrieval_cache_dir=tmp_path,
+            retrieval_min_rerank_score=0.25,
+            ollama_base_url="http://127.0.0.1:11434",
+        )
+        svc = src._build_retrieval_service(lambda _: {}, lambda _: [])
+        assert calls[-1]["dense"] is expect_dense
+        assert calls[-1]["rerank"] is expect_rerank
+        assert calls[-1]["select_k"] == (5 if expect_rerank else 4)
+        assert calls[-1]["ensure_top_k"] == (2 if expect_rerank else 0)
+        assert svc.retrieve(CONTEXT, [], [], KNOWLEDGE) == ["OK"]
+        assert unloaded[-1] == "http://127.0.0.1:11434"
+        assert len(unloaded) == len(calls)
+        assert len(released) == len(calls)
+
+    bad = integrated.IntegratedModulesSource(
+        "postgresql://unused", cases=None, retrieval_mode="invalid_mode"
+    )
+    with pytest.raises(ValueError, match="Unknown RETRIEVAL_MODE"):
+        bad._build_retrieval_service(lambda _: {}, lambda _: [])
+
+
+def test_ensure_top_k_prevents_zero_selection_in_reranker_mode():
+    def warranty_selected(service):
+        rows = service.retrieve(CONTEXT, [requirement()], CHUNKS, KNOWLEDGE)
+        return [r.doan_id for r in rows if r.tieu_chi_id == "TC_WARRANTY" and r.duoc_chon]
+
+    low = HybridRetrievalService(
+        {"bm25": BM25Index()},
+        FixedReranker({"C2": 0.10, "C3": 0.05, "C1": 0.0, "C4": 0.0}),
+        select_k=4,
+        min_rerank_score=0.25,
+        ensure_top_k=1,
+    )
+    assert warranty_selected(low) == ["C2"]
+
+    zero_score = HybridRetrievalService(
+        {"bm25": BM25Index()},
+        FixedReranker({"C2": 0.0, "C3": 0.0, "C1": 0.0, "C4": 0.0}),
+        select_k=4,
+        min_rerank_score=0.25,
+        ensure_top_k=1,
+    )
+    assert warranty_selected(zero_score) == []
+
+    default_off = HybridRetrievalService(
+        {"bm25": BM25Index()},
+        FixedReranker({"C2": 0.10, "C3": 0.05, "C1": 0.0, "C4": 0.0}),
+        select_k=4,
+        min_rerank_score=0.25,
+    )
+    assert warranty_selected(default_off) == []
+
+
+def test_dynamic_top_k_expands_prohibited_clause_and_tc_model01():
+    chunks = [
+        Chunk(
+            doan_id=f"C{i}",
+            hop_dong_id="HD_T1",
+            noi_dung=f"Điều khoản điều chỉnh giá bán và thanh toán lần {i}.",
+            page_start=i,
+            page_end=i,
+        )
+        for i in range(1, 11)
+    ]
+    knowledge = SimpleNamespace(
+        criteria_for=lambda v: [
+            {
+                "tieu_chi_id": "TC_PROHIB",
+                "loai_kiem_tra": "PROHIBITED_CLAUSE",
+                "noi_dung": "Cấm điều chỉnh giá bán bất hợp lý",
+            },
+            {
+                "tieu_chi_id": "TC_MODEL01_01",
+                "loai_kiem_tra": "CONTRACT_CONTENT",
+                "noi_dung": "Điều khoản giá bán thanh toán",
+            },
+            {
+                "tieu_chi_id": "TC_STD",
+                "loai_kiem_tra": "CONTRACT_CONTENT",
+                "noi_dung": "Điều khoản giá bán thanh toán",
+            },
+        ]
+    )
+    rows = LexicalRetrievalService(top_k=4, select_k=4).retrieve(
+        CONTEXT, [requirement()], chunks, knowledge
+    )
+    by_tc = {
+        tc: [r for r in rows if r.tieu_chi_id == tc]
+        for tc in ("TC_PROHIB", "TC_MODEL01_01", "TC_STD")
+    }
+    assert len(by_tc["TC_PROHIB"]) == 8
+    assert len(by_tc["TC_MODEL01_01"]) == 8
+    assert len(by_tc["TC_STD"]) == 4
+
+
+def test_cross_encoder_reranker_disk_cache_avoids_second_model_load(monkeypatch, tmp_path):
+    from legal_checker.modules.retrieval import reranker as reranker_mod
+
+    load_calls = []
+
+    class FakeModel:
+        activation_fn = type("Identity", (), {})()
+
+        def predict(self, pairs, batch_size=32, show_progress_bar=False):
+            return [2.0 if "bảo hành" in c else -1.0 for _, c in pairs]
+
+    monkeypatch.setattr(
+        reranker_mod, "load_model", lambda *a, **kw: load_calls.append(a) or FakeModel()
+    )
+    chunks = CHUNKS[:2]
+
+    first = reranker_mod.CrossEncoderReranker(cache_dir=tmp_path)
+    out1 = first.rank("Thời hạn bảo hành", chunks)
+    assert len(load_calls) == 1
+    assert out1[0].doan_id == "C2"
+    assert 0.0 < out1[0].score <= 1.0
+
+    # New instance hitting the same cache_dir must read from disk without calling load_model.
+    second = reranker_mod.CrossEncoderReranker(cache_dir=tmp_path)
+    out2 = second.rank("Thời hạn bảo hành", chunks)
+    assert len(load_calls) == 1
+    assert [(c.doan_id, c.score) for c in out2] == [(c.doan_id, c.score) for c in out1]
+
+
+def test_parent_topic_enriches_relative_civil_code_criterion_while_keeping_query_text():
+    from legal_checker.modules.retrieval.service import facet_queries, parent_topic
+
+    knowledge = SimpleNamespace(
+        versions={"PV_DS442": {"requirement_id": "REQ_DS442"}},
+        tables={
+            "yeu_cau_phap_ly": [
+                {
+                    "requirement_id": "REQ_DS442",
+                    "ten_nhom_yeu_cau": "Chi phí vận chuyển và chuyển quyền",
+                }
+            ]
+        },
+        criteria_for=lambda v: (
+            [
+                {
+                    "tieu_chi_id": "TC_PV_DS442_02",
+                    "requirement_version_id": "PV_DS442",
+                    "noi_dung": "Khi thiếu thỏa thuận phải xét lần lượt các căn cứ khoản 2-4.",
+                }
+            ]
+            if v == "PV_DS442"
+            else []
+        ),
+    )
+    crit = knowledge.criteria_for("PV_DS442")[0]
+    assert parent_topic(crit, knowledge) == "Chi phí vận chuyển và chuyển quyền"
+    queries = facet_queries(crit, knowledge)
+    assert queries[0] == crit["noi_dung"]
+    assert "chi phí vận chuyển" in queries[1].lower()
+    assert "lệ phí trước bạ" in queries[1].lower()
+
+    chunks = [
+        CHUNKS[0].model_copy(
+            update={
+                "doan_id": "TAX",
+                "noi_dung": "Bên mua nộp lệ phí trước bạ và các khoản phí cấp giấy chứng nhận.",
+            }
+        ),
+        CHUNKS[3],
+    ]
+    rows = LexicalRetrievalService().retrieve(
+        CONTEXT, [requirement(version_id="PV_DS442", family="REQ_DS442")], chunks, knowledge
+    )
+    assert rows[0].doan_id == "TAX" and rows[0].duoc_chon
+    assert rows[0].query_text == crit["noi_dung"]

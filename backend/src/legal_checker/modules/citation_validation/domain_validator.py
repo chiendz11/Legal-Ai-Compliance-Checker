@@ -17,8 +17,10 @@ DEFAULT_DOMAIN_PREFIXES: Mapping[str, tuple[str, ...]] = {
         "MODEL",
         "HIEU_LUC_NHA_O_BDS",
         "DAN_SU",
+        "DAT_DAI",
+        "XAY_DUNG",
     ),
-    "REAL_ESTATE": ("KDBDS", "BVNTD", "HIEU_LUC_NHA_O_BDS", "DAN_SU"),
+    "REAL_ESTATE": ("KDBDS", "BVNTD", "HIEU_LUC_NHA_O_BDS", "DAN_SU", "DAT_DAI", "XAY_DUNG"),
 }
 # Social-housing documents fit only when the contract is evidenced social housing.
 _SOCIAL_HOUSING = "NOXH"

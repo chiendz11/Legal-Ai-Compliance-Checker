@@ -4,6 +4,9 @@ import json
 from copy import deepcopy
 
 import pytest
+from test_c07_findings import register_external
+from test_criterion_reasoner import reasoning_case as reasoning_case
+
 from legal_checker.modules.compliance.criterion_reasoner import reason
 from legal_checker.modules.compliance.llm_observations import (
     INSTRUCTIONS,
@@ -18,8 +21,6 @@ from legal_checker.shared.contracts.common import Context
 from legal_checker.shared.contracts.document_intelligence import ContractProfile, ProfileFields
 from legal_checker.shared.contracts.reasoning import ReasoningRequest
 from legal_checker.shared.llm.types import LlmClientError, LlmResponse
-from test_c07_findings import register_external
-from test_criterion_reasoner import reasoning_case as reasoning_case
 
 
 def semantic(data, **changes):
@@ -1002,3 +1003,32 @@ def test_batch_accepts_compacted_source_but_rejects_foreign_quote_ids(reasoning_
             request.payload.chunks[0].noi_dung[evidence.ky_tu_bat_dau : evidence.ky_tu_ket_thuc]
             == evidence.trich_dan
         )
+
+
+def test_proposal_schema_enforces_openai_strict_required_fields_and_nullable_quote_id(
+    reasoning_case,
+):
+    from legal_checker.modules.compliance.llm_observations import _proposal_schema
+
+    _, data = reasoning_case
+    request = ReasoningRequest.model_validate(data)
+    chunk = request.payload.chunks[0]
+    chunk.noi_dung = "Một dòng điều khoản hợp đồng đủ dài để tạo quote ID hợp lệ.\n"
+    pkg = {"criterion": {"tieu_chi_id": "CRITERION_1"}, "external_registry_metadata_only": []}
+
+    empty_schema = _proposal_schema(pkg, {})
+    empty_pq = empty_schema["$defs"]["ProposedQuote"]
+    assert set(empty_pq["required"]) == set(empty_pq["properties"].keys())
+    assert "quote_id" in empty_pq["required"]
+    assert empty_pq["properties"]["quote_id"]["anyOf"] == [{"type": "null"}]
+    assert "default" not in empty_pq["properties"]["quote_id"]
+
+    pop_schema = _proposal_schema(pkg, {chunk.doan_id: chunk})
+    pop_pq = pop_schema["$defs"]["ProposedQuote"]
+    assert set(pop_pq["required"]) == set(pop_pq["properties"].keys())
+    assert "quote_id" in pop_pq["required"]
+    assert {"type": "null"} in pop_pq["properties"]["quote_id"]["anyOf"]
+    assert any(
+        entry.get("type") == "string" and entry.get("enum") == ["Q1"]
+        for entry in pop_pq["properties"]["quote_id"]["anyOf"]
+    )

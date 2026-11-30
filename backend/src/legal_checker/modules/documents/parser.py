@@ -110,8 +110,42 @@ def _is_readable(text: str) -> bool:
     return len(visible) >= MIN_READABLE_CHARS and garbled <= MAX_GARBLED_RATIO * len(visible)
 
 
+def _vi_split_glyph_re():
+    import re
+
+    return re.compile(
+        r"(?:\b(?:ch|gh|kh|ng|ngh|nh|ph|qu|th|tr|[bcdfghklmnpqrstvwxzđ])\s+"
+        r"(?:[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]{1,2}"
+        r"[a-zàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]{1,4}|ong|inh|anh)\b"
+        r"|\b\w*[uư]\s+[ơờớởỡợ][a-z]{0,3}\b"
+        r"|\b\w*i\s+[êềếểễệ][a-z]{0,3}\b)",
+        re.IGNORECASE,
+    )
+
+
+def _corruption_score(raw: str, normalized: str) -> int:
+    """Count split glyphs, orphaned combining marks, kerning gaps, and replacement chars."""
+    import re
+
+    return (
+        2 * len(re.findall(r"\s[\u0300-\u036f]", raw))
+        + 2 * normalized.count("\ufffd")
+        + len(_vi_split_glyph_re().findall(normalized))
+        + len(re.findall(r"\bm\s+[23]\b", normalized))
+        + len(re.findall(r"[A-Za-zÀ-ỹ0-9]\s+[,.;:)]", normalized))
+        + len(re.findall(r"[“(]\s+[A-Za-zÀ-ỹ0-9]", normalized))
+    )
+
+
+def _pymupdf_page_texts(content: bytes) -> tuple[str, list[str]]:
+    import pymupdf
+
+    with pymupdf.open(stream=content, filetype="pdf") as doc:
+        return f"pymupdf-{pymupdf.__version__}", [page.get_text("text") or "" for page in doc]
+
+
 class PdfTextReader:
-    """DocumentReader cho PDF có text layer. Chưa OCR: trang scan có readable=False."""
+    """DocumentReader cho PDF có text layer. Sửa trang lỗi font chọn lọc qua PyMuPDF."""
 
     def __init__(self) -> None:
         self.parser_version: str | None = None
@@ -120,8 +154,26 @@ class PdfTextReader:
         if mime_type.partition(";")[0].strip().lower() != "application/pdf":
             raise UnsupportedDocumentError(f"No reader for MIME type {mime_type!r}")
         self.parser_version, raw_pages = _raw_pdf_pages(content)
+        normalized_pages = [
+            (_normalize(raw), _corruption_score(raw, _normalize(raw))) for raw in raw_pages
+        ]
+        needs_repair = [
+            idx
+            for idx, (text, score) in enumerate(normalized_pages)
+            if not _is_readable(text) or score >= 1
+        ]
+        repaired_texts: list[str] | None = None
+        if needs_repair:
+            mu_ver, mu_pages = _pymupdf_page_texts(content)
+            if len(mu_pages) == len(raw_pages):
+                repaired_texts = mu_pages
+                self.parser_version = f"{self.parser_version}+{mu_ver}"
         pages = []
-        for number, raw in enumerate(raw_pages, start=1):
-            text = _normalize(raw)
-            pages.append(DocumentPage(number, text, "TEXT", _is_readable(text)))
+        for idx, (text, score) in enumerate(normalized_pages):
+            if repaired_texts is not None and idx in needs_repair:
+                cand = _normalize(repaired_texts[idx])
+                cand_score = _corruption_score(repaired_texts[idx], cand)
+                if _is_readable(cand) and (not _is_readable(text) or cand_score < score):
+                    text = cand
+            pages.append(DocumentPage(idx + 1, text, "TEXT", _is_readable(text)))
         return DocumentText(hashlib.sha256(content).hexdigest(), tuple(pages))

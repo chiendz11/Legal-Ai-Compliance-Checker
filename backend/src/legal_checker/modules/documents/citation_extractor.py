@@ -60,12 +60,18 @@ class CitationRecord:
     def to_contract(self) -> CitationExtraction:
         positions, seen = [], set()
         for m in self.mentions:
-            key = (m.doan_id, m.page_start, m.page_end)
+            key = (m.doan_id, m.start, m.end, m.page_start, m.page_end)
             if key not in seen:
                 seen.add(key)
                 positions.append(
                     CitationPosition(
-                        doan_id=m.doan_id, page_start=m.page_start, page_end=m.page_end
+                        doan_id=m.doan_id,
+                        page_start=m.page_start,
+                        page_end=m.page_end,
+                        ky_tu_bat_dau=m.start,
+                        ky_tu_ket_thuc=m.end,
+                        mention_text=m.quote,
+                        observed_so_hieu=self.so_hieu,
                     )
                 )
         return CitationExtraction(

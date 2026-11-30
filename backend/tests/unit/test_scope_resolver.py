@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+
 from legal_checker.modules.applicable_law.scope_resolver import CatalogScopeResolver
 from legal_checker.shared.contracts.common import Context
 from legal_checker.shared.contracts.document_intelligence import (
@@ -251,3 +252,44 @@ def test_snapshots_keep_reference_shape():
     assert {"checklist_exhaustive", "unprovided_event_date_is_not_signing_date"} <= (
         result.dieu_kien_snapshot_json.keys()
     )
+
+
+def test_mau_can_ho_and_nd_kdbds_confirm_party_capacity_only_when_verified():
+    mau = clause(
+        [("loai_hop_dong_id", "IS_OR_DESCENDANT_OF", "MB_CAN_HO_CHUNG_CU")], group="MAU_CAN_HO"
+    )
+    mau["loai_chu_the"] = "CAN_XAC_MINH_TU_CACH_CAC_BEN"
+    assert (
+        resolve(
+            [mau],
+            profile(
+                loai_hop_dong_id="MB_CAN_HO_CHUNG_CU",
+                ben_ban_la_chu_dau_tu=True,
+                la_nha_xay_moi=True,
+            ),
+        ).scope_status
+        == "MATCH"
+    )
+    assert (
+        resolve(
+            [mau], profile(loai_hop_dong_id="MB_CAN_HO_CHUNG_CU", la_nha_xay_moi=True)
+        ).scope_status
+        == "UNKNOWN"
+    )
+
+    nd = clause(
+        [("loai_hop_dong_id", "IS_OR_DESCENDANT_OF", "MB_CAN_HO_CHUNG_CU")], group="ND_KDBDS"
+    )
+    nd["loai_chu_the"] = "CAN_XAC_MINH_TU_CACH_CAC_BEN"
+    assert (
+        resolve(
+            [nd],
+            profile(
+                subjects=[("BEN_BAN", True)],
+                loai_hop_dong_id="MB_CAN_HO_CHUNG_CU",
+                che_do_giao_dich="KINH_DOANH_BDS",
+            ),
+        ).scope_status
+        == "MATCH"
+    )
+    assert resolve([nd], profile(loai_hop_dong_id="MB_CAN_HO_CHUNG_CU")).scope_status == "UNKNOWN"

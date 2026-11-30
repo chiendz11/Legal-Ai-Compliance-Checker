@@ -9,6 +9,7 @@ from legal_checker.modules.recommendations.personalization.prompt import PROMPT_
 from legal_checker.modules.risks.policy import Diagnostics
 from legal_checker.shared.contracts.modules import RecommendationRequest
 from legal_checker.shared.contracts.recommendation import Recommendation
+from legal_checker.shared.llm import orchestration
 
 
 def _apply_personalization(
@@ -18,10 +19,18 @@ def _apply_personalization(
     diagnostics: Diagnostics,
 ) -> list[Recommendation]:
     results: list[Recommendation] = []
+    inventory = getattr(personalizer, "planned_workload", None)
+    if orchestration.active() and inventory is not None:
+        eligible, planned = inventory(base)
+        orchestration.plan("c11", eligible=eligible, work_units=planned, batches=planned)
     for rec in base:
         try:
             outcome = personalizer.personalize(request, rec)
         except Exception:
+            orchestration.outcome("c11", fallback_work_units=1)
+            orchestration.decision(
+                "c11", rec.khuyen_nghi_ca_id, "FALLBACK", error="C11_MODEL_UNAVAILABLE"
+            )
             snapshot = {
                 **rec.template_snapshot_json,
                 "personalization": {
@@ -57,6 +66,16 @@ def _apply_personalization(
         if outcome.status == "NOT_REQUESTED" and not outcome.applied:
             results.append(rec)
             continue
+        orchestration.outcome(
+            "c11",
+            completed_work_units=int(outcome.applied),
+            accepted_observations=int(outcome.applied),
+            fallback_work_units=int(not outcome.applied),
+            budget_skipped_work_units=int(outcome.status == "SKIPPED_BUDGET"),
+        )
+        orchestration.decision(
+            "c11", rec.khuyen_nghi_ca_id, outcome.status, error=outcome.error_code
+        )
 
         personalization_meta = {
             "status": outcome.status,

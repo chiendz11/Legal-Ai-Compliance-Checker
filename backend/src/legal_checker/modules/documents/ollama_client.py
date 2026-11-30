@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     import httpx
 
 from legal_checker.shared.contracts.common import Context
+from legal_checker.shared.llm import orchestration
 from legal_checker.shared.llm.audit import LlmAuditSink, audit_llm_call
 
 
@@ -64,7 +65,9 @@ class OllamaDocumentClient:
 
         try:
             with httpx.Client(
-                timeout=self.options.timeout_seconds,
+                timeout=orchestration.timeout(
+                    self.options.timeout_seconds, path, DocumentModelError
+                ),
                 trust_env=False,
                 follow_redirects=False,
                 transport=self.transport,
@@ -72,6 +75,7 @@ class OllamaDocumentClient:
                 with client.stream(
                     method, self.options.base_url.rstrip("/") + path, json=payload
                 ) as response:
+                    orchestration.observe_http(response, DocumentModelError)
                     response.raise_for_status()
                     data = bytearray()
                     for part in response.iter_bytes():
@@ -84,6 +88,14 @@ class OllamaDocumentClient:
             if not isinstance(value, dict):
                 raise ValueError
             return value
+        except httpx.ConnectTimeout as error:
+            raise orchestration.connect_failure(
+                DocumentModelError("DOCUMENT_LLM_TIMEOUT")
+            ) from error
+        except httpx.ConnectError as error:
+            raise orchestration.connect_failure(
+                DocumentModelError("DOCUMENT_LLM_UNAVAILABLE")
+            ) from error
         except httpx.TimeoutException as error:
             raise DocumentModelError("DOCUMENT_LLM_TIMEOUT") from error
         except httpx.HTTPError as error:
@@ -109,6 +121,7 @@ class OllamaDocumentClient:
             self._digest = row["digest"]
         return self._digest
 
+    @orchestration.retry_connect
     def complete(self, context: Context, payload: dict, schema: dict, instructions: str) -> dict:
         import json
 
@@ -131,18 +144,30 @@ class OllamaDocumentClient:
                 "num_thread": self.options.threads,
             },
         }
-        with audit_llm_call(
-            self.audit,
-            context=context,
-            module="DOCUMENT_INTELLIGENCE",
-            provider="OLLAMA_LOCAL",
-            model_version=self.options.model + "@" + digest,
-            prompt_version="DI_SEMANTIC_V1",
-            schema_version="DI_FACT_PROPOSALS_V1",
-            input_payload=body,
-        ) as call:
+        with (
+            orchestration.admit(
+                body,
+                module="DOCUMENT_INTELLIGENCE",
+                model_version=self.options.model + "@" + digest,
+                prompt_version="DI_SEMANTIC_V1",
+                error=DocumentModelError,
+            ),
+            audit_llm_call(
+                self.audit,
+                context=context,
+                module="DOCUMENT_INTELLIGENCE",
+                provider="OLLAMA_LOCAL",
+                model_version=self.options.model + "@" + digest,
+                prompt_version="DI_SEMANTIC_V1",
+                schema_version="DI_FACT_PROPOSALS_V1",
+                input_payload=body,
+                attempt=orchestration.audit_attempt(),
+            ) as call,
+        ):
+            orchestration.bind_audit(call)
             try:
                 response = self._request("POST", "/api/chat", body)
+                orchestration.observe_native(response, schema, DocumentModelError)
                 if response.get("done") is not True or response.get("done_reason") != "stop":
                     raise DocumentModelError("DOCUMENT_LLM_INCOMPLETE")
                 if response.get("model") != self.options.model:

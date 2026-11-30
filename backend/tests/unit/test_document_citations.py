@@ -177,3 +177,18 @@ def test_dynamic_and_static_name_references_keep_distinct_context():
     _, records = _citations("Theo Luật Nhà ở hiện hành; theo Luật Nhà ở và thỏa thuận này.")
     assert len(records) == 2
     assert any("hiện hành" in r.raw_text for r in records)
+
+
+def test_output_contracts_v2_populate_mention_offsets_and_flag_malformed_year():
+    text = "Căn cứ Luật số 59/210/QH12 ngày 17/11/2010 và Luật số 27/2023/QH15."
+    doc = DocumentText("a" * 64, (DocumentPage(1, text, "TEXT", True),))
+    chunks = chunk_document(doc, hop_dong_id=HD, version="v2")
+    records = extract_citations(chunks, version="v2", document=doc)
+    contracts = [r.to_contract() for r in records]
+    by_raw = {c.raw_text: c for c in contracts}
+    malformed = next(c for raw, c in by_raw.items() if "59/210/QH12" in raw)
+    assert malformed.normalized.nam is None
+    assert malformed.normalized.so_hieu == "59/210/QH12"
+    pos = malformed.evidence[0]
+    assert pos.observed_so_hieu == "59/210/QH12"
+    assert chunks[0].noi_dung[pos.ky_tu_bat_dau : pos.ky_tu_ket_thuc] == pos.mention_text

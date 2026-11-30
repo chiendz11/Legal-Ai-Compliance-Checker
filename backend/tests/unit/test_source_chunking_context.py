@@ -4,6 +4,7 @@ import hashlib
 from dataclasses import replace
 
 import pytest
+
 from legal_checker.modules.documents.chunker import ChunkRecord, chunk_document, join_pages
 from legal_checker.modules.documents.citation_extractor import extract_citations
 from legal_checker.modules.documents.parser import DocumentPage, DocumentText
@@ -133,6 +134,16 @@ def test_internal_reference_expands_exact_unique_contract_target_only():
     # Nonadjacent duplicate targets must remain ambiguous.
     assert "B" not in context_chunks(chunks, paths, ["A"])
 
+    annex_chunks = [
+        c("A1", "Chi tiết vật liệu theo Phụ lục 01 đính kèm Hợp đồng."),
+        c("P1", "PHỤ LỤC 1. DANH MỤC VẬT LIỆU"),
+        c("P2", "Sàn gỗ công nghiệp 12mm; thiết bị vệ sinh."),
+    ]
+    annex_paths = {"A1": "ĐIỀU 3", "P1": "PHỤ LỤC 1", "P2": "PHỤ LỤC 1"}
+    annex_expanded = context_chunks(annex_chunks, annex_paths, ["A1"])
+    assert annex_expanded["P1"]["internal_reference_context"] == 1
+    assert annex_expanded["P2"]["internal_reference_context"] == 1
+
 
 def test_context_caps_and_contract_isolation():
     chunks = [c(str(i), "nội dung " * 10) for i in range(5)]
@@ -176,8 +187,9 @@ def test_generic_applicable_law_terms_are_not_statute_titles():
 
 
 def test_view_workbook_escapes_xml_controls_without_turning_source_text_into_formula(tmp_path):
-    from devtools.document_methods_eval import _xlsx
     from openpyxl import load_workbook
+
+    from devtools.document_methods_eval import _xlsx
 
     path = tmp_path / "inspection.xlsx"
     row = dict(

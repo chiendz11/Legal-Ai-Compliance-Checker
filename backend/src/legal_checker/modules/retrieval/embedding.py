@@ -27,6 +27,41 @@ def prefixes_for(model_name: str) -> tuple[str, str]:
 _MODELS: dict[tuple[str, str], Any] = {}
 
 
+def release_models() -> None:
+    """Release cached retrieval models and free GPU VRAM before downstream LLM stages."""
+    if not _MODELS:
+        return
+    import gc
+    import sys
+
+    _MODELS.clear()
+    gc.collect()
+    torch = sys.modules.get("torch")
+    if torch is not None and torch.cuda.is_initialized():
+        torch.cuda.empty_cache()
+
+
+def unload_ollama_models(base_url: str | None, *, force: bool = False) -> None:
+    """Best-effort unload of resident Ollama models so GPU retrieval has full VRAM headroom."""
+    if not base_url or (
+        not force and os.environ.get("LEGAL_CHECKER_ML_DEVICE", "").lower() == "cpu"
+    ):
+        return
+    try:
+        import httpx
+
+        with httpx.Client(base_url=base_url, trust_env=False, timeout=5.0) as client:
+            ps = client.get("/api/ps")
+            if ps.status_code != 200:
+                return
+            for entry in ps.json().get("models", []):
+                name = entry.get("name") or entry.get("model")
+                if name:
+                    client.post("/api/generate", json={"model": name, "keep_alive": 0})
+    except Exception:
+        return
+
+
 def load_model(kind: str, name: str, device: str | None, max_length: int):
     """One shared instance per (kind, model).
 
@@ -66,19 +101,20 @@ class EmbeddingIndex:
         self,
         model_name: str = DEFAULT_EMBEDDING_MODEL,
         device: str | None = None,
-        batch_size: int = 16,
-        max_length: int = 512,
+        batch_size: int = 32,
+        max_length: int = 1024,
         cache_dir: Path | None = None,
         query_prefix: str | None = None,
         passage_prefix: str | None = None,
     ):
         self.model_name, self.device = model_name, device
         self.batch_size, self.max_length = batch_size, max_length
-        self.cache_dir = cache_dir
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else None
         default_query, default_passage = prefixes_for(model_name)
         self.query_prefix = default_query if query_prefix is None else query_prefix
         self.passage_prefix = default_passage if passage_prefix is None else passage_prefix
         self._indexes: dict[tuple[str, str], tuple[list[str], Any]] = {}
+        self._query_vectors: dict[str, Any] = {}
 
     @property
     def model(self):
@@ -126,11 +162,32 @@ class EmbeddingIndex:
     def search(
         self, hop_dong_id: str, query: str, limit: int, index_version: str
     ) -> list[SearchCandidate]:
+        import numpy as np
+
         state = self._indexes.get((hop_dong_id, index_version))
         if state is None:
             raise KeyError(f"No index {index_version} for contract {hop_dong_id}")
         ids, vectors = state
-        query_vector = self.encode([self.query_prefix + query])[0].astype("float32")
+        full_query = self.query_prefix + query
+        q_key = hashlib.sha256(
+            f"{self.model_name}\0{self.max_length}\0{full_query}".encode()
+        ).hexdigest()[:24]
+        query_vector = self._query_vectors.get(q_key)
+        if query_vector is None:
+            q_path = None
+            if self.cache_dir is not None:
+                model = hashlib.sha256(self.model_name.encode()).hexdigest()[:12]
+                q_path = self.cache_dir / model / "queries" / f"{q_key}.npy"
+            if q_path is not None and q_path.is_file():
+                query_vector = np.load(q_path, allow_pickle=False)
+            else:
+                query_vector = self.encode([full_query])[0].astype("float32")
+                if q_path is not None:
+                    q_path.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = q_path.with_suffix(".tmp.npy")
+                    np.save(tmp, query_vector)
+                    tmp.replace(q_path)
+            self._query_vectors[q_key] = query_vector
         scores = vectors @ query_vector
         order = scores.argsort()[::-1][:limit]
         return [SearchCandidate(ids[i], float(scores[i]), index_version) for i in order]

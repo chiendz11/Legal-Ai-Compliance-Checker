@@ -6,6 +6,7 @@ document. They cannot change knowledge, a PDF quote, or an unlisted criterion.
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from legal_checker.modules.compliance.criterion_reasoner import _legal_basis
@@ -13,9 +14,53 @@ from legal_checker.modules.compliance.verification import (
     CriterionVerification,
     VerifiedExternalExcerpt,
 )
+from legal_checker.modules.retrieval.fact_evidence import (
+    CRITERION_FACT_FIELDS,
+    DEFAULT_FACT_PATTERNS,
+    fold,
+)
 from legal_checker.shared.contracts.reasoning import ExternalEvidenceRegistration, Gates
 from legal_checker.shared.ids import requirement_instance_id
 from legal_checker.shared.storage.artifacts import store_bytes
+
+_FACT_NAME_ALIASES = {
+    "gia_ban": "gia_tri_hop_dong",
+    "dien_tich": "dien_tich_thong_thuy",
+}
+_CONFLICT_SENSITIVE_CRITERIA = frozenset({"TC_PV_HYC001_01"})
+
+
+def _criterion_conflict_fields(criterion, conflict_facts) -> list[str]:
+    """Return C02 conflicting field names that directly affect the given criterion."""
+    if not conflict_facts:
+        return []
+    criterion_id = criterion.get("tieu_chi_id", "")
+    if criterion_id in _CONFLICT_SENSITIVE_CRITERIA:
+        return [row.ten_truong for row in conflict_facts]
+    explicit_fields = set(CRITERION_FACT_FIELDS.get(criterion_id, ()))
+    folded_text = fold(criterion.get("noi_dung", "") or "")
+    matched = []
+    for row in conflict_facts:
+        raw_name = row.ten_truong.removeprefix("profile.")
+        canonical = _FACT_NAME_ALIASES.get(raw_name, raw_name)
+        if canonical in {"dia_chi_ben_ban", "dia_chi_ben_mua"}:
+            if raw_name in explicit_fields or canonical in explicit_fields:
+                matched.append(row.ten_truong)
+            elif re.search(
+                r"\b(?:ben ban|ben mua|cac ben)\b[^.\n]{0,40}\bdia chi\b"
+                r"|\bdia chi\b[^.\n]{0,40}\b(?:ben ban|ben mua|cac ben)\b",
+                folded_text,
+            ):
+                matched.append(row.ten_truong)
+            continue
+        pattern = DEFAULT_FACT_PATTERNS.get(canonical) or DEFAULT_FACT_PATTERNS.get(raw_name)
+        if (
+            raw_name in explicit_fields
+            or canonical in explicit_fields
+            or (pattern is not None and re.search(pattern, folded_text))
+        ):
+            matched.append(row.ten_truong)
+    return matched
 
 
 def _is_source_verified(criterion, knowledge) -> bool:
@@ -64,7 +109,11 @@ class SourceFactVerifier:
             if chunk and chunk.noi_dung[row.ky_tu_bat_dau : row.ky_tu_ket_thuc] == row.trich_dan:
                 evidence[row.bang_chung_id] = row
         facts = {}
+        conflict_facts = []
         for row in profile.facts:
+            if row.trang_thai == "CONFLICT":
+                conflict_facts.append(row)
+                continue
             if (
                 row.trang_thai != "EXTRACTED"
                 or not row.evidence_ids
@@ -92,6 +141,10 @@ class SourceFactVerifier:
                     knowledge,
                     warranty_subject=facts.get("warranty_subject"),
                 )
+                matched_conflicts = _criterion_conflict_fields(criterion, conflict_facts)
+                facts_for_criterion = dict(facts)
+                if matched_conflicts:
+                    facts_for_criterion["conflicting_c02_fields"] = ", ".join(matched_conflicts)
                 results.append(
                     CriterionVerification(
                         **context.model_dump(),
@@ -107,8 +160,9 @@ class SourceFactVerifier:
                             version_resolved=True,
                             source_verified=_is_source_verified(criterion, knowledge),
                             exceptions_resolved=exceptions_resolved,
+                            evidence_conflict=bool(matched_conflicts),
                         ),
-                        facts=facts,
+                        facts=facts_for_criterion,
                         facts_verified=bool(facts),
                         all_pages_readable=bool(coverage and coverage.all_pages_have_text),
                     )
