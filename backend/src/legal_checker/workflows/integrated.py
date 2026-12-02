@@ -5,6 +5,7 @@ modules_di_reference may use frozen DI when bytes are not local, with a distinct
 C07 verification and external source registration are separately injected trust boundaries.
 """
 
+import os
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -224,7 +225,8 @@ class IntegratedModulesSource:
             try:
                 return service.retrieve(ctx, requirements, chunks, knowledge)
             finally:
-                release_models()
+                if os.environ.get("LEGAL_CHECKER_KEEP_RETRIEVAL_MODELS") != "1":
+                    release_models()
 
         return SimpleNamespace(retrieve=retrieve)
 

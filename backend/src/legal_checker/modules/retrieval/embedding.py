@@ -115,10 +115,11 @@ def load_model(kind: str, name: str, device: str | None, max_length: int):
         if use_fp16:
             backbone = model if kind == "embedding" else model.model
             backbone.half()
+            if hasattr(model, "_target_device"):
+                model._target_device = torch.device(device)
             if hasattr(model, "to"):
                 model.to(device)
-            else:
-                backbone.to(device)
+            backbone.to(device)
         _MODELS[key] = model
     return _MODELS[key]
 

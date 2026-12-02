@@ -1344,6 +1344,9 @@ def main() -> None:
 
         vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
         os.environ["LEGAL_CHECKER_ML_FP16"] = "1"
+        os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+        if vram_gb >= 12.0:
+            os.environ.setdefault("LEGAL_CHECKER_KEEP_RETRIEVAL_MODELS", "1")
         if vram_gb < 6.0:
             os.environ.setdefault("LEGAL_CHECKER_ML_LOW_VRAM", "1")
             os.environ.setdefault("LEGAL_CHECKER_EMBED_DEVICE", "cuda")
