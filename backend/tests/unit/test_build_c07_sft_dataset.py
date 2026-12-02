@@ -18,6 +18,7 @@ from scripts.build_c07_sft_dataset import (  # noqa: E402
     build_semantic_target,
     resolve_fdr_criterion_ids,
     select_clean_dev_cases,
+    shard_cases,
 )
 
 
@@ -631,4 +632,23 @@ def test_build_semantic_target_enriches_checked_conditions_from_payload():
     assert "Mức phạt vượt quá 8%" in joined
     assert "PENALTY_RATE_CONFLICT" in joined
     assert "Q1@D2" in joined
+
+
+def test_shard_cases_partitions_disjointly_and_covers_all_selected():
+    import pytest
+
+    selected = [{"case_id": f"CA_{i:03d}"} for i in range(10)]
+    shards = [shard_cases(selected, 3, w) for w in range(3)]
+    seen_indices = [idx for s in shards for idx, _ in s]
+    seen_ids = [c["case_id"] for s in shards for _, c in s]
+    assert sorted(seen_indices) == list(range(1, 11))
+    assert set(seen_ids) == {c["case_id"] for c in selected}
+    assert len(seen_ids) == 10
+    assert [c["case_id"] for _, c in shards[0]] == ["CA_000", "CA_003", "CA_006", "CA_009"]
+
+    with pytest.raises(ValueError):
+        shard_cases(selected, 0, 0)
+    with pytest.raises(ValueError):
+        shard_cases(selected, 3, 3)
+
 

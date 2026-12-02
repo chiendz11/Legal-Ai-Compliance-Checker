@@ -8,8 +8,12 @@ import json
 import os
 import random
 import re
+import shutil
+import subprocess
+import sys
 import unicodedata
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, replace
 from hashlib import file_digest
 from pathlib import Path
@@ -1160,6 +1164,106 @@ def _lkt_finding_counts(records: list[dict[str, Any]]) -> dict[str, int]:
     )
 
 
+def shard_cases(
+    selected: list[dict[str, Any]], num_shards: int, shard_index: int
+) -> list[tuple[int, dict[str, Any]]]:
+    """Partition selected DEV contracts deterministically across disjoint worker shards."""
+    if num_shards < 1:
+        raise ValueError("num_shards must be >= 1")
+    if not 0 <= shard_index < num_shards:
+        raise ValueError(f"shard_index {shard_index} out of range for num_shards={num_shards}")
+    return [
+        (idx, case)
+        for idx, case in enumerate(selected, 1)
+        if (idx - 1) % num_shards == shard_index
+    ]
+
+
+def _run_parallel_capture_workers(
+    *,
+    args: argparse.Namespace,
+    active_snapshot: str,
+    n_workers: int,
+) -> None:
+    """Spawn disjoint shard subprocesses to capture raw_cases/*.jsonl in parallel."""
+    base_cmd = [
+        sys.executable,
+        "-m",
+        "scripts.build_c07_sft_dataset",
+        "--gold-archive",
+        str(args.gold_archive),
+        "--gold-sha256",
+        str(args.gold_sha256),
+        "--pdf-root",
+        str(args.pdf_root),
+        "--output",
+        str(args.output),
+        "--retrieval-cache-dir",
+        str(args.retrieval_cache_dir),
+        "--retrieval-mode",
+        str(args.retrieval_mode),
+        "--per-group",
+        str(args.per_group),
+        "--eval-groups",
+        str(args.eval_groups),
+        "--extra-rare-cases",
+        str(args.extra_rare_cases),
+        "--max-context-chars",
+        str(args.max_context_chars),
+        "--max-total-chars",
+        str(args.max_total_chars),
+        "--device",
+        str(args.device),
+        "--case-timeout",
+        str(args.case_timeout),
+        "--snapshot-sha256",
+        active_snapshot,
+        "--seed",
+        str(args.seed),
+        "--workers",
+        "1",
+        "--num-shards",
+        str(n_workers),
+        "--capture-only",
+    ]
+    if args.max_groups is not None:
+        base_cmd.extend(["--max-groups", str(args.max_groups)])
+    if args.available_pdfs_only:
+        base_cmd.append("--available-pdfs-only")
+
+    def _run_shard(w_idx: int) -> None:
+        cmd = [*base_cmd, "--shard-index", str(w_idx)]
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        )
+        tail: list[str] = []
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            clean = line.rstrip("\r\n")
+            tail.append(clean)
+            if len(tail) > 40:
+                tail.pop(0)
+            print(f"[W{w_idx + 1}/{n_workers}] {clean}", flush=True)
+        rc = proc.wait()
+        if rc != 0:
+            joined = "\n".join(tail[-25:])
+            raise RuntimeError(f"Dataset worker shard {w_idx} failed (exit={rc}):\n{joined}")
+
+    with ThreadPoolExecutor(max_workers=n_workers) as pool:
+        futs = [pool.submit(_run_shard, w) for w in range(n_workers)]
+        for fut in as_completed(futs):
+            fut.result()
+
+    for w_idx in range(n_workers):
+        shutil.rmtree(args.output / f"source_cache_w{w_idx}", ignore_errors=True)
+        shutil.rmtree(args.output / f"uploads_w{w_idx}", ignore_errors=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gold-archive", type=Path, default=DEFAULT_GOLD_ARCHIVE)
@@ -1191,7 +1295,13 @@ def main() -> None:
     parser.add_argument("--case-timeout", type=int, default=1800)
     parser.add_argument("--snapshot-sha256", default=None)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--num-shards", type=int, default=1)
+    parser.add_argument("--shard-index", type=int, default=0)
+    parser.add_argument("--capture-only", action="store_true")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be >= 1")
 
     with args.gold_archive.open("rb") as f:
         if file_digest(f, "sha256").hexdigest() != args.gold_sha256:
@@ -1252,105 +1362,159 @@ def main() -> None:
     raw_dir = args.output / "raw_cases"
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    criterion_lookup = load_criterion_text_lookup(
-        current.database_url, snapshot_sha256=active_snapshot
-    )
-    with connect_postgres(current.database_url) as db:
-        db.execute("SET TRANSACTION READ ONLY")
-        sources = {
-            case["case_id"]: intake(db, case, "DRAFT_REVIEW", active_snapshot)
-            for case in selected
-        }
+    uncached_all = [
+        case for case in selected if not (raw_dir / f"{case['case_id']}.jsonl").is_file()
+    ]
+    if args.workers > 1 and args.num_shards == 1 and not args.capture_only and len(uncached_all) > 1:
+        n_workers = min(args.workers, len(uncached_all))
+        print(
+            f"Parallel dataset capture: spawning {n_workers} workers across "
+            f"{len(uncached_all)}/{len(selected)} uncached PDFs...",
+            flush=True,
+        )
+        _run_parallel_capture_workers(
+            args=args,
+            active_snapshot=active_snapshot,
+            n_workers=n_workers,
+        )
 
-    settings = replace(
-        current,
-        llm_orchestration=None,
-        assessment_modules="modules",
-        assessment_queue="inline",
-        auth_mode="off",
-        knowledge_snapshot_sha256=active_snapshot,
-        synthetic_scenario_path=None,
-        documents_extractor="rules",
-        retrieval_mode=args.retrieval_mode,
-        retrieval_min_rerank_score=0.05,
-        retrieval_cache_dir=args.retrieval_cache_dir.resolve(),
-        assessment_llm="openai",
-        assessment_full_document_review=True,
-        assessment_llm_batch_size=1,
-        assessment_llm_max_calls=5000,
-        assessment_llm_max_context_chars=args.max_context_chars,
-        c07_llm_max_output_tokens=6144,
-        c11_personalization="off",
-        run_lease_seconds=1800,
-        source_cache_dir=args.output.resolve() / "source_cache",
-        upload_dir=args.output.resolve() / "uploads",
+    work_items = shard_cases(selected, args.num_shards, args.shard_index)
+    need_live_capture = any(
+        not (raw_dir / f"{case['case_id']}.jsonl").is_file() for _, case in work_items
     )
 
     all_records: list[dict[str, Any]] = []
     skipped_stats = Counter()
-    with TestClient(create_app(settings=settings), raise_server_exceptions=False) as client:
-        knowledge = client.get("/api/v1/knowledge").raise_for_status().json()
-        if knowledge["knowledge_snapshot_sha256"] != active_snapshot:
-            raise ValueError(
-                f"Unexpected live API snapshot: {knowledge['knowledge_snapshot_sha256']} != {active_snapshot}"
-            )
-        runner_source = client.app.state.services.runner.source
-        for i, case in enumerate(selected, 1):
-            cid = case["case_id"]
-            cache_file = raw_dir / f"{cid}.jsonl"
-            if cache_file.is_file():
-                cached = [
-                    json.loads(line)
-                    for line in cache_file.read_text(encoding="utf-8").splitlines()
-                    if line.strip()
-                ]
-                all_records.extend(cached)
-                print(f"[{i}/{len(selected)}] {cid} CACHED records={len(cached)}", flush=True)
-                continue
 
-            recorder = CaseOracleRecorder(
-                case_id=cid,
-                group_id=case["group_id"],
-                criteria_map=case["criteria_map"],
-                max_total_chars=args.max_total_chars,
-                criterion_lookup=criterion_lookup,
-            )
-            runner_source.llm_client_factory = lambda rec=recorder: rec
-            runner_source.escalation_llm_client_factory = None
-            runner_source.rerank_criterion_ids = {
-                k
-                for k, v in case["criteria_map"].items()
-                if v.get("disposition") in {"ASSESSED", "NOT_TRIGGERED"}
+    if need_live_capture:
+        criterion_lookup = load_criterion_text_lookup(
+            current.database_url, snapshot_sha256=active_snapshot
+        )
+        with connect_postgres(current.database_url) as db:
+            db.execute("SET TRANSACTION READ ONLY")
+            sources = {
+                case["case_id"]: intake(db, case, "DRAFT_REVIEW", active_snapshot)
+                for _, case in work_items
+                if not (raw_dir / f"{case['case_id']}.jsonl").is_file()
             }
 
-            pdf = Path(case["pdf"])
-            with pdf.open("rb") as stream:
-                if file_digest(stream, "sha256").hexdigest() != case["source_sha256"]:
-                    raise ValueError(f"PDF SHA-256 mismatch: {cid}")
+        shard_suffix = f"_w{args.shard_index}" if args.num_shards > 1 else ""
+        settings = replace(
+            current,
+            llm_orchestration=None,
+            assessment_modules="modules",
+            assessment_queue="inline",
+            auth_mode="off",
+            knowledge_snapshot_sha256=active_snapshot,
+            synthetic_scenario_path=None,
+            documents_extractor="rules",
+            retrieval_mode=args.retrieval_mode,
+            retrieval_min_rerank_score=0.05,
+            retrieval_cache_dir=args.retrieval_cache_dir.resolve(),
+            assessment_llm="openai",
+            assessment_full_document_review=True,
+            assessment_llm_batch_size=1,
+            assessment_llm_max_calls=5000,
+            assessment_llm_max_context_chars=args.max_context_chars,
+            c07_llm_max_output_tokens=6144,
+            c11_personalization="off",
+            run_lease_seconds=1800,
+            source_cache_dir=args.output.resolve() / f"source_cache{shard_suffix}",
+            upload_dir=args.output.resolve() / f"uploads{shard_suffix}",
+        )
 
-            case_dir = args.output / "runs" / cid
-            case_dir.mkdir(parents=True, exist_ok=True)
-            row = {**case, "split": "DEV"}
-            receipt = run_case(
-                client, row, pdf, sources[cid], case_dir, timeout=args.case_timeout
-            )
-            if receipt["status"] != "COMPLETED":
-                raise RuntimeError(f"Case failed during capture: {cid} -> {receipt}")
+        with TestClient(create_app(settings=settings), raise_server_exceptions=False) as client:
+            knowledge = client.get("/api/v1/knowledge").raise_for_status().json()
+            if knowledge["knowledge_snapshot_sha256"] != active_snapshot:
+                raise ValueError(
+                    f"Unexpected live API snapshot: {knowledge['knowledge_snapshot_sha256']} != {active_snapshot}"
+                )
+            runner_source = client.app.state.services.runner.source
+            for i, case in work_items:
+                cid = case["case_id"]
+                cache_file = raw_dir / f"{cid}.jsonl"
+                stats_file = raw_dir / f"{cid}.stats.json"
+                if cache_file.is_file():
+                    print(f"[{i}/{len(selected)}] {cid} ALREADY_CACHED", flush=True)
+                    continue
 
-            cache_file.write_text(
-                "\n".join(json.dumps(r, ensure_ascii=False) for r in recorder.records)
-                + ("\n" if recorder.records else ""),
-                encoding="utf-8",
-            )
-            all_records.extend(recorder.records)
-            skipped_stats["no_quote"] += recorder.skipped_no_quote
-            skipped_stats["too_long"] += recorder.skipped_too_long
-            counts = Counter(r["metadata"]["finding"] for r in recorder.records)
-            print(
-                f"[{i}/{len(selected)}] {cid} OK elapsed={receipt['elapsed_seconds']}s "
-                f"records={len(recorder.records)} {dict(counts)}",
-                flush=True,
-            )
+                recorder = CaseOracleRecorder(
+                    case_id=cid,
+                    group_id=case["group_id"],
+                    criteria_map=case["criteria_map"],
+                    max_total_chars=args.max_total_chars,
+                    criterion_lookup=criterion_lookup,
+                )
+                runner_source.llm_client_factory = lambda rec=recorder: rec
+                runner_source.escalation_llm_client_factory = None
+                runner_source.rerank_criterion_ids = {
+                    k
+                    for k, v in case["criteria_map"].items()
+                    if v.get("disposition") in {"ASSESSED", "NOT_TRIGGERED"}
+                }
+
+                pdf = Path(case["pdf"])
+                with pdf.open("rb") as stream:
+                    if file_digest(stream, "sha256").hexdigest() != case["source_sha256"]:
+                        raise ValueError(f"PDF SHA-256 mismatch: {cid}")
+
+                case_dir = args.output / "runs" / cid
+                case_dir.mkdir(parents=True, exist_ok=True)
+                row = {**case, "split": "DEV"}
+                receipt = run_case(
+                    client, row, pdf, sources[cid], case_dir, timeout=args.case_timeout
+                )
+                if receipt["status"] != "COMPLETED":
+                    raise RuntimeError(f"Case failed during capture: {cid} -> {receipt}")
+
+                tmp_jsonl = cache_file.with_name(f"{cid}.{os.getpid()}.tmp.jsonl")
+                tmp_jsonl.write_text(
+                    "\n".join(json.dumps(r, ensure_ascii=False) for r in recorder.records)
+                    + ("\n" if recorder.records else ""),
+                    encoding="utf-8",
+                )
+                tmp_jsonl.replace(cache_file)
+
+                tmp_stats = stats_file.with_name(f"{cid}.{os.getpid()}.tmp.stats.json")
+                tmp_stats.write_text(
+                    json.dumps(
+                        {
+                            "no_quote": recorder.skipped_no_quote,
+                            "too_long": recorder.skipped_too_long,
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                tmp_stats.replace(stats_file)
+
+                counts = Counter(r["metadata"]["finding"] for r in recorder.records)
+                print(
+                    f"[{i}/{len(selected)}] {cid} OK elapsed={receipt['elapsed_seconds']}s "
+                    f"records={len(recorder.records)} {dict(counts)}",
+                    flush=True,
+                )
+
+    if args.capture_only:
+        return
+
+    for i, case in enumerate(selected, 1):
+        cid = case["case_id"]
+        cache_file = raw_dir / f"{cid}.jsonl"
+        stats_file = raw_dir / f"{cid}.stats.json"
+        if not cache_file.is_file():
+            raise RuntimeError(f"Missing captured raw_cases file for {cid}: {cache_file}")
+        cached = [
+            json.loads(line)
+            for line in cache_file.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        all_records.extend(cached)
+        if stats_file.is_file():
+            st = json.loads(stats_file.read_text(encoding="utf-8"))
+            skipped_stats["no_quote"] += int(st.get("no_quote", 0))
+            skipped_stats["too_long"] += int(st.get("too_long", 0))
+        if not need_live_capture and (i == 1 or i == len(selected) or i % 25 == 0):
+            print(f"[MERGE {i}/{len(selected)}] {cid} records={len(cached)}", flush=True)
 
     train_records, eval_records = balance_and_split_records(
         all_records, eval_groups=eval_groups, seed=args.seed
