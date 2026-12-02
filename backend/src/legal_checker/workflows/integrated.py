@@ -575,20 +575,18 @@ class IntegratedModulesSource:
                     "external_evidence_registry": registry,
                 },
             )
+            selected_by_key = {}
+            for r in retrieval:
+                if r.duoc_chon and r.giai_doan == "FINAL" and r.doan_id in chunk_map:
+                    selected_by_key.setdefault((r.yeu_cau_ca_id, r.tieu_chi_id), {})[
+                        r.doan_id
+                    ] = chunk_map[r.doan_id]
             for req in requirements:
                 if req.version_status != "RESOLVED" or not req.requirement_version_id:
                     continue
                 for crit in knowledge.criteria_for(req.requirement_version_id):
                     cid = crit["tieu_chi_id"]
-                    sel_ids = {
-                        r.doan_id: chunk_map[r.doan_id]
-                        for r in retrieval
-                        if r.yeu_cau_ca_id == req.yeu_cau_ca_id
-                        and r.tieu_chi_id == cid
-                        and r.duoc_chon
-                        and r.giai_doan == "FINAL"
-                        and r.doan_id in chunk_map
-                    }
+                    sel_ids = selected_by_key.get((req.yeu_cau_ca_id, cid), {})
                     _, _, _, _, extra_ids = build_consistency_context(
                         stub_request, profile, sel_ids, crit
                     )

@@ -15,6 +15,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from hashlib import file_digest
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,7 @@ HOLDOUT_CASE_IDS = frozenset({"CA360_056", "CA360_212", "CA360_156", "CA360_353"
 ASSESSED_FINDINGS = ("SATISFIED", "VIOLATED", "MISSING", "UNKNOWN")
 
 
+@lru_cache(maxsize=8192)
 def _norm(text: str) -> str:
     """Fold Vietnamese Unicode & whitespace for fuzzy quote alignment."""
     nfkd = unicodedata.normalize("NFKD", text)
@@ -76,8 +78,9 @@ def _norm(text: str) -> str:
     return " ".join(stripped.replace("đ", "d").replace("Đ", "D").casefold().split())
 
 
-def _tokens(text: str) -> set[str]:
-    return {tok for tok in re.findall(r"[a-z0-9]{2,}", _norm(text))}
+@lru_cache(maxsize=8192)
+def _tokens(text: str) -> frozenset[str]:
+    return frozenset(tok for tok in re.findall(r"[a-z0-9]{2,}", _norm(text)))
 
 
 def _key(text: str) -> str:

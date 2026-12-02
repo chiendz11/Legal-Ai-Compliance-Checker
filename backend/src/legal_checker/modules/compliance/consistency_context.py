@@ -7,6 +7,7 @@ without criterion-ID hardcoding or dataset-specific literal rules.
 from __future__ import annotations
 
 import re
+from collections import OrderedDict
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -182,21 +183,82 @@ def _strip_placeholders(text: str) -> str:
     return re.sub(r"\W+", " ", cleaned).strip()
 
 
-def _detect_unattached_references(
-    selected: dict[str, Any], all_chunks: list[Any]
-) -> list[dict[str, Any]]:
+_DOC_INDEX_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+_DOC_INDEX_CACHE_MAX = 8
+
+
+def _build_doc_index(chunks: list[Any], fact_sheet: dict[str, Any]) -> dict[str, Any]:
+    """Compute document-wide consistency artifacts once per contract instead of per criterion."""
+    handover_hint = str(fact_sheet.get("ngay_ban_giao_du_kien") or "")
+    key = (
+        tuple((c.doan_id, hash(c.noi_dung), getattr(c, "section_path", None)) for c in chunks),
+        handover_hint,
+    )
+    cached = _DOC_INDEX_CACHE.get(key)
+    if cached is not None:
+        _DOC_INDEX_CACHE.move_to_end(key)
+        return cached
+
     annex_chunks: dict[str, list[Any]] = {}
-    for ch in all_chunks:
-        sec = fold(getattr(ch, "section_path", None) or "")
-        for m in re.finditer(r"\bphu luc(?:\s+so)?\s+(\d+|[ivxlc]+)\b", sec):
+    folded_chunks: list[tuple[Any, str, str, list[str], list[str]]] = []
+    for ch in chunks:
+        sec_raw = getattr(ch, "section_path", None) or ""
+        sec_folded = fold(sec_raw)
+        for m in re.finditer(r"\bphu luc(?:\s+so)?\s+(\d+|[ivxlc]+)\b", sec_folded):
             annex_chunks.setdefault(_norm_annex(m.group(0)), []).append(ch)
-        first_line = fold(ch.noi_dung.splitlines()[0] if ch.noi_dung else "")
+        raw_lines = ch.noi_dung.splitlines() if ch.noi_dung else []
+        first_line = fold(raw_lines[0]) if raw_lines else ""
         if m := re.match(r"^(phu luc(?:\s+so)?\s+(?:\d+|[ivxlc]+))\b", first_line):
             annex_chunks.setdefault(_norm_annex(m.group(1)), []).append(ch)
-    # Deduplicate per annex key preserving order.
-    for key, rows in annex_chunks.items():
-        seen = set()
-        annex_chunks[key] = [r for r in rows if not (r.doan_id in seen or seen.add(r.doan_id))]
+        non_empty = [ln for ln in raw_lines if ln.strip()]
+        folded_chunks.append(
+            (ch, fold(ch.noi_dung), sec_folded, non_empty, [fold(ln) for ln in raw_lines[:3]])
+        )
+    for a_key, rows in annex_chunks.items():
+        seen: set[str] = set()
+        annex_chunks[a_key] = [r for r in rows if not (r.doan_id in seen or seen.add(r.doan_id))]
+
+    top_sections = list(
+        dict.fromkeys(
+            part
+            for ch in chunks
+            for sp in [getattr(ch, "section_path", None) or ""]
+            if sp
+            for part in [re.split(r"\s*(?:>|/)\s*", sp)[0].strip()]
+            if part and part.casefold() != "hợp đồng"
+        )
+    )[:25]
+
+    signals, _ = _cross_clause_signals(chunks, fact_sheet)
+    precedence_signal = _extract_precedence_signal(chunks)
+
+    doc_idx = {
+        "annex_chunks": annex_chunks,
+        "folded_chunks": folded_chunks,
+        "annex_status": {},
+        "schedule_status": {},
+        "top_sections": top_sections,
+        "signals": signals,
+        "precedence_signal": precedence_signal,
+    }
+    _DOC_INDEX_CACHE[key] = doc_idx
+    while len(_DOC_INDEX_CACHE) > _DOC_INDEX_CACHE_MAX:
+        _DOC_INDEX_CACHE.popitem(last=False)
+    return doc_idx
+
+
+def _detect_unattached_references(
+    selected: dict[str, Any],
+    all_chunks: list[Any],
+    *,
+    doc_index: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    if doc_index is None:
+        doc_index = _build_doc_index(all_chunks, {})
+    annex_chunks = doc_index["annex_chunks"]
+    folded_chunks = doc_index["folded_chunks"]
+    annex_status: dict[str, str | None] = doc_index["annex_status"]
+    schedule_status: dict[str, str | None] = doc_index["schedule_status"]
 
     issues: list[dict[str, Any]] = []
     seen_targets: set[str] = set()
@@ -207,47 +269,59 @@ def _detect_unattached_references(
             if key in seen_targets:
                 continue
             seen_targets.add(key)
-            matched = annex_chunks.get(key, [])
-            if not matched:
-                issues.append({"reference": match.group(1), "status": "MISSING_IN_DOCUMENT"})
-                continue
-            lines = [ln for c in matched for ln in c.noi_dung.splitlines() if ln.strip()]
-            body_lines = [ln for ln in lines if not _norm_annex(ln).startswith(key)]
-            substantive = _strip_placeholders(" ".join(body_lines))
-            blank_lines = sum(1 for ln in body_lines if _BLANK_LINE_RE.match(ln))
-            if len(substantive) < 25 or (blank_lines >= 2 and blank_lines >= len(body_lines) / 2):
-                issues.append({"reference": match.group(1), "status": "BLANK_OR_UNFILLED"})
+            if key not in annex_status:
+                matched = annex_chunks.get(key, [])
+                if not matched:
+                    annex_status[key] = "MISSING_IN_DOCUMENT"
+                else:
+                    lines = [ln for c in matched for ln in c.noi_dung.splitlines() if ln.strip()]
+                    body_lines = [ln for ln in lines if not _norm_annex(ln).startswith(key)]
+                    substantive = _strip_placeholders(" ".join(body_lines))
+                    blank_lines = sum(1 for ln in body_lines if _BLANK_LINE_RE.match(ln))
+                    if len(substantive) < 25 or (
+                        blank_lines >= 2 and blank_lines >= len(body_lines) / 2
+                    ):
+                        annex_status[key] = "BLANK_OR_UNFILLED"
+                    else:
+                        annex_status[key] = None
+            if annex_status[key] is not None:
+                issues.append({"reference": match.group(1), "status": annex_status[key]})
         for match in _NAMED_SCHEDULE_RE.finditer(text):
             key = fold(match.group(1))
             if key in seen_targets:
                 continue
             seen_targets.add(key)
-            has_heading = any(
-                key in fold(getattr(c, "section_path", None) or "")
-                or any(
-                    fold(ln).startswith(key) and len(_strip_placeholders(ln)) > len(key)
-                    for ln in c.noi_dung.splitlines()[:3]
+            if key not in schedule_status:
+                has_heading = any(
+                    key in sec_folded
+                    or any(
+                        fln.startswith(key) and len(_strip_placeholders(raw_ln)) > len(key)
+                        for fln, raw_ln in zip(
+                            top3_folded, c.noi_dung.splitlines()[:3], strict=False
+                        )
+                    )
+                    for c, _, sec_folded, _, top3_folded in folded_chunks
                 )
-                for c in all_chunks
-            )
-            substantive_defs = 0
-            blank_defs = 0
-            for c in all_chunks:
-                folded_c = fold(c.noi_dung)
-                pos = folded_c.find(key)
-                if pos < 0:
-                    continue
-                prefix = folded_c[max(0, pos - 35) : pos]
-                if not _PASSING_REF_PREFIX_RE.search(prefix):
-                    lines = [ln for ln in c.noi_dung.splitlines() if ln.strip()]
-                    if len(_strip_placeholders(c.noi_dung)) >= len(key) + 45:
-                        substantive_defs += 1
-                    if sum(1 for ln in lines if _BLANK_LINE_RE.match(ln)) >= 2:
-                        blank_defs += 1
-            if not has_heading and substantive_defs == 0:
-                issues.append({"reference": match.group(1), "status": "UNATTACHED_IN_DOCUMENT"})
-            elif blank_defs > 0 and substantive_defs == 0:
-                issues.append({"reference": match.group(1), "status": "BLANK_OR_UNFILLED"})
+                substantive_defs = 0
+                blank_defs = 0
+                for c, folded_c, _, lines, _ in folded_chunks:
+                    pos = folded_c.find(key)
+                    if pos < 0:
+                        continue
+                    prefix = folded_c[max(0, pos - 35) : pos]
+                    if not _PASSING_REF_PREFIX_RE.search(prefix):
+                        if len(_strip_placeholders(c.noi_dung)) >= len(key) + 45:
+                            substantive_defs += 1
+                        if sum(1 for ln in lines if _BLANK_LINE_RE.match(ln)) >= 2:
+                            blank_defs += 1
+                if not has_heading and substantive_defs == 0:
+                    schedule_status[key] = "UNATTACHED_IN_DOCUMENT"
+                elif blank_defs > 0 and substantive_defs == 0:
+                    schedule_status[key] = "BLANK_OR_UNFILLED"
+                else:
+                    schedule_status[key] = None
+            if schedule_status[key] is not None:
+                issues.append({"reference": match.group(1), "status": schedule_status[key]})
     return issues
 
 
@@ -671,22 +745,13 @@ def build_consistency_context(
                 }
             )
 
-    top_sections = list(
-        dict.fromkeys(
-            part
-            for ch in chunks
-            for sp in [getattr(ch, "section_path", None) or ""]
-            if sp
-            for part in [re.split(r"\s*(?:>|/)\s*", sp)[0].strip()]
-            if part and part.casefold() != "hợp đồng"
-        )
-    )[:25]
-    unattached = _detect_unattached_references(selected, chunks)
+    doc_index = _build_doc_index(chunks, fact_sheet)
+    unattached = _detect_unattached_references(selected, chunks, doc_index=doc_index)
     structure_summary = {
-        "top_sections": top_sections,
+        "top_sections": list(doc_index["top_sections"]),
         "unattached_referenced_documents": unattached,
     }
-    signals, _ = _cross_clause_signals(chunks, fact_sheet)
+    signals = doc_index["signals"]
     crit_text = criterion.get("noi_dung", "") or ""
     matched_signals = [s for s in signals if _criterion_matches_signal(s["type"], crit_text)]
     scoped_conflicts = [
@@ -697,7 +762,7 @@ def build_consistency_context(
     if matched_signals or scoped_conflicts or _criterion_matches_signal(
         "DOCUMENT_PRECEDENCE_RULE", crit_text
     ):
-        if prec_sig := _extract_precedence_signal(chunks):
+        if prec_sig := doc_index["precedence_signal"]:
             matched_signals.append(prec_sig)
     scoped_extra: list[str] = []
     for sig in matched_signals:
