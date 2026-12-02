@@ -350,3 +350,105 @@ def test_document_risk_signals_injected_into_semantic_payload_and_protected():
     assert len(seen_payloads) == 1
     assert "document_risk_signals" in seen_payloads[0]
     assert seen_payloads[0]["document_risk_signals"][0]["doan_id"] == "D_TRAP"
+
+
+def test_risk_routing_blocks_other_risk_broadcast_and_disjoint_subtopics(tmp_path):
+    calls = 0
+
+    class CountingClient:
+        def complete(self, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            payload = kwargs["payload"]
+            return LlmResponse(
+                json.dumps(
+                    {
+                        "reviewed_chunks": [c["chunk_alias"] for c in payload["chunks"]],
+                        "flagged_clauses": [
+                            {
+                                "chunk_alias": "D1",
+                                "summary": (
+                                    "Yêu cầu nộp kinh phí bảo trì 2% vào tài khoản thường "
+                                    "của bên bán."
+                                ),
+                                "topic": "PAYMENT_AND_PRICE",
+                                "risk_kind": "PROHIBITED_OR_UNFAIR",
+                            },
+                            {
+                                "chunk_alias": "D2",
+                                "summary": (
+                                    "Quy định riêng về lưu trữ bản chính hồ sơ thiết kế "
+                                    "nội thất."
+                                ),
+                                "topic": "OTHER_RISK",
+                                "risk_kind": "INCOMPLETE_OR_BLANK",
+                            },
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                "REAL_VLLM_MODEL",
+                "req_cache",
+                10,
+                10,
+            )
+
+    scanner = DocumentRiskScanner(CountingClient(), tmp_path)
+    first_map = scanner.scan(_ctx(), _profile(), _chunks(), _coverage())
+    assert first_map is not None
+    assert calls == 1
+    assert first_map.diagnostic.get("cached") is not True
+
+    # Second scan hits disk cache even when orchestration workload mode is off
+    scanner_cached = DocumentRiskScanner(CountingClient(), tmp_path)
+    second_map = scanner_cached.scan(_ctx(), _profile(), _chunks(), _coverage())
+    assert second_map is not None
+    assert calls == 1
+    assert second_map.calls == 0
+    assert second_map.diagnostic.get("cached") is True
+
+    knowledge = SimpleNamespace(
+        versions={"PV_FIN": {"requirement_id": "REQ_FIN"}},
+        tables={
+            "yeu_cau_phap_ly": [
+                {"requirement_id": "REQ_FIN", "ten_nhom_yeu_cau": "Thanh toán và kinh phí"}
+            ],
+            "quy_tac_quyet_dinh": [],
+        },
+        criteria_for=lambda _: [
+            {
+                "tieu_chi_id": "TC_BAO_TRI",
+                "requirement_version_id": "PV_FIN",
+                "noi_dung": "Việc thu và quản lý kinh phí bảo trì phần sở hữu chung 2%.",
+                "loai_kiem_tra": "DOI_CHIEU_CO_DIEU_KIEN",
+            },
+            {
+                "tieu_chi_id": "TC_DAT_COC",
+                "requirement_version_id": "PV_FIN",
+                "noi_dung": "Tiền đặt cọc không vượt quá 5% giá bán căn hộ.",
+                "loai_kiem_tra": "DOI_CHIEU_CO_DIEU_KIEN",
+            },
+            {
+                "tieu_chi_id": "TC_NOI_THAT",
+                "requirement_version_id": "PV_FIN",
+                "noi_dung": "Quy định bàn giao hồ sơ thiết kế nội thất căn hộ.",
+                "loai_kiem_tra": "NOI_DUNG_BAT_BUOC",
+            },
+        ],
+    )
+    reqs = [
+        SimpleNamespace(
+            yeu_cau_ca_id="YC_FIN", version_status="RESOLVED", requirement_version_id="PV_FIN"
+        )
+    ]
+    cands, sigs = second_map.match_criteria(reqs, knowledge, chunks=_chunks())
+    # Maintenance-fee risk matches TC_BAO_TRI, NOT deposit criterion TC_DAT_COC
+    assert "TC_BAO_TRI" in sigs
+    assert sigs["TC_BAO_TRI"][0]["doan_id"] == "D_OK"
+    assert "TC_DAT_COC" not in sigs
+    assert ("YC_FIN", "TC_DAT_COC") not in cands
+    # OTHER_RISK only matches TC_NOI_THAT where compound bigram overlaps ("ho_so", "thiet_ke")
+    assert "TC_NOI_THAT" in sigs
+    assert any(s["topic"] == "OTHER_RISK" for s in sigs["TC_NOI_THAT"])
+    assert all(s["topic"] != "OTHER_RISK" for s in sigs["TC_BAO_TRI"])
+

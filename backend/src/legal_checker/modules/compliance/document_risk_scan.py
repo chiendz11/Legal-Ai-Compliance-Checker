@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -205,17 +206,129 @@ class FlaggedClause:
     chunk_order: int
 
 
-def infer_criterion_topics(
+_STOPWORDS = frozenset(
+    {
+        "hop",
+        "dong",
+        "ben",
+        "ban",
+        "mua",
+        "quy",
+        "dinh",
+        "dieu",
+        "khoan",
+        "muc",
+        "diem",
+        "theo",
+        "phap",
+        "luat",
+        "cua",
+        "cho",
+        "trong",
+        "khi",
+        "voi",
+        "cac",
+        "nay",
+        "khong",
+        "duoc",
+        "phai",
+        "hoac",
+        "nhung",
+        "tren",
+        "duoi",
+        "giua",
+        "hai",
+        "mot",
+        "nha",
+        "can",
+        "chung",
+        "tai",
+        "van",
+        "viec",
+        "sau",
+        "truoc",
+        "lien",
+        "quan",
+    }
+)
+
+_DISJOINT_SUBTOPICS: tuple[tuple[RiskTopic, tuple[str, ...]], ...] = (
+    ("PAYMENT_AND_PRICE", ("bao tri", "kinh phi bao tri")),
+    ("PAYMENT_AND_PRICE", ("dat coc", "tien coc")),
+    ("HANDOVER_AND_AREA", ("thong thuy", "tim tuong", "sai lech dien tich")),
+    ("PENALTY_AND_TERMINATION", ("trong tai", "toa an", "an phi", " giai quyet tranh chap")),
+)
+
+
+def _content_tokens(text: str) -> set[str]:
+    return {
+        tok
+        for tok in re.findall(r"[a-z0-9%]{2,}", fold(text))
+        if tok not in _STOPWORDS and not tok.isdigit()
+    }
+
+
+def _content_bigrams(text: str) -> set[str]:
+    words = [
+        tok
+        for tok in re.findall(r"[a-z0-9%]{2,}", fold(text))
+        if not tok.isdigit()
+    ]
+    return {
+        f"{a}_{b}"
+        for a, b in zip(words, words[1:], strict=False)
+        if a not in _STOPWORDS or b not in _STOPWORDS
+    }
+
+
+def _explicit_criterion_topics(
     criterion: dict[str, Any], topic_name: str = ""
-) -> set[RiskTopic]:
-    """Infer universal legal topics from criterion wording and parent requirement name."""
+) -> tuple[set[RiskTopic], bool]:
     haystack = fold(f"{topic_name} {criterion.get('noi_dung') or ''}")
     topics: set[RiskTopic] = {
         topic
         for topic, keywords in _TOPIC_KEYWORDS
         if any(kw in haystack for kw in keywords)
     }
-    return topics or {"LIABILITY_AND_EXEMPTION", "CONTRACT_MODIFICATION_AND_ANNEX"}
+    if topics:
+        return topics, True
+    return {"LIABILITY_AND_EXEMPTION", "CONTRACT_MODIFICATION_AND_ANNEX"}, False
+
+
+def infer_criterion_topics(
+    criterion: dict[str, Any], topic_name: str = ""
+) -> set[RiskTopic]:
+    """Infer universal legal topics from criterion wording and parent requirement name."""
+    topics, _ = _explicit_criterion_topics(criterion, topic_name)
+    return topics
+
+
+def _violated_predicates(knowledge: Any) -> dict[str, str]:
+    tables = getattr(knowledge, "tables", None)
+    if not isinstance(tables, dict):
+        return {}
+    out: dict[str, str] = {}
+    for row in tables.get("quy_tac_quyet_dinh", ()):
+        cid = row.get("tieu_chi_id")
+        if cid and row.get("finding") == "VIOLATED" and cid not in out:
+            cond = row.get("dieu_kien_json")
+            pred = str(cond.get("predicate") or "").strip() if isinstance(cond, dict) else ""
+            if pred:
+                out[cid] = pred
+    return out
+
+
+def _has_disjoint_subtopic_mismatch(
+    topic: RiskTopic, clause_folded: str, crit_folded: str
+) -> bool:
+    for bucket, phrases in _DISJOINT_SUBTOPICS:
+        if bucket != topic:
+            continue
+        clause_has = any(p.strip() in clause_folded for p in phrases)
+        crit_has = any(p.strip() in crit_folded for p in phrases)
+        if clause_has and not crit_has:
+            return True
+    return False
 
 
 @dataclass
@@ -232,6 +345,7 @@ class DocumentRiskMap:
         requirements: list[Any],
         knowledge: Any,
         *,
+        chunks: list[Any] | None = None,
         max_chunks_per_criterion: int = 2,
         max_signals_per_criterion: int = 4,
     ) -> tuple[dict[tuple[str, str], list[str]], dict[str, list[dict[str, Any]]]]:
@@ -241,6 +355,22 @@ class DocumentRiskMap:
         if not self.flagged:
             return candidates, signals
 
+        chunk_text_by_id = {
+            c.doan_id: c.noi_dung
+            for c in (chunks or ())
+            if getattr(c, "doan_id", None) and getattr(c, "noi_dung", None)
+        }
+        violated_by_cid = _violated_predicates(knowledge)
+        prepared_flagged = [
+            (
+                item,
+                fold(f"{item.summary} {chunk_text_by_id.get(item.doan_id, '')}"),
+                _content_tokens(f"{item.summary} {chunk_text_by_id.get(item.doan_id, '')}"),
+                _content_bigrams(f"{item.summary} {chunk_text_by_id.get(item.doan_id, '')}"),
+            )
+            for item in self.flagged
+        ]
+
         for req in requirements:
             if getattr(req, "version_status", None) != "RESOLVED" or not getattr(
                 req, "requirement_version_id", None
@@ -249,22 +379,48 @@ class DocumentRiskMap:
             for crit in knowledge.criteria_for(req.requirement_version_id):
                 cid = crit["tieu_chi_id"]
                 t_name = parent_topic(crit, knowledge)
-                crit_topics = infer_criterion_topics(crit, t_name)
-                matched = [
-                    item
-                    for item in self.flagged
-                    if item.topic in crit_topics or item.topic == "OTHER_RISK"
-                ]
-                if not matched:
+                crit_topics, is_explicit = _explicit_criterion_topics(crit, t_name)
+                crit_specific = f"{crit.get('noi_dung') or ''} {violated_by_cid.get(cid, '')}"
+                crit_folded = fold(crit_specific)
+                crit_tokens = _content_tokens(crit_specific)
+                crit_bigrams = _content_bigrams(crit_specific)
+
+                scored_matches: list[tuple[int, FlaggedClause]] = []
+                for item, clause_folded, item_tokens, item_bigrams in prepared_flagged:
+                    uni_overlap = len(crit_tokens & item_tokens)
+                    bi_overlap = len(crit_bigrams & item_bigrams)
+                    rel_score = 2 * bi_overlap + uni_overlap
+                    if item.topic == "OTHER_RISK":
+                        if bi_overlap < 1:
+                            continue
+                    elif item.topic in crit_topics:
+                        if _has_disjoint_subtopic_mismatch(item.topic, clause_folded, crit_folded):
+                            continue
+                        if not is_explicit:
+                            is_global_override = item.risk_kind in {
+                                "EXEMPTION_OR_LIMITATION",
+                                "CONFLICT_OR_OVERRIDE",
+                            } and crit.get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
+                            if bi_overlap < 1 and uni_overlap < 2 and not is_global_override:
+                                continue
+                    else:
+                        continue
+                    scored_matches.append((rel_score, item))
+
+                if not scored_matches:
                     continue
-                ordered = sorted(
-                    matched,
-                    key=lambda x: (
-                        _RISK_KIND_PRIORITY.get(x.risk_kind, 9),
-                        x.chunk_order,
-                        x.doan_id,
-                    ),
-                )
+                ordered = [
+                    item
+                    for _, item in sorted(
+                        scored_matches,
+                        key=lambda pair: (
+                            -min(pair[0], 6),
+                            _RISK_KIND_PRIORITY.get(pair[1].risk_kind, 9),
+                            pair[1].chunk_order,
+                            pair[1].doan_id,
+                        ),
+                    )
+                ]
                 chunk_ids = list(dict.fromkeys(x.doan_id for x in ordered))[
                     :max_chunks_per_criterion
                 ]
@@ -345,26 +501,28 @@ class DocumentRiskScanner:
             ).encode()
         ).hexdigest()[:24]
         cache_path = self.artifact_dir / f"risk_scan_{cache_key}.json"
-        if orchestration.workload_enabled() and cache_path.is_file():
+        if cache_path.is_file():
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            flagged = [FlaggedClause(**row) for row in cached["flagged"]]
-            return DocumentRiskMap(
-                flagged=flagged,
-                model_versions=cached["model_versions"],
-                calls=0,
-                diagnostic={
-                    "module": "C07",
-                    "code": "DOCUMENT_RISK_SCAN_COMPLETED",
-                    "prompt_version": PROMPT,
-                    "cached": True,
-                    "flagged_count": len(flagged),
-                },
-            )
+            if "GOLD_ORACLE" not in cached.get("model_versions", ()):
+                flagged = [FlaggedClause(**row) for row in cached["flagged"]]
+                return DocumentRiskMap(
+                    flagged=flagged,
+                    model_versions=cached["model_versions"],
+                    calls=0,
+                    diagnostic={
+                        "module": "C07",
+                        "code": "DOCUMENT_RISK_SCAN_COMPLETED",
+                        "prompt_version": PROMPT,
+                        "cached": True,
+                        "flagged_count": len(flagged),
+                    },
+                )
 
         chunk_order_map = {c.doan_id: idx for idx, c in enumerate(chunks)}
         groups = _groups(chunks, self.max_batch_chars)
         flagged_by_key: dict[tuple[str, RiskTopic, RiskKind], FlaggedClause] = {}
         models: set[str] = set()
+        completed_batches = 0
 
         for index, group in enumerate(groups, 1):
             if not orchestration.workload_enabled() and self.calls >= self.max_calls:
@@ -426,6 +584,7 @@ class DocumentRiskScanner:
                     parsed = None
             if parsed is None:
                 continue
+            completed_batches += 1
             for item in parsed.flagged_clauses:
                 ch = chunk_aliases[item.chunk_alias]
                 entry = FlaggedClause(
@@ -445,7 +604,7 @@ class DocumentRiskScanner:
             flagged_by_key.values(),
             key=lambda x: (_RISK_KIND_PRIORITY.get(x.risk_kind, 9), x.chunk_order, x.doan_id),
         )
-        if orchestration.workload_enabled():
+        if completed_batches == len(groups) and models and "GOLD_ORACLE" not in models:
             self.artifact_dir.mkdir(parents=True, exist_ok=True)
             tmp = cache_path.with_suffix(".tmp")
             tmp.write_text(

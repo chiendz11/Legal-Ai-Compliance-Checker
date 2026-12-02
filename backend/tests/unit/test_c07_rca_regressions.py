@@ -1192,3 +1192,61 @@ def test_consistency_context_does_not_flag_normal_single_penalty_and_land(reason
     assert "HANDOVER_DEEMED_ACCEPTANCE_SIGNAL" not in types
 
 
+def test_consistency_context_attaches_precedence_rule_only_when_conflict_active(reasoning_case):
+    from copy import deepcopy
+
+    from legal_checker.modules.compliance.consistency_context import build_consistency_context
+
+    _, data = reasoning_case
+    data_copy = deepcopy(data)
+    base_chunk = data_copy["payload"]["chunks"][0]
+    data_copy["payload"]["chunks"].extend(
+        [
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_PEN_1",
+                "noi_dung": "Điều 12.1. Phạt vi phạm hợp đồng áp dụng mức 8%.",
+            },
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_PEN_2",
+                "noi_dung": "Phụ lục 02: Trường hợp chấm dứt chịu phạt vi phạm 15%.",
+            },
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_PREC",
+                "noi_dung": (
+                    "Điều 19.3. Trường hợp có sự mâu thuẫn giữa Thân hợp đồng và Phụ lục "
+                    "thì Phụ lục được ưu tiên áp dụng."
+                ),
+            },
+        ]
+    )
+    req = ReasoningRequest.model_validate(data_copy)
+    selected = {req.payload.chunks[0].doan_id: req.payload.chunks[0]}
+
+    # Active penalty conflict -> attaches both PENALTY_RATE_CONFLICT and DOCUMENT_PRECEDENCE_RULE
+    _, _, _, pen_signals, pen_extra = build_consistency_context(
+        req,
+        None,
+        selected,
+        {"tieu_chi_id": "TC_PEN", "noi_dung": "Mức phạt vi phạm hợp đồng không quá 8%."},
+    )
+    sig_types = [s["type"] for s in pen_signals]
+    assert "PENALTY_RATE_CONFLICT" in sig_types
+    assert "DOCUMENT_PRECEDENCE_RULE" in sig_types
+    prec = next(s for s in pen_signals if s["type"] == "DOCUMENT_PRECEDENCE_RULE")
+    assert prec["precedence_winner"] == "ANNEX_OR_SPECIFIC"
+    assert "CHUNK_PREC" in pen_extra
+
+    # Clean criterion without conflict -> DOCUMENT_PRECEDENCE_RULE stays silent
+    _, _, _, clean_signals, _ = build_consistency_context(
+        req,
+        None,
+        selected,
+        {"tieu_chi_id": "TC_WARR", "noi_dung": "Thời hạn bảo hành nhà chung cư 60 tháng."},
+    )
+    assert clean_signals == []
+
+
+

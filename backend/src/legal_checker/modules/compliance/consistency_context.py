@@ -139,6 +139,22 @@ _DEEMED_HANDOVER_RE = re.compile(
     r"(?:mac\s+nhien|duoc\s+coi\s+la|xem\s+nhu|coi\s+nhu)[^.\n]{0,90}?"
     r"(?:da\s+nhan\s+ban\s+giao|dong\s+y\s+nhan\s+ban\s+giao)"
 )
+_ANNEX_PREVAILS_RE = re.compile(
+    r"(?:mau\s+thuan|khac\s+biet|khong\s+thong\s+nhat|khac\s+nhau)[^.\n]{0,110}?"
+    r"(?:phu\s+luc|dieu\s+kien\s+rieng|dieu\s+khoan\s+rieng)[^.\n]{0,65}?"
+    r"(?:uu\s+tien|gia\s+tri\s+cao\s+hon|duoc\s+ap\s+dung)"
+    r"|(?:phu\s+luc|dieu\s+kien\s+rieng|dieu\s+khoan\s+rieng)[^.\n]{0,75}?"
+    r"(?:uu\s+tien\s+ap\s+dung|co\s+gia\s+tri\s+uu\s+tien|co\s+gia\s+tri\s+cao\s+hon)"
+    r"[^.\n]{0,75}?(?:hop\s+dong|dieu\s+kien\s+chung|than\s+hop\s+dong)"
+)
+_MAIN_CONTRACT_PREVAILS_RE = re.compile(
+    r"(?:mau\s+thuan|khac\s+biet|khong\s+thong\s+nhat|khac\s+nhau)[^.\n]{0,110}?"
+    r"(?:hop\s+dong\s+nay|than\s+hop\s+dong|noi\s+dung\s+hop\s+dong)[^.\n]{0,65}?"
+    r"(?:uu\s+tien|gia\s+tri\s+cao\s+hon|duoc\s+ap\s+dung)"
+    r"|(?:hop\s+dong\s+nay|than\s+hop\s+dong|noi\s+dung\s+hop\s+dong)[^.\n]{0,75}?"
+    r"(?:uu\s+tien\s+ap\s+dung|co\s+gia\s+tri\s+uu\s+tien|co\s+gia\s+tri\s+cao\s+hon)"
+    r"[^.\n]{0,75}?(?:phu\s+luc|tai\s+lieu\s+dinh\s+kem)"
+)
 
 
 def _norm_annex(label: str) -> str:
@@ -497,7 +513,47 @@ def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
         return any(
             k in folded for k in ("ban giao", "tu choi nhan", "nhan tai san", "nhan can ho")
         )
+    if signal_type == "DOCUMENT_PRECEDENCE_RULE":
+        return any(
+            k in folded
+            for k in (
+                "uu tien ap dung",
+                "mau thuan giua",
+                "thu tu uu tien",
+                "dieu kien giao dich chung",
+                "giai thich hop dong",
+            )
+        )
     return False
+
+
+def _extract_precedence_signal(all_chunks: list[Any]) -> dict[str, Any] | None:
+    """Detect contract order-of-precedence clauses (Main Contract vs Annex/Specific terms)."""
+    for ch in all_chunks:
+        for line in ch.noi_dung.splitlines():
+            folded = fold(line)
+            if _ANNEX_PREVAILS_RE.search(folded):
+                return {
+                    "type": "DOCUMENT_PRECEDENCE_RULE",
+                    "precedence_winner": "ANNEX_OR_SPECIFIC",
+                    "detail": (
+                        "Hợp đồng quy định khi có mâu thuẫn/khác biệt thì Phụ lục hoặc "
+                        "Điều khoản riêng được ưu tiên áp dụng hơn Thân hợp đồng / "
+                        "Điều khoản chung."
+                    ),
+                    "excerpts": [_excerpt(ch, line)],
+                }
+            if _MAIN_CONTRACT_PREVAILS_RE.search(folded):
+                return {
+                    "type": "DOCUMENT_PRECEDENCE_RULE",
+                    "precedence_winner": "MAIN_CONTRACT",
+                    "detail": (
+                        "Hợp đồng quy định khi có mâu thuẫn/khác biệt thì Thân hợp đồng "
+                        "được ưu tiên áp dụng hơn Phụ lục / tài liệu đính kèm."
+                    ),
+                    "excerpts": [_excerpt(ch, line)],
+                }
+    return None
 
 
 def _fact_conflict_matches_criterion(field_name: str, criterion_text: str) -> bool:
@@ -638,6 +694,11 @@ def build_consistency_context(
         for conflict in enriched_conflicts
         if _fact_conflict_matches_criterion(conflict["ten_truong"], crit_text)
     ]
+    if matched_signals or scoped_conflicts or _criterion_matches_signal(
+        "DOCUMENT_PRECEDENCE_RULE", crit_text
+    ):
+        if prec_sig := _extract_precedence_signal(chunks):
+            matched_signals.append(prec_sig)
     scoped_extra: list[str] = []
     for sig in matched_signals:
         for ex in sig["excerpts"]:

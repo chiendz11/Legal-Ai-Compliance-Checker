@@ -592,3 +592,43 @@ def test_reasoning_first_key_order_and_risk_scan_oracle():
     assert parsed["flagged_clauses"][0]["risk_kind"] == "EXEMPTION_OR_LIMITATION"
     assert [r["metadata"]["task"] for r in rec.records] == ["risk_scan"]
     assert [r["metadata"]["finding"] for r in rec.records] == ["RISK_SCAN_NONEMPTY"]
+
+
+def test_build_semantic_target_enriches_checked_conditions_from_payload():
+    payload = {
+        "criterion": {
+            "tieu_chi_id": "TC_PREC_01",
+            "loai_kiem_tra": "DOI_CHIEU_CO_DIEU_KIEN",
+            "noi_dung": "Mức phạt vi phạm hợp đồng không vượt quá ngưỡng luật định.",
+        },
+        "decision_rules": {
+            "SATISFIED": {"conditions": {"predicate": "Mức phạt từ 8% trở xuống"}},
+            "VIOLATED": {"conditions": {"predicate": "Mức phạt vượt quá 8%"}},
+        },
+        "cross_clause_consistency_signals": [
+            {"type": "PENALTY_RATE_CONFLICT"},
+            {"type": "DOCUMENT_PRECEDENCE_RULE"},
+        ],
+        "document_risk_signals": [
+            {"risk_kind": "CONFLICT_OR_OVERRIDE", "doan_id": "D2"}
+        ],
+        "selected_contract_evidence": [{"doan_id": "D2", "page_start": 9, "page_end": 9}],
+        "quote_catalog": [
+            {"doan_id": "D2", "quotes": [["Q1", "Phụ lục quy định mức phạt vi phạm là 15%."]]}
+        ],
+    }
+    gold = {
+        "disposition": "ASSESSED",
+        "finding": "VIOLATED",
+        "reason": "Phụ lục ưu tiên áp dụng quy định mức phạt 15% vượt trần 8%.",
+        "evidence": [{"page": 9, "quote": "Phụ lục quy định mức phạt vi phạm là 15%"}],
+    }
+    res = build_semantic_target(payload, gold)
+    assert res is not None
+    assert len(res["checked_conditions"]) == 4
+    joined = " | ".join(res["checked_conditions"])
+    assert "TC_PREC_01 (DOI_CHIEU_CO_DIEU_KIEN)" in joined
+    assert "Mức phạt vượt quá 8%" in joined
+    assert "PENALTY_RATE_CONFLICT" in joined
+    assert "Q1@D2" in joined
+

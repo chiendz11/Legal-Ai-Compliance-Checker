@@ -326,6 +326,58 @@ def _align_gold_quotes(
     return chosen
 
 
+def _build_checked_conditions(
+    payload: dict[str, Any],
+    evidence: list[dict[str, Any]],
+    ext_ids: list[str],
+) -> list[str]:
+    """Build concise, deterministic premise checks grounded in criterion payload."""
+    crit = payload.get("criterion") or {}
+    criterion_id = str(crit.get("tieu_chi_id") or "")
+    lkt = str(crit.get("loai_kiem_tra") or "SEMANTIC")
+    crit_text = " ".join(str(crit.get("noi_dung") or "").split())[:100]
+    items: list[str] = [
+        f"Kiểm tra {criterion_id} ({lkt}): {crit_text}"
+        if crit_text
+        else f"Kiểm tra điều kiện áp dụng tiêu chí {criterion_id} ({lkt})."
+    ]
+
+    rules = payload.get("decision_rules") or {}
+    sat_pred = _extract_rule_predicate(rules.get("SATISFIED") or {})[:85]
+    vio_pred = _extract_rule_predicate(rules.get("VIOLATED") or {})[:85]
+    if sat_pred and vio_pred:
+        items.append(f"Đối chiếu điều kiện đạt ('{sat_pred}') và ngưỡng vi phạm ('{vio_pred}').")
+    elif vio_pred:
+        items.append(f"Đối chiếu ngưỡng vi phạm được ghim: '{vio_pred}'.")
+    elif sat_pred:
+        items.append(f"Đối chiếu điều kiện đạt được ghim: '{sat_pred}'.")
+
+    sig_tags: list[str] = []
+    for s in payload.get("cross_clause_consistency_signals") or []:
+        if isinstance(s, dict) and s.get("type"):
+            sig_tags.append(str(s["type"]))
+    for c in payload.get("conflicting_c02_facts") or []:
+        if isinstance(c, dict) and c.get("ten_truong"):
+            sig_tags.append(f"C02:{c['ten_truong']}")
+    for r in payload.get("document_risk_signals") or []:
+        if isinstance(r, dict) and r.get("risk_kind"):
+            sig_tags.append(f"{r['risk_kind']}@{r.get('doan_id', '')}")
+    if sig_tags:
+        dedup_tags = list(dict.fromkeys(sig_tags))[:3]
+        items.append(f"Rà soát tín hiệu xung đột/ngoại lệ: {', '.join(dedup_tags)}.")
+
+    if evidence:
+        refs = ", ".join(
+            f"{ev.get('quote_id') or 'Q'}@{ev.get('doan_id') or 'D'}" for ev in evidence[:2]
+        )
+        items.append(f"Đối chiếu nguyên văn bằng chứng hợp đồng ({refs}).")
+    elif ext_ids:
+        items.append(f"Đối chiếu bằng chứng rà soát toàn văn ({', '.join(ext_ids[:2])}).")
+    else:
+        items.append("Rà soát các đoạn trích hợp đồng được chọn trong quote_catalog.")
+    return items
+
+
 def build_semantic_target(
     payload: dict[str, Any], gold_item: dict[str, Any]
 ) -> dict[str, Any] | None:
@@ -352,9 +404,7 @@ def build_semantic_target(
     if finding in {"SATISFIED", "VIOLATED"} and not evidence and not ext_ids:
         return None
 
-    checked = [
-        f"Đã đối chiếu điều kiện tiêu chí {criterion_id} với ngữ cảnh hợp đồng và căn cứ pháp luật được ghim."
-    ]
+    checked = _build_checked_conditions(payload, evidence, ext_ids)
     missing_conds = [] if finding in {"SATISFIED", "VIOLATED"} else [reason[:220]]
 
     target = {

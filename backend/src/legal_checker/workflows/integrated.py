@@ -520,7 +520,7 @@ class IntegratedModulesSource:
                 if risk_map:
                     diagnostics.append(risk_map.diagnostic)
                     risk_candidates, risk_signals = risk_map.match_criteria(
-                        requirements, knowledge
+                        requirements, knowledge, chunks=chunks
                     )
                     prepared["document_risk_signals"] = risk_signals
                     chunk_map_risk = {c.doan_id: c for c in chunks}
