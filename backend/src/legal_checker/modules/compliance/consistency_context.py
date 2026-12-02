@@ -7,6 +7,7 @@ without criterion-ID hardcoding or dataset-specific literal rules.
 from __future__ import annotations
 
 import re
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from legal_checker.modules.retrieval.fact_evidence import fold
@@ -105,6 +106,39 @@ _BLANK_LINE_RE = re.compile(
     r"^\s*(?:[-•*+]\s*|\d+[.)]\s*)?[^:\n]{0,60}:\s*(?:[.…_\s-]{3,}|\[[^\]]*\])\s*$"
 )
 _PLACEHOLDER_TOKEN_RE = re.compile(r"\.{3,}|…+|\[[\s._•●-]*\]|\[chưa[^\]]*\]", re.I)
+_PENALTY_CLAUSE_RE = re.compile(
+    r"\b(?:phat\s+vi\s+pham|muc\s+phat|chiu\s+phat|phat\s+hop\s+dong|"
+    r"don\s+phuong\s+cham\s+dut|phat\s+cham\s+dut)\b"
+)
+_PENALTY_EXCLUDE_RE = re.compile(
+    r"\b(?:chenh\s+lech\s+dien\s+tich|kinh\s+phi\s+bao\s+tri)\b"
+)
+_PENALTY_PCT_RE = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*%(?!\s*/\s*(?:ngay|thang|nam)\b)"
+)
+_MAP_SHEET_ID_RE = re.compile(
+    r"\bto\s+ban\s+do(?:\s+so)?\s*[:\s]\s*([a-z0-9][a-z0-9./-]{0,24})\b"
+)
+_PARCEL_ID_RE = re.compile(
+    r"\b(?:so\s+)?thua\s+dat(?:\s+so)?\s*[:\s]\s*([a-z0-9][a-z0-9./-]{0,24})\b"
+)
+_LOT_ID_RE = re.compile(
+    r"\b(?:lo\s+dat|o\s+dat|lo)(?:\s+so)?\s*[:\s]\s*([a-z0-9][a-z0-9./-]{0,24})\b"
+)
+_LAND_ROLE_PREFIX_RE = re.compile(r"(?:dien\s+tich|vi\s+tri)\s*$")
+_LAND_PARCEL_AREA_LINE_RE = re.compile(
+    r"\b(?:dien\s+tich\s+(?:thua\s+dat|lo\s+dat|o\s+dat|khu\s+dat)|"
+    r"(?:thua\s+dat|lo\s+dat|khu\s+dat)[^.\n]{0,40}?\bdien\s+tich)\b"
+)
+_LAND_AREA_EXCLUDE_RE = re.compile(
+    r"\b(?:can\s+ho|thong\s+thuy|tim\s+tuong|san\s+xay\s+dung|dat\s+xay\s+dung|"
+    r"su\s+dung\s+chung|trong\s+tong\s+so|thu\s+hoi)\b"
+)
+_AREA_M2_RE = re.compile(r"(\d{1,3}(?:\.\d{3})+|\d+(?:[.,]\d+)?)\s*(?:m2|m²|met\s+vuong)\b")
+_DEEMED_HANDOVER_RE = re.compile(
+    r"(?:mac\s+nhien|duoc\s+coi\s+la|xem\s+nhu|coi\s+nhu)[^.\n]{0,90}?"
+    r"(?:da\s+nhan\s+ban\s+giao|dong\s+y\s+nhan\s+ban\s+giao)"
+)
 
 
 def _norm_annex(label: str) -> str:
@@ -297,6 +331,132 @@ def _cross_clause_signals(
         )
         extra_ids.extend([installment_hit.doan_id, prepay_gcn_hit.doan_id])
 
+    # 4. Conflicting breach/termination penalty percentage rates across distinct clauses.
+    penalty_rates: dict[Decimal, tuple[Any, str]] = {}
+    for ch in all_chunks:
+        for line in ch.noi_dung.splitlines():
+            folded = fold(line)
+            if not _PENALTY_CLAUSE_RE.search(folded) or _PENALTY_EXCLUDE_RE.search(folded):
+                continue
+            for m in _PENALTY_PCT_RE.finditer(folded):
+                try:
+                    rate = Decimal(m.group(1).replace(",", "."))
+                except InvalidOperation:
+                    continue
+                if Decimal("0") < rate <= Decimal("100"):
+                    penalty_rates.setdefault(rate, (ch, line))
+    if (
+        len(penalty_rates) >= 2
+        and len({ch.doan_id for ch, _ in penalty_rates.values()}) >= 2
+    ):
+        chosen_penalties = sorted(penalty_rates.items(), key=lambda x: x[0])[:3]
+        signals.append(
+            {
+                "type": "PENALTY_RATE_CONFLICT",
+                "detail": (
+                    "Các điều khoản khác nhau trong hợp đồng nêu nhiều mức phạt vi phạm / "
+                    f"chấm dứt khác nhau: {', '.join(f'{r}%' for r, _ in chosen_penalties)}."
+                ),
+                "excerpts": [_excerpt(ch, ln) for _, (ch, ln) in chosen_penalties],
+            }
+        )
+        extra_ids.extend(ch.doan_id for _, (ch, _) in chosen_penalties)
+
+    # 5. Conflicting land parcel identifiers, map sheets, or parcel land areas across clauses.
+    map_sheets: dict[str, tuple[Any, str]] = {}
+    parcels: dict[str, tuple[Any, str]] = {}
+    lots: dict[str, tuple[Any, str]] = {}
+    land_areas: list[tuple[Decimal, Any, str]] = []
+    for ch in all_chunks:
+        for line in ch.noi_dung.splitlines():
+            folded = fold(line)
+            for bucket, pattern, require_alpha in (
+                (map_sheets, _MAP_SHEET_ID_RE, False),
+                (parcels, _PARCEL_ID_RE, False),
+                (lots, _LOT_ID_RE, True),
+            ):
+                for m in pattern.finditer(folded):
+                    prefix = folded[max(0, m.start() - 18) : m.start()]
+                    if _LAND_ROLE_PREFIX_RE.search(prefix):
+                        continue
+                    tok = m.group(1).strip(".;,:")
+                    if any(c.isdigit() for c in tok) and (
+                        not require_alpha or any(c.isalpha() for c in tok)
+                    ):
+                        bucket.setdefault(tok, (ch, line))
+            if _LAND_PARCEL_AREA_LINE_RE.search(folded) and not _LAND_AREA_EXCLUDE_RE.search(
+                folded
+            ):
+                for m in _AREA_M2_RE.finditer(folded):
+                    raw_num = m.group(1)
+                    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", raw_num):
+                        norm_num = raw_num.replace(".", "")
+                    else:
+                        norm_num = raw_num.replace(",", ".")
+                    try:
+                        area = Decimal(norm_num)
+                    except InvalidOperation:
+                        continue
+                    if area >= Decimal("200"):
+                        land_areas.append((area, ch, line))
+
+    land_conflict_items: list[tuple[Any, str]] = []
+    for bucket in (map_sheets, parcels, lots):
+        if len(bucket) >= 2 and len({ch.doan_id for ch, _ in bucket.values()}) >= 2:
+            land_conflict_items.extend(list(bucket.values())[:2])
+    if land_areas:
+        min_area = min(land_areas, key=lambda x: x[0])
+        max_area = max(land_areas, key=lambda x: x[0])
+        if (
+            min_area[1].doan_id != max_area[1].doan_id
+            and max_area[0] > min_area[0] * Decimal("1.2")
+        ):
+            land_conflict_items.extend([(min_area[1], min_area[2]), (max_area[1], max_area[2])])
+    if land_conflict_items:
+        seen_land: set[str] = set()
+        unique_land = []
+        for ch, ln in land_conflict_items:
+            if ch.doan_id not in seen_land:
+                seen_land.add(ch.doan_id)
+                unique_land.append((ch, ln))
+            if len(unique_land) >= 3:
+                break
+        signals.append(
+            {
+                "type": "LAND_OR_AREA_CONFLICT",
+                "detail": (
+                    "Thông tin thửa đất/lô đất, tờ bản đồ hoặc diện tích khu đất "
+                    "không nhất quán giữa các phần trong hợp đồng."
+                ),
+                "excerpts": [_excerpt(ch, ln) for ch, ln in unique_land],
+            }
+        )
+        extra_ids.extend(ch.doan_id for ch, _ in unique_land)
+
+    # 6. Deemed-handover clauses that may conflict with buyer handover-refusal criteria.
+    deemed_hits: list[tuple[Any, str]] = []
+    seen_deemed: set[str] = set()
+    for ch in all_chunks:
+        for line in ch.noi_dung.splitlines():
+            if _DEEMED_HANDOVER_RE.search(fold(line)) and ch.doan_id not in seen_deemed:
+                seen_deemed.add(ch.doan_id)
+                deemed_hits.append((ch, line))
+                break
+        if len(deemed_hits) >= 2:
+            break
+    if deemed_hits:
+        signals.append(
+            {
+                "type": "HANDOVER_DEEMED_ACCEPTANCE_SIGNAL",
+                "detail": (
+                    "Hợp đồng có điều khoản mặc nhiên coi bên mua đã nhận bàn giao "
+                    "sau một số ngày nhất định cần đối chiếu cùng điều kiện từ chối nhận."
+                ),
+                "excerpts": [_excerpt(ch, ln) for ch, ln in deemed_hits],
+            }
+        )
+        extra_ids.extend(ch.doan_id for ch, _ in deemed_hits)
+
     return signals, list(dict.fromkeys(extra_ids))
 
 
@@ -312,6 +472,30 @@ def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
     if signal_type == "PAYMENT_GCN_CONFLICT":
         return any(
             k in folded for k in ("thanh toan", "giay chung nhan", "gcn", "tien do", "ty le")
+        )
+    if signal_type == "PENALTY_RATE_CONFLICT":
+        return any(
+            k in folded
+            for k in ("phat", "vi pham", "che tai", "cham dut", "boi thuong", "lai cham")
+        )
+    if signal_type == "LAND_OR_AREA_CONFLICT":
+        return any(
+            k in folded
+            for k in (
+                "thua dat",
+                "to ban do",
+                "vi tri",
+                "dia diem",
+                "dac diem",
+                "khu dat",
+                "lo dat",
+                "o dat",
+                "du an",
+            )
+        )
+    if signal_type == "HANDOVER_DEEMED_ACCEPTANCE_SIGNAL":
+        return any(
+            k in folded for k in ("ban giao", "tu choi nhan", "nhan tai san", "nhan can ho")
         )
     return False
 

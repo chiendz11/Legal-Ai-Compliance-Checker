@@ -116,8 +116,16 @@ def main():
     )
     parser.add_argument("--case", nargs="+")
     parser.add_argument("--case-timeout", type=int, default=3600)
+    parser.add_argument("--llm-timeout", type=float, default=None)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+    if args.llm_timeout is not None and not 0.1 <= args.llm_timeout <= 300.0:
+        parser.error("--llm-timeout must be between 0.1 and 300.0")
+    llm_timeout = (
+        args.llm_timeout
+        if args.llm_timeout is not None
+        else (35.0 if args.provider == "hybrid" else (90.0 if args.provider == "gemini" else 240.0))
+    )
 
     default_key = (
         r"C:\DEV\AI_API_KEY.txt" if args.provider == "openai" else r"C:\DEV\Legal-ai.txt"
@@ -131,7 +139,7 @@ def main():
         )
     else:
         api_key = _load_api_key(api_key_file)
-    os.environ["LEGAL_CHECKER_ML_DEVICE"] = "cpu"
+    os.environ.setdefault("LEGAL_CHECKER_ML_DEVICE", "cpu")
     os.environ["C07_LLM_MAX_OUTPUT_TOKENS"] = str(args.max_output_tokens)
     if args.provider == "hybrid":
         _load_api_key(args.groq_api_key_file)
@@ -145,8 +153,8 @@ def main():
         os.environ["GROQ_MAX_REQUEST_CHARS"] = "22000"
         os.environ["GROQ_MAX_OUTPUT_TOKENS"] = "750"
         os.environ["GROQ_MIN_REQUEST_INTERVAL_SECONDS"] = "2.1"
-        os.environ["C07_LLM_TIMEOUT_SECONDS"] = "35"
-        os.environ["C07_LLM_TOTAL_TIMEOUT_SECONDS"] = "240"
+        os.environ["C07_LLM_TIMEOUT_SECONDS"] = str(llm_timeout)
+        os.environ["C07_LLM_TOTAL_TIMEOUT_SECONDS"] = str(min(600.0, max(240.0, llm_timeout * 3.0)))
         os.environ["C07_LLM_MIN_REQUEST_INTERVAL_SECONDS"] = "1.0"
         os.environ["GEMINI_RATE_LIMIT_COOLDOWN_SECONDS"] = "65"
         os.environ["GEMINI_TRANSIENT_COOLDOWN_SECONDS"] = "30"
@@ -164,8 +172,8 @@ def main():
             "gemini-3.5-flash,gemini-3-flash-preview,gemini-flash-latest,gemini-3.5-flash-lite"
         )
         os.environ["GEMINI_ESCALATION_REASONING_EFFORT"] = "low"
-        os.environ["C07_LLM_TIMEOUT_SECONDS"] = "90"
-        os.environ["C07_LLM_TOTAL_TIMEOUT_SECONDS"] = "180"
+        os.environ["C07_LLM_TIMEOUT_SECONDS"] = str(llm_timeout)
+        os.environ["C07_LLM_TOTAL_TIMEOUT_SECONDS"] = str(min(600.0, max(180.0, llm_timeout * 2.0)))
         os.environ["C07_LLM_MIN_REQUEST_INTERVAL_SECONDS"] = "1.0"
         os.environ["GEMINI_RATE_LIMIT_COOLDOWN_SECONDS"] = "65"
         os.environ["GEMINI_TRANSIENT_COOLDOWN_SECONDS"] = "30"
@@ -174,8 +182,8 @@ def main():
         os.environ["OPENAI_API_KEY"] = api_key
         os.environ["OPENAI_MODEL"] = args.model
         os.environ["OPENAI_BASE_URL"] = (args.base_url or "https://api.openai.com/v1").rstrip("/")
-        os.environ["C07_LLM_TIMEOUT_SECONDS"] = "120"
-        os.environ["C07_LLM_TOTAL_TIMEOUT_SECONDS"] = "360"
+        os.environ["C07_LLM_TIMEOUT_SECONDS"] = str(llm_timeout)
+        os.environ["C07_LLM_TOTAL_TIMEOUT_SECONDS"] = str(min(600.0, max(360.0, llm_timeout * 3.0)))
         os.environ["C07_LLM_MAX_ATTEMPTS"] = "3" if args.base_url else "5"
         os.environ["C07_LLM_MAX_RETRY_DELAY_SECONDS"] = "15" if args.base_url else "60"
 
@@ -223,11 +231,7 @@ def main():
         assessment_llm_max_calls=5000,
         assessment_llm_max_context_chars=args.max_context_chars,
         c07_llm_max_output_tokens=args.max_output_tokens,
-        c07_llm_timeout_seconds=(
-            35.0
-            if args.provider == "hybrid"
-            else (90.0 if args.provider == "gemini" else 120.0)
-        ),
+        c07_llm_timeout_seconds=llm_timeout,
         c11_personalization="off",
         run_lease_seconds=max(3600, args.case_timeout),
         source_cache_dir=args.output.resolve() / variant_dir / "cache",
@@ -246,7 +250,7 @@ def main():
                     raise ValueError(f"Changed DEV PDF: {cid}")
             folder = args.output / variant_dir / cid
             folder.mkdir(parents=True, exist_ok=True)
-            row = {**case, "split": "DEV"}
+            row = {**case, "split": case.get("split", "DEV")}
             receipt = run_case(
                 client, row, pdf, sources[cid], folder, timeout=args.case_timeout
             )

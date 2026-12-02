@@ -181,7 +181,7 @@ def test_balance_and_split_records_keeps_all_rare_and_caps_majority():
     assert len(eval_recs) == 1
     assert sum(1 for r in train_recs if r["metadata"]["finding"] == "VIOLATED") == 100
     assert sum(1 for r in train_recs if r["metadata"]["finding"] == "MISSING") == 50
-    assert sum(1 for r in train_recs if r["metadata"]["finding"] == "SATISFIED") <= 1200
+    assert sum(1 for r in train_recs if r["metadata"]["finding"] == "SATISFIED") <= 1400
 
 
 def test_fdr_oracle_matrix_and_adverse_recorder():
@@ -332,24 +332,165 @@ def test_fdr_oracle_matrix_and_adverse_recorder():
     )
     assert [r["metadata"]["finding"] for r in rec.records] == ["FDR_PRESENT", "ADVERSE_SUPPORTED"]
     assert [r["metadata"]["finding"] for r in rec2.records] == ["SATISFIED", "ADVERSE_UNSUPPORTED"]
+    adv_payload_rec2 = json.loads(rec2.records[1]["messages"][1]["content"])
+    assert "Điều khoản hoàn toàn hợp pháp." not in adv_payload_rec2["proposed_explanation"]
+
+
+def test_fdr_oracle_marks_unknown_as_uncertain_not_absent():
+    lookup = {
+        "by_text": {
+            "ben ban khong duoc cham dut trai phep": [("TC_PROHIB_UNK", "PROHIBITED_CLAUSE")],
+            "phai ghi ro dien tich so huu rieng": [("TC_MAND_UNK", "NOI_DUNG_BAT_BUOC")],
+        },
+        "cond_by_text": {},
+    }
+    criteria_map = {
+        "TC_PROHIB_UNK": {
+            "disposition": "ASSESSED",
+            "finding": "UNKNOWN",
+            "reason": "Điều khoản có ngoại lệ chưa rõ phạm vi lỗi bên bán.",
+            "evidence": [
+                {"page": 2, "quote": "Bên Bán không chịu trách nhiệm nếu bên mua chậm thanh toán"}
+            ],
+        },
+        "TC_MAND_UNK": {
+            "disposition": "ASSESSED",
+            "finding": "UNKNOWN",
+            "reason": "Có đề cập sở hữu riêng nhưng thiếu diện tích cụ thể.",
+            "evidence": [
+                {"page": 2, "quote": "Phần sở hữu riêng của bên bán gồm các khu vực để trống"}
+            ],
+        },
+    }
+    fdr_payload = {
+        "batch_id": "B1",
+        "chunks": [
+            {
+                "chunk_alias": "D1",
+                "page_start": 2,
+                "page_end": 2,
+                "text": (
+                    "Bên Bán không chịu trách nhiệm nếu bên mua chậm thanh toán. "
+                    "Phần sở hữu riêng của bên bán gồm các khu vực để trống."
+                ),
+            }
+        ],
+        "criteria": [
+            {
+                "criterion_alias": "C1",
+                "meaning": "PROHIBITED_CLAUSE",
+                "criterion": "Bên bán không được chấm dứt trái phép",
+            },
+            {
+                "criterion_alias": "C2",
+                "meaning": "MANDATORY_CONTENT",
+                "criterion": "Phải ghi rõ diện tích sở hữu riêng",
+            },
+        ],
+    }
+    matrix, all_ok = _fdr_oracle_matrix_from_schema(
+        fdr_payload, {}, criteria_map, criterion_lookup=lookup
+    )
+    assert all_ok is True
+    by_alias = {c["criterion_alias"]: c for c in matrix["checks"]}
+    assert by_alias["C1"]["assessment"] == "UNCERTAIN"
+    assert by_alias["C1"]["candidate_chunk_aliases"] == []
+    assert by_alias["C2"]["assessment"] == "UNCERTAIN"
+    assert by_alias["C2"]["candidate_chunk_aliases"] == []
+
+
+def test_adverse_synthetic_negative_covers_all_types_without_leakage():
+    criteria_map = {
+        "TC_COND_SAT": {
+            "disposition": "ASSESSED",
+            "finding": "SATISFIED",
+            "reason": "Hợp đồng tuân thủ đúng thời hạn thông báo 30 ngày.",
+            "evidence": [{"page": 1, "quote": "Thông báo trước ít nhất 30 ngày"}],
+        },
+        "TC_MAND_UNK": {
+            "disposition": "ASSESSED",
+            "finding": "UNKNOWN",
+            "reason": "Điều 5 có đề cập nhưng mức phạt để trống.",
+            "evidence": [{"page": 1, "quote": "Mức phạt áp dụng là ..."}],
+        },
+    }
+    rec = CaseOracleRecorder(case_id="CA_SYN", group_id="G_SYN", criteria_map=criteria_map)
+    rec.complete(
+        None,
+        instructions="SEM",
+        payload={
+            "criterion": {
+                "tieu_chi_id": "TC_COND_SAT",
+                "loai_kiem_tra": "DOI_CHIEU_CO_DIEU_KIEN",
+                "noi_dung": "Thời hạn thông báo bàn giao",
+            },
+            "decision_rules": {
+                "VIOLATED": {"conditions": {"predicate": "Cấm thông báo dưới 15 ngày"}}
+            },
+            "selected_contract_evidence": [{"doan_id": "D1", "page_start": 1, "page_end": 1}],
+            "quote_catalog": [
+                {"doan_id": "D1", "quotes": [["Q1", "Thông báo trước ít nhất 30 ngày"]]}
+            ],
+        },
+        schema={"type": "object"},
+        prompt_version="C07_SEMANTIC_V22",
+        schema_version="SEM",
+    )
+    rec.complete(
+        None,
+        instructions="SEM",
+        payload={
+            "criterion": {
+                "tieu_chi_id": "TC_MAND_UNK",
+                "loai_kiem_tra": "NOI_DUNG_BAT_BUOC",
+                "noi_dung": "Phải ghi rõ mức phạt",
+            },
+            "decision_rules": {"VIOLATED": {"predicate": "Mức phạt trái quy định"}},
+            "selected_contract_evidence": [{"doan_id": "D1", "page_start": 1, "page_end": 1}],
+            "quote_catalog": [{"doan_id": "D1", "quotes": [["Q1", "Mức phạt áp dụng là ..."]]}],
+        },
+        schema={"type": "object"},
+        prompt_version="C07_SEMANTIC_V22",
+        schema_version="SEM",
+    )
+    assert [r["metadata"]["finding"] for r in rec.records] == [
+        "SATISFIED",
+        "ADVERSE_UNSUPPORTED",
+        "UNKNOWN",
+        "ADVERSE_UNCERTAIN",
+    ]
+    assert rec.records[1]["metadata"]["loai_kiem_tra"] == "DOI_CHIEU_CO_DIEU_KIEN"
+    assert rec.records[3]["metadata"]["loai_kiem_tra"] == "NOI_DUNG_BAT_BUOC"
+    p_unsup = json.loads(rec.records[1]["messages"][1]["content"])
+    p_unc = json.loads(rec.records[3]["messages"][1]["content"])
+    sat_reason = "Hợp đồng tuân thủ đúng thời hạn thông báo 30 ngày"
+    assert sat_reason not in p_unsup["proposed_explanation"]
+    assert "Cấm thông báo dưới 15 ngày" in p_unsup["proposed_explanation"]
+    assert "Điều 5 có đề cập nhưng mức phạt để trống" not in p_unc["proposed_explanation"]
 
 
 def test_multitask_balance_respects_fdr_and_adverse_caps():
     records = []
-    for i in range(420):
+    for i in range(500):
         records.append(
             {
                 "messages": [],
                 "metadata": {
                     "case_id": f"CF_{i % 10}",
-                    "group_id": f"G_T_{i % 5}",
+                    "group_id": f"G_T_{i % 25}",
                     "criterion_id": f"FDR_{i}",
+                    "loai_kiem_tra": "FDR",
                     "task": "fdr",
                     "finding": "FDR_PRESENT",
                 },
             }
         )
-    for i in range(260):
+    for i in range(600):
+        lbl = (
+            "ADVERSE_SUPPORTED"
+            if i % 3 == 0
+            else ("ADVERSE_UNSUPPORTED" if i % 3 == 1 else "ADVERSE_UNCERTAIN")
+        )
         records.append(
             {
                 "messages": [],
@@ -357,12 +498,97 @@ def test_multitask_balance_respects_fdr_and_adverse_caps():
                     "case_id": f"CA_{i % 10}",
                     "group_id": f"G_T_{i % 5}",
                     "criterion_id": f"ADV_{i}",
+                    "loai_kiem_tra": "DOI_CHIEU_CO_DIEU_KIEN",
                     "task": "adverse",
-                    "finding": "ADVERSE_SUPPORTED" if i % 2 == 0 else "ADVERSE_UNSUPPORTED",
+                    "finding": lbl,
+                },
+            }
+        )
+    for i in range(320):
+        records.append(
+            {
+                "messages": [],
+                "metadata": {
+                    "case_id": f"CV_{i % 10}",
+                    "group_id": f"G_T_{i % 5}",
+                    "criterion_id": f"VIO_{i}",
+                    "loai_kiem_tra": "PROHIBITED_CLAUSE",
+                    "task": "semantic",
+                    "finding": "VIOLATED",
                 },
             }
         )
     train_recs, eval_recs = balance_and_split_records(records, eval_groups={"G_EVAL"})
     assert eval_recs == []
-    assert sum(1 for r in train_recs if r["metadata"]["finding"] == "FDR_PRESENT") == 350
-    assert sum(1 for r in train_recs if r["metadata"]["task"] == "adverse") == 260
+    assert sum(1 for r in train_recs if r["metadata"]["finding"] == "FDR_PRESENT") == 420
+    assert sum(1 for r in train_recs if r["metadata"]["finding"] == "ADVERSE_SUPPORTED") == 200
+    assert sum(1 for r in train_recs if r["metadata"]["finding"] == "ADVERSE_UNSUPPORTED") == 200
+    assert sum(1 for r in train_recs if r["metadata"]["finding"] == "ADVERSE_UNCERTAIN") == 120
+    assert sum(1 for r in train_recs if r["metadata"]["finding"] == "VIOLATED") == 320
+
+
+def test_reasoning_first_key_order_and_risk_scan_oracle():
+    from legal_checker.modules.compliance.document_risk_scan import DocumentRiskScanBatch
+    from legal_checker.modules.compliance.llm_contracts import SemanticProposal
+
+    sem_keys = list(SemanticProposal.model_json_schema()["properties"].keys())
+    assert sem_keys.index("giai_thich") < sem_keys.index("proposed_finding")
+    adv_keys = list(SupportCheck.model_json_schema()["properties"].keys())
+    assert adv_keys.index("explanation") < adv_keys.index("verdict")
+    risk_keys = list(
+        DocumentRiskScanBatch.model_json_schema()["$defs"]["RiskClauseItem"]["properties"].keys()
+    )
+    assert risk_keys.index("summary") < risk_keys.index("topic") < risk_keys.index("risk_kind")
+
+    criteria_map = {
+        "TC_BH": {
+            "disposition": "ASSESSED",
+            "finding": "VIOLATED",
+            "reason": "Miễn trừ trách nhiệm bảo hành đối với lỗi bên thứ ba.",
+            "evidence": [
+                {"page": 5, "quote": "Bên Bán không chịu trách nhiệm bảo hành đối với bên thứ ba"}
+            ],
+        }
+    }
+    lookup = {
+        "by_text": {},
+        "by_id": {
+            "TC_BH": {
+                "tieu_chi_id": "TC_BH",
+                "noi_dung": "Không được miễn trừ nghĩa vụ bảo hành nhà chung cư 60 tháng.",
+                "loai_kiem_tra": "PROHIBITED_CLAUSE",
+            }
+        },
+        "cond_by_text": {},
+    }
+    rec = CaseOracleRecorder(
+        case_id="CA_RS",
+        group_id="G_RS",
+        criteria_map=criteria_map,
+        criterion_lookup=lookup,
+    )
+    resp = rec.complete(
+        None,
+        instructions="RISK",
+        payload={
+            "batch_id": "R1",
+            "chunks": [
+                {
+                    "chunk_alias": "D1",
+                    "page_start": 5,
+                    "page_end": 5,
+                    "text": "Điều 9.7 Bên Bán không chịu trách nhiệm bảo hành đối với bên thứ ba.",
+                }
+            ],
+        },
+        schema=DocumentRiskScanBatch.model_json_schema(),
+        prompt_version="C07_DOC_RISK_SCAN_V1",
+        schema_version="DOCUMENT_RISK_SCAN_V1",
+    )
+    parsed = json.loads(resp.content)
+    DocumentRiskScanBatch.model_validate(parsed)
+    assert len(parsed["flagged_clauses"]) == 1
+    assert parsed["flagged_clauses"][0]["chunk_alias"] == "D1"
+    assert parsed["flagged_clauses"][0]["risk_kind"] == "EXEMPTION_OR_LIMITATION"
+    assert [r["metadata"]["task"] for r in rec.records] == ["risk_scan"]
+    assert [r["metadata"]["finding"] for r in rec.records] == ["RISK_SCAN_NONEMPTY"]

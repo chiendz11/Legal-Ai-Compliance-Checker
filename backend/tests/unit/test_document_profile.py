@@ -385,3 +385,70 @@ def test_complete_draft_court_only_clause_covers_court_dispatch_variants():
         arb_chunks, hop_dong_id=HD, version="v", complete_draft_source=True
     )
     assert arb_profile.profile.co_thoa_thuan_trong_tai is None
+
+
+def test_profile_extractor_handles_multiline_keywords_placeholders_and_house_rules():
+    doc = DocumentText(
+        "a" * 64,
+        (
+            DocumentPage(
+                1,
+                "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ\n"
+                "Căn cứ luật kinh\ndoanh bất động sản số 29/2023/QH15.\n"
+                "Địa chỉ bên bán: [●]\n"
+                "Địa chỉ bên bán: [Địa chỉ bên bán]\n"
+                "Địa chỉ bên bán: Số 185 Đường Mô Phỏng, Hà Nội\n"
+                "Địa chỉ bên mua: [Chưa điền]\n"
+                "ĐIỀU 2. ĐẶC ĐIỂM NHÀ Ở\n"
+                "Mua bán nhà ở hình thành trong tương\nlai theo quy định.\n"
+                "Ngày Chủ đầu tư ban hành nội quy quản lý sử dụng nhà chung cư.\n",
+                "TEXT",
+                True,
+            ),
+        ),
+    )
+    chunks = chunk_document(doc, hop_dong_id=HD, version="v")
+    profile = extract_profile(chunks, hop_dong_id=HD, version="v")
+    facts = _facts(profile)
+    assert profile.profile.tinh_trang_tai_san == "HINH_THANH_TRONG_TUONG_LAI"
+    assert profile.profile.che_do_giao_dich is None  # no seller entity extracted here
+    assert facts["dia_chi_ben_ban"].trang_thai == "EXTRACTED"
+    assert facts["dia_chi_ben_ban"].gia_tri_chuan_json == "Số 185 Đường Mô Phỏng, Hà Nội"
+    assert "dia_chi_ben_mua" not in facts
+    assert profile.profile.ben_ban_la_chu_dau_tu is None
+    # Verify real-estate law regex works with newline + seller
+    doc_with_seller = DocumentText(
+        "a" * 64,
+        (
+            DocumentPage(
+                1,
+                "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ\n"
+                "Căn cứ luật kinh\ndoanh bất động sản số 29/2023/QH15.\n"
+                "Tên bên bán: CÔNG TY CỔ PHẦN MÔ PHỎNG\n",
+                "TEXT",
+                True,
+            ),
+        ),
+    )
+    seller_chunks = chunk_document(doc_with_seller, hop_dong_id=HD, version="v")
+    seller_profile = extract_profile(seller_chunks, hop_dong_id=HD, version="v")
+    assert seller_profile.profile.che_do_giao_dich == "KINH_DOANH_BDS"
+    assert seller_profile.profile.ben_ban_la_chu_dau_tu is None
+    # Corporate seller + apartment SPA + investor house rules -> ben_ban_la_chu_dau_tu=True
+    doc_investor_house_rules = DocumentText(
+        "a" * 64,
+        (
+            DocumentPage(
+                1,
+                "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ\n"
+                "Tên bên bán: CÔNG TY CỔ PHẦN MÔ PHỎNG\n"
+                "Ngày Chủ đầu tư ban hành nội quy quản lý sử dụng nhà chung cư.\n",
+                "TEXT",
+                True,
+            ),
+        ),
+    )
+    investor_chunks = chunk_document(doc_investor_house_rules, hop_dong_id=HD, version="v")
+    investor_profile = extract_profile(investor_chunks, hop_dong_id=HD, version="v")
+    assert investor_profile.profile.ben_ban_la_ca_nhan is False
+    assert investor_profile.profile.ben_ban_la_chu_dau_tu is True

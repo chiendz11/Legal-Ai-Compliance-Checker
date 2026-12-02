@@ -1,4 +1,4 @@
-"""Build a zero-leakage DEV-only SFT dataset matching production C07_SEMANTIC_V22 prompts."""
+"""Build a zero-leakage DEV-only SFT dataset matching production Reasoning-First prompts."""
 
 from __future__ import annotations
 
@@ -25,19 +25,35 @@ from legal_checker.modules.compliance.adverse_evidence import (
     INSTRUCTIONS as ADVERSE_INSTRUCTIONS,
 )
 from legal_checker.modules.compliance.adverse_evidence import (
+    PROMPT as ADVERSE_PROMPT,
+)
+from legal_checker.modules.compliance.adverse_evidence import (
     SupportCheck,
 )
 from legal_checker.modules.compliance.conditional_review import (
     CONDITIONS,
     condition_spec,
 )
+from legal_checker.modules.compliance.document_review import (
+    PROMPT as DOC_REVIEW_PROMPT,
+)
+from legal_checker.modules.compliance.document_risk_scan import (
+    PROMPT as RISK_SCAN_PROMPT,
+)
+from legal_checker.modules.compliance.document_risk_scan import (
+    DocumentRiskScanBatch,
+    infer_criterion_topics,
+)
 from legal_checker.modules.compliance.llm_contracts import SemanticProposal
+from legal_checker.modules.compliance.llm_observations import (
+    PROMPT_VERSION as SEMANTIC_PROMPT,
+)
 from legal_checker.modules.compliance.subject_grounding import subject_supported
 from legal_checker.modules.retrieval.fact_evidence import fold
 from legal_checker.shared.llm.client import _strip_schema_titles
 from legal_checker.shared.llm.types import LlmResponse
 
-from scripts.profile_llm_workload import SNAPSHOT, intake
+from scripts.profile_llm_workload import intake
 from scripts.run_benchmark import run_case, write_json
 
 DEFAULT_GOLD_ARCHIVE = Path(
@@ -64,22 +80,60 @@ def _key(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", _norm(text)))
 
 
-def load_criterion_text_lookup(database_url: str) -> dict[str, Any]:
-    """Load read-only normalized criterion-text -> tieu_chi_id index for FDR oracle alignment."""
-    by_text: dict[str, list[tuple[str, str]]] = defaultdict(list)
+def resolve_active_snapshot_sha256(
+    database_url: str, requested: str | None = None
+) -> str:
+    """Resolve active knowledge snapshot SHA-256 from PostgreSQL (default: latest snapshot)."""
     with connect_postgres(database_url) as db:
         db.execute("SET TRANSACTION READ ONLY")
-        rows = db.execute(
-            "SELECT tieu_chi_id, noi_dung, loai_kiem_tra FROM knowledge.tieu_chi_danh_gia"
-        ).fetchall()
+        if requested:
+            row = db.execute(
+                "SELECT sha256 FROM knowledge.knowledge_snapshots WHERE sha256 = %s",
+                (requested,),
+            ).fetchone()
+            if not row:
+                raise ValueError(f"Knowledge snapshot not found in DB: {requested}")
+            return row["sha256"]
+        row = db.execute(
+            "SELECT sha256 FROM knowledge.knowledge_snapshots ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        if not row:
+            raise ValueError("No knowledge_snapshots found in PostgreSQL")
+        return row["sha256"]
+
+
+def load_criterion_text_lookup(
+    database_url: str, *, snapshot_sha256: str | None = None
+) -> dict[str, Any]:
+    """Load read-only normalized criterion-text -> tieu_chi_id index for FDR oracle alignment."""
+    by_text: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    rows: list[dict[str, Any]] = []
+    with connect_postgres(database_url) as db:
+        db.execute("SET TRANSACTION READ ONLY")
+        if snapshot_sha256:
+            snap_row = db.execute(
+                "SELECT content->'tables'->'tieu_chi_danh_gia' AS tc "
+                "FROM knowledge.knowledge_snapshots WHERE sha256 = %s",
+                (snapshot_sha256,),
+            ).fetchone()
+            if snap_row and isinstance(snap_row["tc"], list):
+                rows = snap_row["tc"]
+        if not rows:
+            rows = db.execute(
+                "SELECT tieu_chi_id, noi_dung, loai_kiem_tra FROM knowledge.tieu_chi_danh_gia"
+            ).fetchall()
+    by_id: dict[str, dict[str, Any]] = {}
     for row in rows:
-        key = _key(row["noi_dung"] or "")
+        cid = row.get("tieu_chi_id")
+        if cid:
+            by_id[cid] = dict(row)
+        key = _key(row.get("noi_dung") or "")
         if key:
-            by_text[key].append((row["tieu_chi_id"], row["loai_kiem_tra"] or ""))
+            by_text[key].append((row["tieu_chi_id"], row.get("loai_kiem_tra") or ""))
     cond_by_text: dict[str, list[str]] = defaultdict(list)
     for cid, (question, _) in CONDITIONS.items():
         cond_by_text[_key(question)].append(cid)
-    return {"by_text": dict(by_text), "cond_by_text": dict(cond_by_text)}
+    return {"by_text": dict(by_text), "by_id": by_id, "cond_by_text": dict(cond_by_text)}
 
 
 def resolve_fdr_criterion_ids(
@@ -305,10 +359,10 @@ def build_semantic_target(
 
     target = {
         "tieu_chi_id": criterion_id,
-        "proposed_finding": finding,
         "giai_thich": reason,
         "checked_conditions": checked,
         "missing_conditions": missing_conds,
+        "proposed_finding": finding,
         "verification_requirements": [],
         "evidence": evidence,
         "external_evidence_ids": ext_ids,
@@ -384,9 +438,9 @@ def _fdr_oracle_matrix(
         checks.append(
             {
                 "criterion_alias": alias,
-                "assessment": assessment,
-                "candidate_chunk_aliases": cand_aliases,
                 "explanation": expl,
+                "candidate_chunk_aliases": cand_aliases,
+                "assessment": assessment,
             }
         )
     return {
@@ -410,6 +464,50 @@ def _match_batch_chunk(
                 if p0 is not None and p1 is not None and p0 <= ev_page <= p1:
                     return alias
     return None
+
+
+_FALSE_CLAIM_TEMPLATES = (
+    "Điều khoản tại {chunk_ref} ({snippet}) có dấu hiệu vi phạm điều kiện '{predicate}'.",
+    "Phát hiện khả năng không đáp ứng yêu cầu '{criterion_summary}' tại {chunk_ref} theo rule '{predicate}'.",
+    "Đề xuất VIOLATED: nội dung '{snippet}' ở {chunk_ref} chưa bảo đảm ngưỡng/điều kiện '{predicate}'.",
+    "Cảnh báo vi phạm đối với {criterion_id}: trích dẫn '{snippet}' ({chunk_ref}) mâu thuẫn với '{predicate}'.",
+    "Từ câu chữ tại {chunk_ref} ('{snippet}'), điều khoản có nguy cơ kích hoạt quy tắc vi phạm '{predicate}'.",
+    "Đánh giá sơ bộ cho rằng {chunk_ref} ('{snippet}') trái với ràng buộc '{predicate}' của tiêu chí {criterion_id}.",
+)
+
+
+def _extract_rule_predicate(rule: dict[str, Any]) -> str:
+    if not isinstance(rule, dict):
+        return ""
+    return str(
+        rule.get("predicate")
+        or (rule.get("conditions") or {}).get("predicate")
+        or ""
+    ).strip()
+
+
+def _build_false_violation_claim(
+    case_id: str,
+    criterion: dict[str, Any],
+    violated_rule: dict[str, Any],
+    evidence: list[dict[str, Any]],
+) -> str:
+    """Synthesize a realistic accusatory claim without leaking Gold SATISFIED/UNKNOWN reasoning."""
+    criterion_id = str(criterion.get("tieu_chi_id") or "")
+    predicate = _extract_rule_predicate(violated_rule)[:160] or criterion_id
+    criterion_summary = " ".join(str(criterion.get("noi_dung") or criterion_id).split())[:120]
+    first_ev = evidence[0] if evidence else {}
+    chunk_ref = str(first_ev.get("doan_id") or "E1")
+    snippet = " ".join(str(first_ev.get("trich_dan") or "").split())[:80]
+    digest = hashlib.sha256(f"{case_id}:{criterion_id}".encode()).digest()
+    tmpl = _FALSE_CLAIM_TEMPLATES[digest[0] % len(_FALSE_CLAIM_TEMPLATES)]
+    return tmpl.format(
+        criterion_id=criterion_id,
+        criterion_summary=criterion_summary,
+        predicate=predicate,
+        chunk_ref=chunk_ref,
+        snippet=snippet,
+    )
 
 
 @dataclass
@@ -441,6 +539,7 @@ class CaseOracleRecorder:
         task: str,
         criterion_id: str,
         finding: str,
+        loai_kiem_tra: str = "",
         max_chars: int,
     ) -> None:
         schema_str = json.dumps(_strip_schema_titles(schema), ensure_ascii=False)
@@ -468,6 +567,7 @@ class CaseOracleRecorder:
                     "group_id": self.group_id,
                     "task": task,
                     "criterion_id": criterion_id,
+                    "loai_kiem_tra": loai_kiem_tra,
                     "finding": finding,
                     "total_chars": total_chars,
                 },
@@ -481,11 +581,9 @@ class CaseOracleRecorder:
             return
         crit = payload.get("criterion") or {}
         criterion_id = crit.get("tieu_chi_id", "")
-        if (
-            crit.get("loai_kiem_tra") != "PROHIBITED_CLAUSE"
-            or target.get("proposed_finding") != "SATISFIED"
-            or criterion_id in self.seen_adverse
-        ):
+        loai_kiem_tra = crit.get("loai_kiem_tra") or ""
+        proposed = target.get("proposed_finding")
+        if proposed not in {"SATISFIED", "UNKNOWN"} or criterion_id in self.seen_adverse:
             return
         evidence = target.get("evidence") or []
         violated_rule = (payload.get("decision_rules") or {}).get("VIOLATED")
@@ -514,20 +612,34 @@ class CaseOracleRecorder:
             "related_legal_articles": payload.get("related_legal_articles"),
             "exceptions": payload.get("exceptions"),
             "interpretation_notes": payload.get("interpretation_notes"),
-            "proposed_explanation": target["giai_thich"],
+            "proposed_explanation": _build_false_violation_claim(
+                self.case_id, crit, violated_rule, evidence
+            ),
             "quotes": quotes,
         }
         if chunk_ctx:
             adv_payload["surrounding_chunk_context"] = chunk_ctx
+        if proposed == "SATISFIED":
+            verdict = "UNSUPPORTED"
+            meta_finding = "ADVERSE_UNSUPPORTED"
+            expl = (
+                "Trích dẫn và đoạn gốc không chứng minh vi phạm predicate hiện tại; "
+                f"hợp đồng quy định hợp pháp: {target['giai_thich'][:200]}"
+            )
+        else:
+            verdict = "UNCERTAIN"
+            meta_finding = "ADVERSE_UNCERTAIN"
+            expl = (
+                "Chưa đủ căn cứ kết luận vi phạm từ trích dẫn và đoạn gốc do còn nội dung "
+                f"chưa rõ/bỏ trống hoặc mâu thuẫn: {target['giai_thich'][:180]}"
+            )
         adv_target = {
-            "verdict": "UNSUPPORTED",
+            "explanation": expl,
             "supporting_quote_ids": [],
-            "explanation": (
-                "Đoạn trích và ngữ cảnh hợp đồng cho thấy quy định hợp pháp, "
-                f"không cấu thành vi phạm: {target['giai_thich'][:180]}"
-            ),
+            "verdict": verdict,
         }
         SupportCheck.model_validate(adv_target)
+        before = len(self.records)
         self._append_chat_record(
             instructions=ADVERSE_INSTRUCTIONS,
             payload=adv_payload,
@@ -535,10 +647,12 @@ class CaseOracleRecorder:
             target=adv_target,
             task="adverse",
             criterion_id=criterion_id,
-            finding="ADVERSE_UNSUPPORTED",
+            finding=meta_finding,
+            loai_kiem_tra=loai_kiem_tra,
             max_chars=self.max_total_chars,
         )
-        self.seen_adverse.add(criterion_id)
+        if len(self.records) > before:
+            self.seen_adverse.add(criterion_id)
 
     def complete(
         self,
@@ -556,10 +670,12 @@ class CaseOracleRecorder:
             )
             if (
                 self.include_multitask
-                and prompt_version == "C07_FULL_DOCUMENT_REVIEW_V10"
+                and prompt_version in {DOC_REVIEW_PROMPT, "C07_FULL_DOCUMENT_REVIEW_V10"}
                 and all_resolved
             ):
-                has_present = any(c["assessment"] == "PRESENT" for c in matrix["checks"])
+                has_signal = any(
+                    c["assessment"] in {"PRESENT", "UNCERTAIN"} for c in matrix["checks"]
+                )
                 self._append_chat_record(
                     instructions=instructions,
                     payload=payload,
@@ -567,13 +683,38 @@ class CaseOracleRecorder:
                     target=matrix,
                     task="fdr",
                     criterion_id=f"FDR_{payload.get('batch_id', 'B')}_{len(matrix['checks'])}",
-                    finding="FDR_PRESENT" if has_present else "FDR_ABSENT",
+                    finding="FDR_PRESENT" if has_signal else "FDR_ABSENT",
+                    loai_kiem_tra="FDR",
                     max_chars=max(self.max_total_chars, 42000),
                 )
             return LlmResponse(json.dumps(matrix, ensure_ascii=False), "GOLD_ORACLE", "rec_fdr", 1, 1)
 
+        if prompt_version.startswith("C07_DOC_RISK_SCAN"):
+            scan_out = _risk_scan_oracle_batch(
+                payload, self.criteria_map, criterion_lookup=self.criterion_lookup
+            )
+            DocumentRiskScanBatch.model_validate(scan_out)
+            if self.include_multitask and prompt_version == RISK_SCAN_PROMPT:
+                flagged_n = len(scan_out["flagged_clauses"])
+                self._append_chat_record(
+                    instructions=instructions,
+                    payload=payload,
+                    schema=schema,
+                    target=scan_out,
+                    task="risk_scan",
+                    criterion_id=f"RISK_{payload.get('batch_id', 'R')}_{len(scan_out['reviewed_chunks'])}",
+                    finding="RISK_SCAN_NONEMPTY" if flagged_n else "RISK_SCAN_EMPTY",
+                    loai_kiem_tra="RISK_SCAN",
+                    max_chars=max(self.max_total_chars, 42000),
+                )
+            return LlmResponse(
+                json.dumps(scan_out, ensure_ascii=False), "GOLD_ORACLE", "rec_risk", 1, 1
+            )
+
         if prompt_version.startswith("C07_ADVERSE_EVIDENCE"):
-            criterion_id = (payload.get("criterion") or {}).get("tieu_chi_id", "")
+            crit = payload.get("criterion") or {}
+            criterion_id = crit.get("tieu_chi_id", "")
+            loai_kiem_tra = crit.get("loai_kiem_tra") or ""
             gold = self.criteria_map.get(criterion_id, {})
             quote_ids = list((payload.get("quotes") or {}).keys())
             is_violated = (
@@ -583,8 +724,6 @@ class CaseOracleRecorder:
             )
             reason = (gold.get("reason") or "").strip()
             stub = {
-                "verdict": "SUPPORTED" if is_violated else "UNSUPPORTED",
-                "supporting_quote_ids": quote_ids if is_violated else [],
                 "explanation": (
                     (reason[:240] if reason else "Bằng chứng trích dẫn phù hợp với quy tắc vi phạm.")
                     if is_violated
@@ -594,9 +733,17 @@ class CaseOracleRecorder:
                         else "Trích dẫn không đủ căn cứ chứng minh hành vi vi phạm theo quy tắc."
                     )
                 ),
+                "supporting_quote_ids": quote_ids if is_violated else [],
+                "verdict": "SUPPORTED" if is_violated else "UNSUPPORTED",
             }
             SupportCheck.model_validate(stub)
-            if self.include_multitask and criterion_id and criterion_id not in self.seen_adverse:
+            if (
+                self.include_multitask
+                and prompt_version in {ADVERSE_PROMPT, "C07_ADVERSE_EVIDENCE_V1"}
+                and criterion_id
+                and criterion_id not in self.seen_adverse
+            ):
+                before = len(self.records)
                 self._append_chat_record(
                     instructions=instructions,
                     payload=payload,
@@ -605,21 +752,25 @@ class CaseOracleRecorder:
                     task="adverse",
                     criterion_id=criterion_id,
                     finding="ADVERSE_SUPPORTED" if is_violated else "ADVERSE_UNSUPPORTED",
+                    loai_kiem_tra=loai_kiem_tra,
                     max_chars=self.max_total_chars,
                 )
-                self.seen_adverse.add(criterion_id)
+                if len(self.records) > before:
+                    self.seen_adverse.add(criterion_id)
             return LlmResponse(json.dumps(stub, ensure_ascii=False), "GOLD_ORACLE", "rec_adv", 1, 1)
 
         if prompt_version.startswith("C07_MICRO_NLG"):
             stub = {"giai_thich": "Điều khoản đã được đối chiếu theo ngưỡng pháp luật."}
             return LlmResponse(json.dumps(stub, ensure_ascii=False), "GOLD_ORACLE", "rec_nlg", 1, 1)
 
-        criterion_id = payload["criterion"]["tieu_chi_id"]
+        crit = payload["criterion"]
+        criterion_id = crit["tieu_chi_id"]
+        loai_kiem_tra = crit.get("loai_kiem_tra") or ""
         gold = self.criteria_map.get(criterion_id, {})
         target = build_semantic_target(payload, gold)
 
         if (
-            prompt_version == "C07_SEMANTIC_V22"
+            prompt_version in {SEMANTIC_PROMPT, "C07_SEMANTIC_V22"}
             and target is not None
             and criterion_id not in self.seen_criteria
         ):
@@ -632,22 +783,26 @@ class CaseOracleRecorder:
                 task="semantic",
                 criterion_id=criterion_id,
                 finding=target["proposed_finding"],
+                loai_kiem_tra=loai_kiem_tra,
                 max_chars=self.max_total_chars,
             )
             if len(self.records) > before:
                 self.seen_criteria.add(criterion_id)
                 self._maybe_add_synthetic_adverse_negative(payload, target)
-        elif prompt_version == "C07_SEMANTIC_V22" and gold.get("disposition") == "ASSESSED":
+        elif (
+            prompt_version in {SEMANTIC_PROMPT, "C07_SEMANTIC_V22"}
+            and gold.get("disposition") == "ASSESSED"
+        ):
             self.skipped_no_quote += 1
 
         if target is None:
             # Valid fallback response so assessment finishes cleanly without error.
             target = {
                 "tieu_chi_id": criterion_id,
-                "proposed_finding": "UNKNOWN",
                 "giai_thich": "Chưa đủ trích dẫn khớp trực tiếp trong ngữ cảnh rút gọn.",
                 "checked_conditions": ["Đã kiểm tra ngữ cảnh rút gọn."],
                 "missing_conditions": ["Thiếu đoạn trích khớp nguyên văn."],
+                "proposed_finding": "UNKNOWN",
                 "verification_requirements": [],
                 "evidence": [],
                 "external_evidence_ids": [],
@@ -656,6 +811,74 @@ class CaseOracleRecorder:
         return LlmResponse(
             json.dumps(target, ensure_ascii=False), "GOLD_ORACLE", "rec_sem", 1, 1
         )
+
+
+def _risk_scan_oracle_batch(
+    payload: dict[str, Any],
+    criteria_map: dict[str, dict[str, Any]],
+    *,
+    criterion_lookup: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a schema-valid DocumentRiskScanBatch oracle aligned with clean DEV Gold."""
+    chunks = payload.get("chunks", [])
+    chunk_norms = [
+        (
+            ch["chunk_alias"],
+            ch.get("page_start"),
+            ch.get("page_end"),
+            _norm(ch.get("text", "")),
+            ch.get("text", ""),
+        )
+        for ch in chunks
+    ]
+    by_id = (criterion_lookup or {}).get("by_id") or {}
+    flagged: list[dict[str, str]] = []
+    seen_keys: set[tuple[str, str, str]] = set()
+    for cid in sorted(criteria_map):
+        row = criteria_map[cid]
+        finding = row.get("finding")
+        if row.get("disposition") != "ASSESSED" or finding not in {"VIOLATED", "UNKNOWN"}:
+            continue
+        m_alias = _match_batch_chunk(row, chunk_norms)
+        if m_alias is None:
+            continue
+        reason_raw = (row.get("reason") or "").strip()
+        reason_folded = fold(reason_raw)
+        if finding == "VIOLATED":
+            if any(k in reason_folded for k in ("mien tru", "mien trach", "loai tru", "han che")):
+                risk_kind = "EXEMPTION_OR_LIMITATION"
+            elif any(k in reason_folded for k in ("phu luc", "thay the", "mau thu")):
+                risk_kind = "CONFLICT_OR_OVERRIDE"
+            else:
+                risk_kind = "PROHIBITED_OR_UNFAIR"
+        else:
+            if any(k in reason_folded for k in ("mau thuan", "khong nhat quan", "xung dot", "khac nhau")):
+                risk_kind = "CONFLICT_OR_OVERRIDE"
+            else:
+                risk_kind = "INCOMPLETE_OR_BLANK"
+        crit_meta = by_id.get(cid) or {"noi_dung": reason_raw or cid}
+        topics = sorted(infer_criterion_topics(crit_meta))
+        topic = topics[0] if topics else "OTHER_RISK"
+        key = (m_alias, topic, risk_kind)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        flagged.append(
+            {
+                "chunk_alias": m_alias,
+                "summary": _short_fdr_expl(
+                    reason_raw, "Điều khoản cần đối chiếu kỹ do có rủi ro hoặc chưa rõ ràng."
+                ),
+                "topic": topic,
+                "risk_kind": risk_kind,
+            }
+        )
+        if len(flagged) >= 12:
+            break
+    return {
+        "reviewed_chunks": [ch["chunk_alias"] for ch in chunks],
+        "flagged_clauses": flagged,
+    }
 
 
 def _short_fdr_expl(reason: str | None, default: str) -> str:
@@ -712,6 +935,19 @@ def _fdr_oracle_matrix_from_schema(
                             row.get("reason"), "Phát hiện điều khoản cần đối chiếu sâu ở C07."
                         )
                         break
+            if assessment == "ABSENT":
+                for cid in matched_cids:
+                    row = criteria_map[cid]
+                    if row.get("disposition") == "ASSESSED" and row.get("finding") == "UNKNOWN":
+                        m_alias = _match_batch_chunk(row, chunk_norms)
+                        if m_alias is not None:
+                            assessment = "UNCERTAIN"
+                            cand_aliases = []
+                            expl = _short_fdr_expl(
+                                row.get("reason"),
+                                "Điều khoản có nội dung liên quan nhưng cần kiểm tra sâu ở C07.",
+                            )
+                            break
         elif meaning == "MANDATORY_CONTENT":
             crit_fold = fold(item.get("criterion") or "")
             for cid in matched_cids:
@@ -733,6 +969,19 @@ def _fdr_oracle_matrix_from_schema(
                         cand_aliases = [m_alias]
                         expl = _short_fdr_expl(row.get("reason"), "Đã có nội dung cụ thể trong batch.")
                         break
+            if assessment == "ABSENT":
+                for cid in matched_cids:
+                    row = criteria_map[cid]
+                    if row.get("disposition") == "ASSESSED" and row.get("finding") == "UNKNOWN":
+                        m_alias = _match_batch_chunk(row, chunk_norms)
+                        if m_alias is not None:
+                            assessment = "UNCERTAIN"
+                            cand_aliases = []
+                            expl = _short_fdr_expl(
+                                row.get("reason"),
+                                "Có đề cập nội dung nhưng còn bỏ trống hoặc mâu thuẫn, cần đối chiếu C07.",
+                            )
+                            break
         elif meaning == "LOCAL_CONDITION":
             for cid in matched_cids:
                 row = criteria_map[cid]
@@ -753,9 +1002,9 @@ def _fdr_oracle_matrix_from_schema(
         checks.append(
             {
                 "criterion_alias": alias,
-                "assessment": assessment,
-                "candidate_chunk_aliases": cand_aliases,
                 "explanation": expl,
+                "candidate_chunk_aliases": cand_aliases,
+                "assessment": assessment,
             }
         )
 
@@ -764,6 +1013,13 @@ def _fdr_oracle_matrix_from_schema(
         "checks": checks,
     }
     return matrix, all_resolved
+
+
+def _strat_key(rec: dict[str, Any], key_name: str) -> str:
+    meta = rec["metadata"]
+    if key_name == "lkt_criterion":
+        return f"{meta.get('loai_kiem_tra', '')}::{meta.get('criterion_id', 'OTHER')}"
+    return str(meta.get(key_name, "OTHER"))
 
 
 def _trim_by_key(
@@ -777,7 +1033,7 @@ def _trim_by_key(
         return list(pool)
     by_key: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for rec in pool:
-        by_key[rec["metadata"].get(key_name, "OTHER")].append(rec)
+        by_key[_strat_key(rec, key_name)].append(rec)
     for bucket in by_key.values():
         rng.shuffle(bucket)
     keys = sorted(by_key)
@@ -818,16 +1074,18 @@ def balance_and_split_records(
     for rec in train_raw:
         by_label[rec["metadata"]["finding"]].append(rec)
 
-    rare_base = max(len(by_label["VIOLATED"]), 200)
     caps = {
-        "VIOLATED": (len(by_label["VIOLATED"]), "criterion_id"),
-        "MISSING": (len(by_label["MISSING"]), "criterion_id"),
-        "UNKNOWN": (max(800, 2 * rare_base), "criterion_id"),
-        "SATISFIED": (max(1200, int(2.5 * rare_base)), "criterion_id"),
-        "FDR_PRESENT": (350, "group_id"),
+        "SATISFIED": (1300, "lkt_criterion"),
+        "UNKNOWN": (800, "lkt_criterion"),
+        "VIOLATED": (650, "lkt_criterion"),
+        "MISSING": (220, "lkt_criterion"),
+        "FDR_PRESENT": (420, "group_id"),
         "FDR_ABSENT": (150, "group_id"),
-        "ADVERSE_SUPPORTED": (200, "criterion_id"),
-        "ADVERSE_UNSUPPORTED": (200, "criterion_id"),
+        "RISK_SCAN_NONEMPTY": (400, "group_id"),
+        "RISK_SCAN_EMPTY": (120, "group_id"),
+        "ADVERSE_SUPPORTED": (300, "lkt_criterion"),
+        "ADVERSE_UNSUPPORTED": (300, "lkt_criterion"),
+        "ADVERSE_UNCERTAIN": (120, "lkt_criterion"),
     }
 
     balanced: list[dict[str, Any]] = []
@@ -839,6 +1097,17 @@ def balance_and_split_records(
     rng.shuffle(balanced)
     rng.shuffle(eval_recs)
     return balanced, eval_recs
+
+
+def _lkt_finding_counts(records: list[dict[str, Any]]) -> dict[str, int]:
+    return dict(
+        sorted(
+            Counter(
+                f"{r['metadata'].get('loai_kiem_tra') or r['metadata'].get('task', 'semantic')}::{r['metadata']['finding']}"
+                for r in records
+            ).items()
+        )
+    )
 
 
 def main() -> None:
@@ -861,6 +1130,7 @@ def main() -> None:
     parser.add_argument("--eval-groups", type=int, default=6)
     parser.add_argument("--extra-rare-cases", type=int, default=0)
     parser.add_argument("--max-groups", type=int, default=None)
+    parser.add_argument("--available-pdfs-only", action="store_true")
     parser.add_argument("--max-context-chars", type=int, default=22000)
     parser.add_argument("--max-total-chars", type=int, default=36000)
     parser.add_argument(
@@ -868,6 +1138,8 @@ def main() -> None:
         choices=["auto", "cuda", "cpu"],
         default="auto",
     )
+    parser.add_argument("--case-timeout", type=int, default=1800)
+    parser.add_argument("--snapshot-sha256", default=None)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -880,9 +1152,18 @@ def main() -> None:
     if db_url.hostname != "127.0.0.1" or db_url.path != "/legal_checker_benchmark_r14":
         raise SystemExit("Use the dedicated local benchmark database (127.0.0.1:15433)")
 
+    active_snapshot = resolve_active_snapshot_sha256(
+        current.database_url, args.snapshot_sha256
+    )
+    print(f"Active knowledge snapshot: {active_snapshot}", flush=True)
+
     clean_rows, holdout_groups = load_clean_dev_index(
         args.gold_archive, pdf_root=args.pdf_root
     )
+    if args.available_pdfs_only:
+        clean_rows = [row for row in clean_rows if Path(row["pdf"]).is_file()]
+        if not clean_rows:
+            raise SystemExit("No clean DEV PDFs found on disk under --pdf-root")
     selected, _train_groups, eval_groups = select_clean_dev_cases(
         clean_rows,
         per_group=args.per_group,
@@ -899,19 +1180,36 @@ def main() -> None:
         resolved_device = "cuda" if torch.cuda.is_available() else "cpu"
     os.environ["LEGAL_CHECKER_ML_DEVICE"] = resolved_device
     if resolved_device == "cuda":
+        import torch
+
+        vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
         os.environ["LEGAL_CHECKER_ML_FP16"] = "1"
+        if vram_gb < 6.0:
+            os.environ.setdefault("LEGAL_CHECKER_ML_LOW_VRAM", "1")
+            os.environ.setdefault("LEGAL_CHECKER_EMBED_DEVICE", "cuda")
+            os.environ.setdefault("LEGAL_CHECKER_RERANK_DEVICE", "cuda")
+            os.environ.setdefault("LEGAL_CHECKER_ML_BATCH_SIZE", "12")
     else:
         os.environ.pop("LEGAL_CHECKER_ML_FP16", None)
-    print(f"Retrieval device={resolved_device} fp16={os.environ.get('LEGAL_CHECKER_ML_FP16', '0')}", flush=True)
+    print(
+        f"Retrieval device={resolved_device} fp16={os.environ.get('LEGAL_CHECKER_ML_FP16', '0')} "
+        f"embed={os.environ.get('LEGAL_CHECKER_EMBED_DEVICE', resolved_device)} "
+        f"rerank={os.environ.get('LEGAL_CHECKER_RERANK_DEVICE', resolved_device)} "
+        f"batch_size={os.environ.get('LEGAL_CHECKER_ML_BATCH_SIZE', '32')}",
+        flush=True,
+    )
     args.output.mkdir(parents=True, exist_ok=True)
     raw_dir = args.output / "raw_cases"
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    criterion_lookup = load_criterion_text_lookup(current.database_url)
+    criterion_lookup = load_criterion_text_lookup(
+        current.database_url, snapshot_sha256=active_snapshot
+    )
     with connect_postgres(current.database_url) as db:
         db.execute("SET TRANSACTION READ ONLY")
         sources = {
-            case["case_id"]: intake(db, case, "DRAFT_REVIEW", SNAPSHOT) for case in selected
+            case["case_id"]: intake(db, case, "DRAFT_REVIEW", active_snapshot)
+            for case in selected
         }
 
     settings = replace(
@@ -920,7 +1218,7 @@ def main() -> None:
         assessment_modules="modules",
         assessment_queue="inline",
         auth_mode="off",
-        knowledge_snapshot_sha256=SNAPSHOT,
+        knowledge_snapshot_sha256=active_snapshot,
         synthetic_scenario_path=None,
         documents_extractor="rules",
         retrieval_mode=args.retrieval_mode,
@@ -941,6 +1239,11 @@ def main() -> None:
     all_records: list[dict[str, Any]] = []
     skipped_stats = Counter()
     with TestClient(create_app(settings=settings), raise_server_exceptions=False) as client:
+        knowledge = client.get("/api/v1/knowledge").raise_for_status().json()
+        if knowledge["knowledge_snapshot_sha256"] != active_snapshot:
+            raise ValueError(
+                f"Unexpected live API snapshot: {knowledge['knowledge_snapshot_sha256']} != {active_snapshot}"
+            )
         runner_source = client.app.state.services.runner.source
         for i, case in enumerate(selected, 1):
             cid = case["case_id"]
@@ -964,6 +1267,11 @@ def main() -> None:
             )
             runner_source.llm_client_factory = lambda rec=recorder: rec
             runner_source.escalation_llm_client_factory = None
+            runner_source.rerank_criterion_ids = {
+                k
+                for k, v in case["criteria_map"].items()
+                if v.get("disposition") in {"ASSESSED", "NOT_TRIGGERED"}
+            }
 
             pdf = Path(case["pdf"])
             with pdf.open("rb") as stream:
@@ -973,7 +1281,9 @@ def main() -> None:
             case_dir = args.output / "runs" / cid
             case_dir.mkdir(parents=True, exist_ok=True)
             row = {**case, "split": "DEV"}
-            receipt = run_case(client, row, pdf, sources[cid], case_dir, timeout=600)
+            receipt = run_case(
+                client, row, pdf, sources[cid], case_dir, timeout=args.case_timeout
+            )
             if receipt["status"] != "COMPLETED":
                 raise RuntimeError(f"Case failed during capture: {cid} -> {receipt}")
 
@@ -1020,7 +1330,7 @@ def main() -> None:
 
     manifest = {
         "gold_archive_sha256": args.gold_sha256,
-        "snapshot_sha256": SNAPSHOT,
+        "snapshot_sha256": active_snapshot,
         "retrieval_mode": args.retrieval_mode,
         "max_context_chars": args.max_context_chars,
         "max_total_chars": args.max_total_chars,
@@ -1038,6 +1348,7 @@ def main() -> None:
                 Counter(r["metadata"].get("task", "semantic") for r in train_records)
             ),
             "counts": dict(Counter(r["metadata"]["finding"] for r in train_records)),
+            "loai_kiem_tra_finding_counts": _lkt_finding_counts(train_records),
             "sha256": hashlib.sha256(train_path.read_bytes()).hexdigest(),
         },
         "eval": {
@@ -1048,6 +1359,7 @@ def main() -> None:
                 Counter(r["metadata"].get("task", "semantic") for r in eval_records)
             ),
             "counts": dict(Counter(r["metadata"]["finding"] for r in eval_records)),
+            "loai_kiem_tra_finding_counts": _lkt_finding_counts(eval_records),
             "sha256": hashlib.sha256(eval_path.read_bytes()).hexdigest(),
         },
     }

@@ -563,7 +563,9 @@ def test_full_document_review_splits_prohibited_clause_into_smaller_batches(
 
 
 def test_semantic_instructions_disallow_satisfied_on_unfilled_placeholders():
-    assert PROMPT_VERSION == "C07_SEMANTIC_V22"
+    assert PROMPT_VERSION == "C07_SEMANTIC_V23"
+    assert "REASONING-FIRST" in INSTRUCTIONS
+    assert "document_risk_signals" in INSTRUCTIONS
     assert "mới không đề xuất SATISFIED" in INSTRUCTIONS
     assert "chỉ đánh giá nội dung điều khoản đang xét" in INSTRUCTIONS
     assert "ô trống ở trường điền khác" in INSTRUCTIONS
@@ -610,7 +612,7 @@ def test_missing_and_violated_proposals_with_missing_conditions_are_not_rejected
 
 
 def test_full_document_review_marks_unfilled_placeholders_absent():
-    assert DOC_REVIEW_PROMPT == "C07_FULL_DOCUMENT_REVIEW_V10"
+    assert DOC_REVIEW_PROMPT == "C07_FULL_DOCUMENT_REVIEW_V11"
     assert "đánh ABSENT" in DOC_REVIEW_INSTRUCTIONS
 
 
@@ -892,5 +894,301 @@ def test_full_document_reviewer_uses_max_pool_output_tokens_when_groq_is_first(t
     )
     reviewer = FullDocumentReviewer(pool_client, tmp_path)
     assert reviewer.max_criteria_per_call == 24
+
+
+def test_select_fdr_absent_fallbacks_defers_mandatory_and_contract_content_with_c06_witness():
+    from types import SimpleNamespace
+
+    from legal_checker.modules.compliance.verification import (
+        CriterionVerification,
+        VerifiedExternalExcerpt,
+    )
+    from legal_checker.shared.contracts.reasoning import Observation
+    from legal_checker.workflows.integrated import (
+        select_fdr_absent_fallbacks,
+        strip_deferred_external_excerpts,
+    )
+
+    knowledge = SimpleNamespace(
+        criteria={
+            "TC_NOI_DUNG": {"loai_kiem_tra": "NOI_DUNG_BAT_BUOC"},
+            "TC_CONTRACT": {"loai_kiem_tra": "CONTRACT_CONTENT"},
+            "TC_PROHIBITED": {"loai_kiem_tra": "PROHIBITED_CLAUSE"},
+            "TC_VISUAL": {"loai_kiem_tra": "NOI_DUNG_BAT_BUOC"},
+            "TC_LOCAL": {"loai_kiem_tra": "DOI_CHIEU_CO_DIEU_KIEN"},
+            "TC_NO_C06": {"loai_kiem_tra": "NOI_DUNG_BAT_BUOC"},
+        }
+    )
+    docs = [
+        Observation(
+            tieu_chi_id="TC_NOI_DUNG",
+            proposed_finding="MISSING",
+            giai_thich="Không phát hiện nội dung.",
+            prompt_version="C07_FULL_DOCUMENT_REVIEW_V10",
+        ),
+        Observation(
+            tieu_chi_id="TC_CONTRACT",
+            proposed_finding="UNKNOWN",
+            giai_thich="Không phát hiện nội dung.",
+            prompt_version="C07_FULL_DOCUMENT_REVIEW_V10",
+        ),
+        Observation(
+            tieu_chi_id="TC_PROHIBITED",
+            proposed_finding="SATISFIED",
+            giai_thich="Không phát hiện vi phạm.",
+            prompt_version="C07_FULL_DOCUMENT_REVIEW_V10",
+        ),
+        Observation(
+            tieu_chi_id="TC_VISUAL",
+            proposed_finding="MISSING",
+            giai_thich="Visual missing.",
+            prompt_version="VISUAL_SOURCE_INSPECTION_20261108",
+        ),
+        Observation(
+            tieu_chi_id="TC_LOCAL",
+            proposed_finding="UNKNOWN",
+            giai_thich="Local NO_MATCH.",
+            prompt_version="C07_FULL_DOCUMENT_REVIEW_V10",
+        ),
+        Observation(
+            tieu_chi_id="TC_NO_C06",
+            proposed_finding="MISSING",
+            giai_thich="Genuine whole-doc missing.",
+            prompt_version="C07_FULL_DOCUMENT_REVIEW_V10",
+        ),
+    ]
+    fdr_decisions = {
+        "TC_NOI_DUNG": {"review_target": "LEGAL_PREDICATE", "assessment": "ABSENT"},
+        "TC_CONTRACT": {"review_target": "LEGAL_PREDICATE", "assessment": "ABSENT"},
+        "TC_PROHIBITED": {"review_target": "LEGAL_PREDICATE", "assessment": "ABSENT"},
+        "TC_LOCAL": {"review_target": "LOCAL_CONDITION", "assessment": "ABSENT"},
+        "TC_NO_C06": {"review_target": "LEGAL_PREDICATE", "assessment": "ABSENT"},
+    }
+    selected_cids = {"TC_NOI_DUNG", "TC_CONTRACT", "TC_PROHIBITED", "TC_VISUAL", "TC_LOCAL"}
+    prohibited, mandatory = select_fdr_absent_fallbacks(
+        docs, selected_cids, fdr_decisions, knowledge, client_configured=True
+    )
+    assert set(prohibited) == {"TC_PROHIBITED"}
+    assert set(mandatory) == {"TC_NOI_DUNG", "TC_CONTRACT"}
+
+    deferred = set(prohibited) | set(mandatory)
+    rec = CriterionVerification(
+        contract_version="1.0",
+        ca_id="CA_1",
+        phien_ban_id="DEPLOYMENT_1",
+        rule_version="R1",
+        legal_knowledge_version="V1",
+        knowledge_snapshot_sha256="a" * 64,
+        run_id="RUN_1",
+        trace_id="TRACE_1",
+        hop_dong_id="HD_1",
+        yeu_cau_ca_id="YC_1",
+        tieu_chi_id="TC_CONTRACT",
+        verification_reference="REF_1",
+        gates={"coverage_complete": True, "absence_verified": True},
+        external_excerpts=[
+            VerifiedExternalExcerpt(
+                bang_chung_id="DOCREVIEW_123_TC_CONTRACT",
+                sha256="b" * 64,
+                text='{"assessment":"ABSENT"}',
+                source_locator="/conclusion_text/TC_CONTRACT",
+            )
+        ],
+    )
+    stripped = strip_deferred_external_excerpts([rec], deferred)[0]
+    assert stripped.external_excerpts == []
+    assert stripped.gates.coverage_complete is True
+    assert stripped.gates.absence_verified is True
+
+
+def test_resolve_fdr_fallback_preserves_grounded_unknown_for_mandatory():
+    from legal_checker.shared.contracts.document_intelligence import Evidence
+    from legal_checker.shared.contracts.reasoning import Observation
+    from legal_checker.workflows.integrated import resolve_fdr_fallback_observation
+
+    fdr_mand = Observation(
+        tieu_chi_id="TC_M",
+        proposed_finding="MISSING",
+        giai_thich="FDR absent",
+        prompt_version="C07_FULL_DOCUMENT_REVIEW_V10",
+    )
+    fdr_prohib = Observation(
+        tieu_chi_id="TC_P",
+        proposed_finding="SATISFIED",
+        giai_thich="FDR absent",
+        prompt_version="C07_FULL_DOCUMENT_REVIEW_V10",
+    )
+    quote = Evidence(
+        doan_id="D1",
+        trich_dan="Điều 10 quy định diện tích sở hữu riêng để trống.",
+        ky_tu_bat_dau=0,
+        ky_tu_ket_thuc=51,
+    )
+    sem_sat = Observation(tieu_chi_id="TC_M", proposed_finding="SATISFIED", giai_thich="ok")
+    sem_unk_ev = Observation(
+        tieu_chi_id="TC_M", proposed_finding="UNKNOWN", giai_thich="conflict", evidence=[quote]
+    )
+    sem_unk_no_ev = Observation(
+        tieu_chi_id="TC_M", proposed_finding="UNKNOWN", giai_thich="empty", evidence=[]
+    )
+    sem_mis = Observation(tieu_chi_id="TC_M", proposed_finding="MISSING", giai_thich="absent")
+
+    kw = {
+        "prohibited_fallbacks": {"TC_P": fdr_prohib},
+        "mandatory_fallbacks": {"TC_M": fdr_mand},
+    }
+    assert resolve_fdr_fallback_observation(sem_sat, row_err=None, **kw) is sem_sat
+    assert resolve_fdr_fallback_observation(sem_unk_ev, row_err=None, **kw) is sem_unk_ev
+    assert resolve_fdr_fallback_observation(sem_unk_no_ev, row_err=None, **kw) is fdr_mand
+    assert resolve_fdr_fallback_observation(sem_mis, row_err=None, **kw) is fdr_mand
+    assert resolve_fdr_fallback_observation(sem_unk_ev, row_err="TIMEOUT", **kw) is fdr_mand
+
+    p_vio = Observation(tieu_chi_id="TC_P", proposed_finding="VIOLATED", giai_thich="vio")
+    p_unk = Observation(tieu_chi_id="TC_P", proposed_finding="UNKNOWN", giai_thich="unk")
+    p_sat = Observation(tieu_chi_id="TC_P", proposed_finding="SATISFIED", giai_thich="sat")
+    assert resolve_fdr_fallback_observation(p_vio, row_err=None, **kw) is p_vio
+    assert resolve_fdr_fallback_observation(p_unk, row_err=None, **kw) is p_unk
+    assert resolve_fdr_fallback_observation(p_sat, row_err=None, **kw) is fdr_prohib
+
+
+def test_consistency_context_cross_clause_penalty_land_and_handover_signals(reasoning_case):
+    from copy import deepcopy
+
+    from legal_checker.modules.compliance.consistency_context import build_consistency_context
+
+    _, data = reasoning_case
+    data_copy = deepcopy(data)
+    base_chunk = data_copy["payload"]["chunks"][0]
+    data_copy["payload"]["chunks"].extend(
+        [
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_PEN_1",
+                "page_start": 5,
+                "page_end": 5,
+                "noi_dung": (
+                    "Điều 12.1. Phạt vi phạm hợp đồng là 8% giá trị phần nghĩa vụ bị vi phạm."
+                ),
+            },
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_PEN_2",
+                "page_start": 18,
+                "page_end": 18,
+                "noi_dung": (
+                    "Điều 18.1. Bên đơn phương chấm dứt hợp đồng chịu phạt 30% giá trị hợp đồng."
+                ),
+            },
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_LAND_BODY",
+                "page_start": 2,
+                "page_end": 2,
+                "noi_dung": (
+                    "Thửa đất số: 11763, Tờ bản đồ số 2; diện tích thửa đất 3.823 m² tại Hà Nội."
+                ),
+            },
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_LAND_ANNEX",
+                "page_start": 25,
+                "page_end": 25,
+                "noi_dung": (
+                    "Số thửa đất: TEST-TD-051; Tờ bản đồ số: TEST-TB-12; "
+                    "Diện tích thửa đất: 15100 m²."
+                ),
+            },
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_HANDOVER_DEEMED",
+                "page_start": 9,
+                "page_end": 9,
+                "noi_dung": (
+                    "Điều 8.4. Nếu quá 30 ngày Bên Mua không đến nhận thì mặc nhiên "
+                    "coi như đã nhận bàn giao."
+                ),
+            },
+        ]
+    )
+    request = ReasoningRequest.model_validate(data_copy)
+    profile = ContractProfile(hop_dong_id=request.payload.hop_dong_id, profile=ProfileFields())
+    selected = {"CHUNK_1": request.payload.chunks[0]}
+
+    _, _, _, pen_signals, pen_extra = build_consistency_context(
+        request,
+        profile,
+        selected,
+        {"tieu_chi_id": "C_PEN", "noi_dung": "Mức phạt vi phạm và chế tài chấm dứt hợp đồng."},
+    )
+    assert [s["type"] for s in pen_signals] == ["PENALTY_RATE_CONFLICT"]
+    assert set(pen_extra) == {"CHUNK_PEN_1", "CHUNK_PEN_2"}
+
+    _, _, _, land_signals, land_extra = build_consistency_context(
+        request,
+        profile,
+        selected,
+        {
+            "tieu_chi_id": "C_LAND",
+            "noi_dung": "Thông tin thửa đất, tờ bản đồ và đặc điểm vị trí căn hộ.",
+        },
+    )
+    assert [s["type"] for s in land_signals] == ["LAND_OR_AREA_CONFLICT"]
+    assert {"CHUNK_LAND_BODY", "CHUNK_LAND_ANNEX"} <= set(land_extra)
+
+    _, _, _, hand_signals, hand_extra = build_consistency_context(
+        request,
+        profile,
+        selected,
+        {
+            "tieu_chi_id": "C_HAND",
+            "noi_dung": "Điều kiện từ chối nhận bàn giao căn hộ khi không đủ hạ tầng.",
+        },
+    )
+    assert [s["type"] for s in hand_signals] == ["HANDOVER_DEEMED_ACCEPTANCE_SIGNAL"]
+    assert hand_extra == ["CHUNK_HANDOVER_DEEMED"]
+
+
+def test_consistency_context_does_not_flag_normal_single_penalty_and_land(reasoning_case):
+    from copy import deepcopy
+
+    from legal_checker.modules.compliance.consistency_context import _cross_clause_signals
+
+    _, data = reasoning_case
+    data_copy = deepcopy(data)
+    base_chunk = data_copy["payload"]["chunks"][0]
+    data_copy["payload"]["chunks"].extend(
+        [
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_OK_1",
+                "noi_dung": (
+                    "Điều 12.1. Phạt vi phạm hợp đồng là 8%.\n"
+                    "Lãi chậm trả là 0,05%/ngày và diện tích chênh lệch cho phép 2%."
+                ),
+            },
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_OK_2",
+                "noi_dung": (
+                    "Điều 18.1. Trường hợp chậm thanh toán chịu phạt vi phạm tối đa 8%.\n"
+                    "Thửa đất số 11763 thuộc quyền sử dụng hợp pháp; "
+                    "diện tích đất xây dựng 2.100 m²."
+                ),
+            },
+            {
+                **base_chunk,
+                "doan_id": "CHUNK_OK_3",
+                "noi_dung": (
+                    "Phụ lục 01: Số thửa đất: 11763; Diện tích thửa đất: 10000 m²."
+                ),
+            },
+        ]
+    )
+    req = ReasoningRequest.model_validate(data_copy)
+    signals, _ = _cross_clause_signals(req.payload.chunks, {})
+    types = {s["type"] for s in signals}
+    assert "PENALTY_RATE_CONFLICT" not in types
+    assert "LAND_OR_AREA_CONFLICT" not in types
+    assert "HANDOVER_DEEMED_ACCEPTANCE_SIGNAL" not in types
 
 

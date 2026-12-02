@@ -1,0 +1,352 @@
+"""Unit tests for DocumentRiskScanner and universal topic matching."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from types import SimpleNamespace
+
+from legal_checker.modules.compliance.document_risk_scan import (
+    DocumentRiskScanner,
+    infer_criterion_topics,
+)
+from legal_checker.modules.compliance.llm_observations import LLMObservationProvider
+from legal_checker.shared.contracts.common import Context
+from legal_checker.shared.contracts.document_intelligence import (
+    Chunk,
+    ContractProfile,
+    DocumentReadCoverage,
+    ProfileFields,
+)
+from legal_checker.shared.contracts.reasoning import ReasoningRequest
+from legal_checker.shared.contracts.retrieval import RetrievalEvidence
+from legal_checker.shared.contracts.temporal import ApplicableRequirement
+from legal_checker.shared.llm.types import LlmClientError, LlmResponse
+
+SNAPSHOT = "a" * 64
+SRC_SHA = "b" * 64
+
+
+def _ctx() -> Context:
+    return Context(
+        contract_version="1.0",
+        ca_id="CA_RS",
+        phien_ban_id="DEP_1",
+        rule_version="R1",
+        legal_knowledge_version="V1",
+        knowledge_snapshot_sha256=SNAPSHOT,
+        run_id="RUN_RS",
+        trace_id="TRACE_RS",
+    )
+
+
+def _profile() -> ContractProfile:
+    return ContractProfile(
+        hop_dong_id="HD_RS",
+        profile=ProfileFields(),
+        subjects=[],
+        time_markers=[],
+        facts=[],
+        evidence=[],
+    )
+
+
+def _chunks() -> list[Chunk]:
+    return [
+        Chunk(
+            doan_id="D_OK",
+            hop_dong_id="HD_RS",
+            page_start=1,
+            page_end=1,
+            noi_dung="Điều 1. Giải thích từ ngữ hợp đồng.",
+        ),
+        Chunk(
+            doan_id="D_TRAP",
+            hop_dong_id="HD_RS",
+            page_start=8,
+            page_end=8,
+            noi_dung="Điều 9.8 Bên Bán được miễn trừ trách nhiệm bảo hành đối với bên thứ ba.",
+        ),
+    ]
+
+
+def _coverage() -> DocumentReadCoverage:
+    return DocumentReadCoverage(
+        hop_dong_id="HD_RS",
+        source_sha256=SRC_SHA,
+        page_count=8,
+        extraction_version="RULES_V1",
+    )
+
+
+def test_scanner_indexes_clauses_and_matches_topics_without_hardcoded_ids(tmp_path):
+    class FakeClient:
+        def complete(
+            self, context, *, instructions, payload, schema, prompt_version, schema_version
+        ):
+            return LlmResponse(
+                json.dumps(
+                    {
+                        "reviewed_chunks": [c["chunk_alias"] for c in payload["chunks"]],
+                        "flagged_clauses": [
+                            {
+                                "chunk_alias": "D2",
+                                "summary": "Miễn trừ trách nhiệm bảo hành với bên thứ ba.",
+                                "topic": "WARRANTY_AND_QUALITY",
+                                "risk_kind": "EXEMPTION_OR_LIMITATION",
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                "FAKE_MODEL",
+                "req_1",
+                10,
+                10,
+            )
+
+    scanner = DocumentRiskScanner(FakeClient(), tmp_path)
+    risk_map = scanner.scan(_ctx(), _profile(), _chunks(), _coverage())
+    assert risk_map is not None
+    assert risk_map.diagnostic["code"] == "DOCUMENT_RISK_SCAN_COMPLETED"
+    assert len(risk_map.flagged) == 1
+    assert risk_map.flagged[0].doan_id == "D_TRAP"
+
+    knowledge = SimpleNamespace(
+        versions={"PV_BH": {"requirement_id": "REQ_BH"}, "PV_TAX": {"requirement_id": "REQ_TAX"}},
+        tables={
+            "yeu_cau_phap_ly": [
+                {"requirement_id": "REQ_BH", "ten_nhom_yeu_cau": "Bảo hành nhà ở"},
+                {"requirement_id": "REQ_TAX", "ten_nhom_yeu_cau": "Thuế và phí"},
+            ]
+        },
+        criteria_for=lambda v: (
+            [
+                {
+                    "tieu_chi_id": "TC_BH",
+                    "requirement_version_id": "PV_BH",
+                    "noi_dung": "Bảo hành tối thiểu 60 tháng đối với kết cấu chính.",
+                }
+            ]
+            if v == "PV_BH"
+            else [
+                {
+                    "tieu_chi_id": "TC_TAX",
+                    "requirement_version_id": "PV_TAX",
+                    "noi_dung": "Nghĩa vụ nộp lệ phí trước bạ theo pháp luật.",
+                }
+            ]
+        ),
+    )
+    reqs = [
+        SimpleNamespace(
+            yeu_cau_ca_id="YC_BH", version_status="RESOLVED", requirement_version_id="PV_BH"
+        ),
+        SimpleNamespace(
+            yeu_cau_ca_id="YC_TAX", version_status="RESOLVED", requirement_version_id="PV_TAX"
+        ),
+    ]
+    cands, sigs = risk_map.match_criteria(reqs, knowledge)
+    assert cands == {("YC_BH", "TC_BH"): ["D_TRAP"]}
+    assert "TC_BH" in sigs
+    assert sigs["TC_BH"][0]["risk_kind"] == "EXEMPTION_OR_LIMITATION"
+    assert "TC_TAX" not in sigs
+    assert "LIABILITY_AND_EXEMPTION" in infer_criterion_topics(
+        {"noi_dung": "Không được miễn trừ trách nhiệm."}
+    )
+
+
+def test_scanner_recovers_on_malformed_or_failed_llm_call(tmp_path):
+    class FlakyClient:
+        def __init__(self):
+            self.n = 0
+
+        def complete(self, *args, **kwargs):
+            self.n += 1
+            if self.n == 1:
+                raise LlmClientError("PROVIDER_ERROR")
+            return LlmResponse("not json", "FAKE", "req", 1, 1)
+
+    scanner = DocumentRiskScanner(FlakyClient(), tmp_path)
+    risk_map = scanner.scan(_ctx(), _profile(), _chunks(), _coverage())
+    assert risk_map is not None
+    assert risk_map.flagged == []
+
+
+def test_document_risk_signals_injected_into_semantic_payload_and_protected():
+    ctx = _ctx()
+    req = ApplicableRequirement(
+        yeu_cau_ca_id="YC_1",
+        ca_id="CA_RS",
+        requirement_id="REQ_1",
+        requirement_version_id="PV_1",
+        version_status="RESOLVED",
+        scope_status="MATCH",
+        applicability_status="CONFIRMED",
+        moc_ap_dung=date(2024, 1, 1),
+        phien_ban_id="DEP_1",
+    )
+    chunks = _chunks()
+    retrieval = [
+        RetrievalEvidence(
+            truy_xuat_id="TR_1",
+            yeu_cau_ca_id="YC_1",
+            tieu_chi_id="TC_1",
+            doan_id="D_OK",
+            giai_doan="FINAL",
+            scores={"bm25": 1.0},
+            thu_hang=1,
+            duoc_chon=True,
+            query_text="q",
+            retrieval_version="BM25",
+            index_version="V1",
+            lan_chay_id="RUN_RS",
+        ),
+        RetrievalEvidence(
+            truy_xuat_id="TR_2",
+            yeu_cau_ca_id="YC_1",
+            tieu_chi_id="TC_1",
+            doan_id="D_TRAP",
+            giai_doan="FINAL",
+            scores={"document_risk_scan": 1.0},
+            thu_hang=2,
+            duoc_chon=True,
+            query_text="q",
+            retrieval_version="DOCUMENT_RISK_SCAN_V1",
+            index_version="V1",
+            lan_chay_id="RUN_RS",
+        ),
+    ]
+    cond_tpl = {
+        "enabled": True,
+        "gate": {
+            "scope_confirmed": True,
+            "source_available": True,
+            "version_resolved": True,
+            "evidence_validated": True,
+            "exceptions_resolved": True,
+            "no_unresolved_conflict": True,
+        },
+        "predicate": "Rule predicate.",
+        "numeric_rule": None,
+        "scope_of_facts": "CURRENT_CRITERION",
+        "criterion_target_only": True,
+    }
+    rules_rows = [
+        {
+            "quy_tac_id": f"RULE_TC1_{f}",
+            "tieu_chi_id": "TC_1",
+            "finding": f,
+            "dieu_kien_json": dict(cond_tpl),
+            "human_verified": True,
+            "trang_thai": "HUMAN_VERIFIED",
+            "rule_version": "R1",
+        }
+        for f in ("SATISFIED", "VIOLATED", "MISSING", "UNKNOWN")
+    ]
+    knowledge = SimpleNamespace(
+        sha256=SNAPSHOT,
+        versions={
+            "PV_1": {
+                "requirement_version_id": "PV_1",
+                "requirement_id": "REQ_1",
+                "hieu_luc_tu": "2020-01-01",
+                "hieu_luc_den": None,
+                "source_van_ban_id": "DOC_1",
+                "dieu_khoan_id": "ART_1",
+                "noi_dung": "Bảo hành",
+                "ten_yeu_cau": "Bảo hành",
+                "trang_thai_ra_soat": "HUMAN_VERIFIED",
+            }
+        },
+        criteria={
+            "TC_1": {
+                "tieu_chi_id": "TC_1",
+                "requirement_version_id": "PV_1",
+                "noi_dung": "Không miễn trừ bảo hành.",
+                "loai_kiem_tra": "PROHIBITED_CLAUSE",
+                "bat_buoc": True,
+                "human_verified": True,
+                "trang_thai": "HUMAN_VERIFIED",
+                "trang_thai_nguon": "VERIFIED",
+                "source_dieu_khoan_id": "ART_1",
+            }
+        },
+        articles={
+            "ART_1": {
+                "dieu_khoan_id": "ART_1",
+                "van_ban_id": "DOC_1",
+                "so_hieu": "85",
+                "noi_dung": "Luật",
+            }
+        },
+        documents={"DOC_1": {"van_ban_id": "DOC_1", "so_hieu": "65/2014", "ten_van_ban": "LNO"}},
+        tables={"quy_tac_quyet_dinh": rules_rows, "ngoai_le_ap_dung": []},
+        criteria_for=lambda v: [knowledge.criteria["TC_1"]],
+        rules_for=lambda cid: rules_rows,
+        decision=lambda cid, f: next(r for r in rules_rows if r["finding"] == f),
+    )
+    seen_payloads = []
+
+    class CaptureClient:
+        def complete(
+            self, context, *, instructions, payload, schema, prompt_version, schema_version
+        ):
+            seen_payloads.append(payload)
+            return LlmResponse(
+                json.dumps(
+                    {
+                        "tieu_chi_id": "TC_1",
+                        "giai_thich": "Điều khoản miễn trừ bảo hành với bên thứ ba là vi phạm.",
+                        "checked_conditions": ["Đã kiểm tra Điều 9.8."],
+                        "missing_conditions": [],
+                        "proposed_finding": "VIOLATED",
+                        "verification_requirements": [],
+                        "evidence": [
+                            {
+                                "doan_id": "D_TRAP",
+                                "trich_dan": "",
+                                "ky_tu_bat_dau": None,
+                                "quote_id": "Q2",
+                            }
+                        ],
+                        "external_evidence_ids": [],
+                        "candidate_facts": [],
+                    },
+                    ensure_ascii=False,
+                ),
+                "FAKE",
+                "req_s",
+                10,
+                10,
+            )
+
+    provider = LLMObservationProvider(
+        CaptureClient(),
+        verify_adverse_evidence=False,
+        document_risk_signals={
+            "TC_1": [
+                {
+                    "topic": "WARRANTY_AND_QUALITY",
+                    "risk_kind": "EXEMPTION_OR_LIMITATION",
+                    "doan_id": "D_TRAP",
+                    "page_start": 8,
+                    "summary": "Miễn trừ bảo hành bên thứ ba.",
+                }
+            ]
+        },
+    )
+    req_obj = ReasoningRequest(
+        **ctx.model_dump(),
+        payload={
+            "hop_dong_id": "HD_RS",
+            "requirements": [req],
+            "retrieval": retrieval,
+            "chunks": chunks,
+        },
+    )
+    batch = provider.analyze(req_obj, knowledge, profile=_profile())
+    assert batch.analyses[0].error_code is None
+    assert len(seen_payloads) == 1
+    assert "document_risk_signals" in seen_payloads[0]
+    assert seen_payloads[0]["document_risk_signals"][0]["doan_id"] == "D_TRAP"

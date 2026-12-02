@@ -1,12 +1,14 @@
 """Step 4 / BR-07, BR-08: candidate selection interface; no legal finding from a miss."""
 
 import hashlib
+import os
 import re
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
 from legal_checker.modules.retrieval.anchors import anchored_chunks
+from legal_checker.modules.retrieval.embedding import release_models
 from legal_checker.modules.retrieval.fact_evidence import (
     DEFAULT_FACT_PATTERNS,
     FactEvidence,
@@ -160,6 +162,68 @@ _ADVERSE_OPERATIONAL_CUES: tuple[tuple[str, str], ...] = (
 )
 
 
+_VIOLATED_PREDICATE_PREFIX_RE = re.compile(
+    r"^(?:hợp\s+đồng\s+(?:có\s+điều\s+khoản|quy\s+định)\s+|vi\s+phạm\s+khi\s+|"
+    r"không\s+đáp\s+ứng\s+khi\s+|trái\s+quy\s+định\s+khi\s+)",
+    flags=re.I,
+)
+_EXCEPTION_CUES = (
+    "ngoại lệ miễn trừ giới hạn trách nhiệm chấm dứt phạt vi phạm thay thế"
+)
+_ADVERSE_FACET_TYPES = frozenset(
+    {
+        "PROHIBITED_CLAUSE",
+        "NOI_DUNG_BAT_BUOC",
+        "DOI_CHIEU_CO_DIEU_KIEN",
+        "CONTRACT_CONTENT",
+    }
+)
+
+
+def _extract_violated_predicate_cue(
+    criterion: dict[str, Any], knowledge: KnowledgeSnapshot | None
+) -> str:
+    """Extract concise adverse rule predicate from pinned VIOLATED decision rules."""
+    rules = getattr(knowledge, "tables", None)
+    if not isinstance(rules, Mapping):
+        return ""
+    cid = criterion.get("tieu_chi_id")
+    for row in rules.get("quy_tac_quyet_dinh", ()):
+        if row.get("tieu_chi_id") == cid and row.get("finding") == "VIOLATED":
+            cond = row.get("dieu_kien_json")
+            pred = str(cond.get("predicate") or "").strip() if isinstance(cond, dict) else ""
+            if not pred:
+                return ""
+            if "ví dụ" in pred.casefold():
+                idx = pred.casefold().find("ví dụ")
+                return pred[idx : idx + 180].strip()
+            cleaned = _VIOLATED_PREDICATE_PREFIX_RE.sub("", pred).strip()
+            return cleaned[:180].strip()
+    return ""
+
+
+def adverse_facet_query(
+    criterion: dict[str, Any], knowledge: KnowledgeSnapshot | None = None
+) -> str | None:
+    """Build a dedicated exception/restriction search query from pinned rule & topic."""
+    lkt = criterion.get("loai_kiem_tra")
+    pred_cue = _extract_violated_predicate_cue(criterion, knowledge)
+    if not pred_cue and lkt not in _ADVERSE_FACET_TYPES:
+        return None
+    topic = parent_topic(criterion, knowledge)
+    primary = search_query(criterion)
+    parts: list[str] = []
+    if pred_cue:
+        parts.append(pred_cue)
+    if topic and fold(topic) not in fold(pred_cue):
+        parts.append(topic)
+    if not pred_cue:
+        parts.append(primary[:120])
+    parts.append(_EXCEPTION_CUES)
+    q = " ".join(p for p in parts if p).strip()[:260]
+    return q or None
+
+
 def facet_queries(
     criterion: dict[str, Any], knowledge: KnowledgeSnapshot | None = None
 ) -> list[str]:
@@ -177,18 +241,8 @@ def facet_queries(
     can_cu = str(criterion.get("can_cu_cu_the") or "").strip()
     if can_cu and fold(can_cu) not in folded:
         cues.append(can_cu[:120])
-    # Extract concrete rule hint only when knowledge carries decision rules table.
-    rules = getattr(knowledge, "tables", None)
-    if isinstance(rules, dict):
-        cid = criterion.get("tieu_chi_id")
-        for row in rules.get("quy_tac_quyet_dinh", ()):
-            if row.get("tieu_chi_id") == cid and row.get("finding") == "VIOLATED":
-                cond = row.get("dieu_kien_json")
-                pred = cond.get("predicate", "") if isinstance(cond, dict) else ""
-                if "ví dụ" in pred.casefold():
-                    idx = pred.casefold().find("ví dụ")
-                    cues.append(pred[idx : idx + 180])
-                break
+    if pred_cue := _extract_violated_predicate_cue(criterion, knowledge):
+        cues.append(pred_cue)
     if not cues:
         return [primary]
     secondary = " ".join(cues)[:260].strip()
@@ -261,6 +315,7 @@ class HybridRetrievalService:
         max_fact_chunks: int = 3,
         max_context_chunks: int = 3,
         max_context_chars: int = 6000,
+        rerank_criterion_ids: set[str] | None = None,
     ):
         self.indexes = dict(indexes) if indexes else {"bm25": BM25Index()}
         if ensure_top_k < 0:
@@ -275,6 +330,7 @@ class HybridRetrievalService:
         if max_context_chunks < 0 or max_context_chars < 0:
             raise ValueError("Context limits must be non-negative")
         self.reranker = reranker
+        self.rerank_criterion_ids = rerank_criterion_ids
         self.embedding_model, self.rerank_model = embedding_model, rerank_model
         self.top_k, self.candidate_k, self.rerank_k = top_k, candidate_k, rerank_k
         self.select_k = select_k
@@ -399,6 +455,34 @@ class HybridRetrievalService:
         top = best.get(name) or 0.0
         return eff_rank == 1 or (row.get(name) or 0.0) >= self.min_relative_score * top
 
+    def _inject_adverse_facet(
+        self,
+        hop_dong_id: str,
+        index_version: str,
+        rows: list[tuple[str, dict[str, float | None]]],
+        criterion: dict[str, Any],
+        knowledge: KnowledgeSnapshot,
+        effective_top_k: int,
+    ) -> list[tuple[str, dict[str, float | None]]]:
+        """Inject up to 1 unseen exception/adverse candidate into slot 6 without altering top 5."""
+        if effective_top_k <= 5:
+            return rows
+        adv_q = adverse_facet_query(criterion, knowledge)
+        if not adv_q:
+            return rows
+        bm25 = self.indexes.get("bm25")
+        if bm25 is None:
+            return rows
+        top5_ids = {d for d, _ in rows[:5]}
+        hits = bm25.search(hop_dong_id, adv_q, max(10, self.top_k), index_version)
+        picked = next((h for h in hits if h.score > 0 and h.doan_id not in top5_ids), None)
+        if picked is None:
+            return rows
+        smap = dict(rows)
+        adv_scores = {**smap.get(picked.doan_id, {}), "adverse_facet": round(picked.score, 6)}
+        rest = [r for r in rows[5:] if r[0] != picked.doan_id]
+        return (rows[:5] + [(picked.doan_id, adv_scores)] + rest)[:effective_top_k]
+
     def retrieve(
         self,
         context: Context,
@@ -428,6 +512,20 @@ class HybridRetrievalService:
         index_version = chunk_index_version(chunks, self.retrieval_version)
         for index in self.indexes.values():
             index.index(hop_dong_id, chunks, index_version)
+        all_queries = [
+            q
+            for requirement in requirements
+            if requirement.applicability_status != "NOT_APPLICABLE"
+            for criterion in knowledge.criteria_for(requirement.requirement_version_id)
+            for q in facet_queries(criterion, knowledge)
+            if q
+        ]
+        if all_queries:
+            for index in self.indexes.values():
+                if hasattr(index, "prewarm_queries"):
+                    index.prewarm_queries(all_queries)
+        if os.environ.get("LEGAL_CHECKER_ML_LOW_VRAM") == "1":
+            release_models()
         chunk_by_id = {c.doan_id: c for c in chunks}
         # Only evidence chunks of this contract can be promoted.
         facts = [
@@ -442,14 +540,18 @@ class HybridRetrievalService:
             for criterion in knowledge.criteria_for(requirement.requirement_version_id):
                 criterion_id = criterion["tieu_chi_id"]
                 effective_top_k = (
-                    max(self.top_k, 8)
+                    max(self.top_k, 10)
                     if criterion.get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
                     or criterion_id.startswith("TC_MODEL01_")
                     else self.top_k
                 )
-                apply_rerank = requirement.confirmed or not getattr(
-                    self.reranker, "is_neural", False
-                )
+                apply_rerank = (
+                    requirement.confirmed
+                    and (
+                        self.rerank_criterion_ids is None
+                        or criterion_id in self.rerank_criterion_ids
+                    )
+                ) or not getattr(self.reranker, "is_neural", False)
                 is_neural_rerank = getattr(self.reranker, "is_neural", False) and apply_rerank
                 topic = parent_topic(criterion, knowledge)
                 queries = facet_queries(criterion, knowledge)
@@ -532,17 +634,21 @@ class HybridRetrievalService:
                                 + [p_item]
                                 + [r for r in rows[6:] if r[0] != p_item[0]]
                             )[:effective_top_k]
+                    rows = self._inject_adverse_facet(
+                        hop_dong_id, index_version, rows, criterion, knowledge, effective_top_k
+                    )
                     selected_rows = []
                     unselected_rows = []
                     for rank, (doan_id, scores) in enumerate(rows, start=1):
                         is_sel = (
                             (
-                                rank <= max(self.select_k, 5)
+                                rank <= max(self.select_k, 7)
                                 and (
                                     bool(
                                         scores.get("fact")
                                         or scores.get("topic_anchor")
                                         or scores.get("internal_reference_context")
+                                        or scores.get("adverse_facet")
                                     )
                                     or self.selected(
                                         rank, scores, best, apply_rerank=True, search_rank=rank

@@ -34,10 +34,10 @@ class SemanticProposal(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
     tieu_chi_id: str
-    proposed_finding: Finding
     giai_thich: str
     checked_conditions: list[str]
     missing_conditions: list[str]
+    proposed_finding: Finding
     verification_requirements: list[str]
     evidence: list[ProposedQuote]
     external_evidence_ids: list[str]

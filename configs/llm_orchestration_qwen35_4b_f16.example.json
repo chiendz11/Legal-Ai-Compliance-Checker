@@ -1,4 +1,4 @@
-t{
+{
   "mode": "workload",
   "deployment": "qwen35_4b_f16",
   "run": { "calls": 486, "tokens": 7900000, "seconds": 5700 },

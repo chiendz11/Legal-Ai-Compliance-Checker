@@ -56,6 +56,78 @@ MODULE_SOURCE = "MODULES"
 REFERENCE_DI_SOURCE = "MODULES_DI_REFERENCE"
 
 
+def select_fdr_absent_fallbacks(
+    document_observations,
+    selected_cids: set[str],
+    fdr_decisions: dict[str, dict] | None,
+    knowledge,
+    *,
+    client_configured: bool,
+    escalation_configured: bool = False,
+) -> tuple[dict[str, Observation], dict[str, Observation]]:
+    """Defer FDR ABSENT observations that have selected C06 witnesses to semantic verification."""
+    fdr_absent_predicates = {
+        cid
+        for cid, dec in (fdr_decisions or {}).items()
+        if dec.get("review_target") == "LEGAL_PREDICATE"
+        and dec.get("assessment") == "ABSENT"
+    }
+    prohibited_fallbacks = {}
+    if client_configured or escalation_configured:
+        prohibited_fallbacks = {
+            o.tieu_chi_id: o
+            for o in document_observations
+            if o.proposed_finding == "SATISFIED"
+            and o.tieu_chi_id in selected_cids
+            and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra")
+            == "PROHIBITED_CLAUSE"
+        }
+    mandatory_fallbacks = {}
+    if client_configured:
+        mandatory_fallbacks = {
+            o.tieu_chi_id: o
+            for o in document_observations
+            if o.tieu_chi_id in selected_cids
+            and o.tieu_chi_id in fdr_absent_predicates
+            and o.prompt_version != "VISUAL_SOURCE_INSPECTION_20261108"
+            and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra")
+            != "PROHIBITED_CLAUSE"
+        }
+    return prohibited_fallbacks, mandatory_fallbacks
+
+
+def strip_deferred_external_excerpts(verifications, deferred_criterion_ids: set[str]):
+    """Strip FDR ABSENT excerpts from criteria deferred to semantic review while keeping gates."""
+    return [
+        v.model_copy(update={"external_excerpts": []})
+        if v.tieu_chi_id in deferred_criterion_ids
+        else v
+        for v in verifications
+    ]
+
+
+def resolve_fdr_fallback_observation(
+    obs: Observation,
+    *,
+    row_err: str | None,
+    prohibited_fallbacks: dict[str, Observation],
+    mandatory_fallbacks: dict[str, Observation],
+) -> Observation:
+    """Keep grounded semantic findings on deferred FDR criteria; fall back to FDR otherwise."""
+    if obs.tieu_chi_id in prohibited_fallbacks:
+        if row_err is None and obs.proposed_finding in {"VIOLATED", "UNKNOWN"}:
+            return obs
+        return prohibited_fallbacks[obs.tieu_chi_id]
+    if obs.tieu_chi_id in mandatory_fallbacks:
+        if row_err is None and (
+            obs.proposed_finding in {"SATISFIED", "VIOLATED"}
+            or (obs.proposed_finding == "UNKNOWN" and bool(obs.evidence))
+        ):
+            return obs
+        return mandatory_fallbacks[obs.tieu_chi_id]
+    return obs
+
+
 class DocumentIntelligenceUnavailable(LookupError):
     """No document-intelligence output for this case (no local bytes and no reference)."""
 
@@ -117,6 +189,7 @@ class IntegratedModulesSource:
         self.retrieval_cache_dir = retrieval_cache_dir
         self.retrieval_min_rerank_score = retrieval_min_rerank_score
         self.ollama_base_url = ollama_base_url
+        self.rerank_criterion_ids: set[str] | None = None
 
     def _build_retrieval_service(self, section_paths, fact_evidence):
         """Construct configured C06 retrieval service and release GPU weights when non-lexical."""
@@ -138,11 +211,12 @@ class IntegratedModulesSource:
             cache_dir=self.retrieval_cache_dir,
             dense=mode in {"hybrid", "rerank"},
             rerank=is_rerank,
-            select_k=5 if is_rerank else 4,
+            select_k=7 if is_rerank else 4,
             ensure_top_k=2 if is_rerank else 0,
             min_term_coverage=0.0,
             min_relative_score=0.55,
             min_rerank_score=self.retrieval_min_rerank_score,
+            rerank_criterion_ids=self.rerank_criterion_ids,
         )
 
         def retrieve(ctx, requirements, chunks, knowledge):
@@ -381,14 +455,14 @@ class IntegratedModulesSource:
                 getattr(getattr(client, "settings", None), "provider", None) == "OLLAMA_LOCAL"
             )
             if self.full_document_review and client and self.source_cache_dir:
-                fdr_batch_cap = 9600 if is_local_ollama else 24000
+                fdr_batch_cap = 9600 if is_local_ollama else 14000
                 reviewer = FullDocumentReviewer(
                     client,
                     self.source_cache_dir / "evidence",
                     max_batch_chars=min(fdr_batch_cap, max(4000, self.llm_max_context_chars)),
                     max_calls=self.llm_max_calls,
-                    max_criteria_per_call=12,
-                    prohibited_max_criteria=3 if is_local_ollama else None,
+                    max_criteria_per_call=8,
+                    prohibited_max_criteria=3 if is_local_ollama else 4,
                 )
                 try:
                     bundle = reviewer.review(
@@ -422,6 +496,67 @@ class IntegratedModulesSource:
                         knowledge,
                         review_sha256=bundle.diagnostic["artifact_sha256"],
                     )
+            if self.full_document_review and client and self.source_cache_dir:
+                from legal_checker.modules.compliance.document_risk_scan import (
+                    DocumentRiskScanner,
+                )
+
+                scanner = DocumentRiskScanner(
+                    client,
+                    self.source_cache_dir / "evidence",
+                    max_batch_chars=min(
+                        9600 if is_local_ollama else 14000,
+                        max(4000, self.llm_max_context_chars),
+                    ),
+                    max_calls=max(1, self.llm_max_calls - prepared.get("review_cost", 0)),
+                )
+                try:
+                    risk_map = scanner.scan(ctx, profile, chunks, read_coverage)
+                except LlmClientError as error:
+                    diagnostics.append({"module": "C07", "code": error.code})
+                    risk_map = None
+                if not orchestration.workload_enabled():
+                    prepared["review_cost"] = prepared.get("review_cost", 0) + scanner.calls
+                if risk_map:
+                    diagnostics.append(risk_map.diagnostic)
+                    risk_candidates, risk_signals = risk_map.match_criteria(
+                        requirements, knowledge
+                    )
+                    prepared["document_risk_signals"] = risk_signals
+                    chunk_map_risk = {c.doan_id: c for c in chunks}
+                    trimmed_risk_candidates: dict[tuple[str, str], list[str]] = {}
+                    for (req_id, cid), cand_ids in risk_candidates.items():
+                        sel_ids = {
+                            r.doan_id
+                            for r in retrieval
+                            if r.yeu_cau_ca_id == req_id
+                            and r.tieu_chi_id == cid
+                            and r.duoc_chon
+                            and r.giai_doan == "FINAL"
+                            and r.doan_id in chunk_map_risk
+                        }
+                        room = max(0, 10 - len(sel_ids))
+                        add_ids = [
+                            d
+                            for d in cand_ids
+                            if d in chunk_map_risk and d not in sel_ids
+                        ][: min(2, room)]
+                        if add_ids:
+                            trimmed_risk_candidates[(req_id, cid)] = add_ids
+                    if trimmed_risk_candidates:
+                        retrieval = add_review_candidates(
+                            ctx,
+                            requirements,
+                            chunks,
+                            retrieval,
+                            trimmed_risk_candidates,
+                            knowledge,
+                            review_sha256=(
+                                read_coverage.source_sha256 if read_coverage else "REFERENCE"
+                            ),
+                            retrieval_version="DOCUMENT_RISK_SCAN_V1",
+                            score_key="document_risk_scan",
+                        )
             from legal_checker.modules.compliance.consistency_context import (
                 build_consistency_context,
             )
@@ -455,7 +590,7 @@ class IntegratedModulesSource:
                     _, _, _, _, extra_ids = build_consistency_context(
                         stub_request, profile, sel_ids, crit
                     )
-                    room = max(0, 8 - len(sel_ids))
+                    room = max(0, 10 - len(sel_ids))
                     add_ids = [d for d in extra_ids if d in chunk_map and d not in sel_ids][:room]
                     if add_ids:
                         consistency_candidates[(req.yeu_cau_ca_id, cid)] = add_ids
@@ -534,34 +669,14 @@ class IntegratedModulesSource:
             selected_cids = {
                 r.tieu_chi_id for r in retrieval if r.duoc_chon and r.giai_doan == "FINAL"
             }
-            strong_c06_cids = {
-                r.tieu_chi_id
-                for r in retrieval
-                if r.duoc_chon
-                and r.giai_doan == "FINAL"
-                and (
-                    (r.scores.get("rerank") or 0.0) >= 0.35
-                    or r.scores.get("fact")
-                    or r.scores.get("topic_anchor")
-                )
-            }
-            prohibited_fallbacks = {}
-            if client is not None or escalation_client is not None:
-                prohibited_fallbacks = {
-                    o.tieu_chi_id: o
-                    for o in document_observations
-                    if o.proposed_finding == "SATISFIED"
-                    and o.tieu_chi_id in selected_cids
-                    and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra")
-                    == "PROHIBITED_CLAUSE"
-                }
-            mandatory_fallbacks = {}
-            if client is not None:
-                mandatory_fallbacks = {
-                    o.tieu_chi_id: o
-                    for o in document_observations
-                    if o.proposed_finding == "MISSING" and o.tieu_chi_id in strong_c06_cids
-                }
+            prohibited_fallbacks, mandatory_fallbacks = select_fdr_absent_fallbacks(
+                document_observations,
+                selected_cids,
+                bundle.decisions if bundle else None,
+                knowledge,
+                client_configured=client is not None,
+                escalation_configured=escalation_client is not None,
+            )
             deferred_to_semantic = set(prohibited_fallbacks) | set(mandatory_fallbacks)
             if deferred_to_semantic:
                 document_observations = [
@@ -630,12 +745,9 @@ class IntegratedModulesSource:
                 - outside_ids
                 - {o.tieu_chi_id for o in deferred}
             )
-            provider_verifications = [
-                v.model_copy(update={"external_excerpts": []})
-                if v.tieu_chi_id in prohibited_fallbacks
-                else v
-                for v in verifications
-            ]
+            provider_verifications = strip_deferred_external_excerpts(
+                verifications, deferred_to_semantic
+            )
             escalation_chars = (
                 min(self.llm_max_context_chars, 22500)
                 if is_local_ollama
@@ -657,6 +769,7 @@ class IntegratedModulesSource:
                 escalation_max_context_chars=escalation_chars,
                 escalate_all_semantic=False,
                 compact_source_view=not is_local_ollama,
+                document_risk_signals=prepared.get("document_risk_signals"),
             )
             batch = provider.analyze(
                 request,
@@ -678,18 +791,14 @@ class IntegratedModulesSource:
                     if v.tieu_chi_id in analysis_by_id
                     else None
                 )
-                if v.tieu_chi_id in prohibited_fallbacks:
-                    if row_err is None and v.proposed_finding in {"VIOLATED", "UNKNOWN"}:
-                        escalated_observations.append(v)
-                    else:
-                        escalated_observations.append(prohibited_fallbacks[v.tieu_chi_id])
-                elif v.tieu_chi_id in mandatory_fallbacks:
-                    if row_err is None and v.proposed_finding in {"SATISFIED", "VIOLATED"}:
-                        escalated_observations.append(v)
-                    else:
-                        escalated_observations.append(mandatory_fallbacks[v.tieu_chi_id])
-                else:
-                    escalated_observations.append(v)
+                escalated_observations.append(
+                    resolve_fdr_fallback_observation(
+                        v,
+                        row_err=row_err,
+                        prohibited_fallbacks=prohibited_fallbacks,
+                        mandatory_fallbacks=mandatory_fallbacks,
+                    )
+                )
             return document_observations + deferred + escalated_observations
 
         def observe(ctx, profile, requirements, retrieval, chunks, knowledge):

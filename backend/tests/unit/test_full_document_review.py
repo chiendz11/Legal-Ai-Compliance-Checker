@@ -564,3 +564,104 @@ def test_prohibited_clause_without_subject_support_is_marked_absent_not_uncertai
     assert bundle.decisions["TC_PV_HYC010_01"]["assessment"] == "ABSENT"
     assert bundle.verifications[0].gates.absence_verified is True
     assert bundle.verifications[0].facts.get("content_subject_validated") is not False
+
+
+@pytest.mark.parametrize("error_code", ["TIMEOUT", "OUTPUT_TRUNCATED"])
+def test_timeout_and_output_truncated_trigger_adaptive_split_without_workload(
+    tmp_path, reasoning_case, error_code
+):
+    prepared = prepare(tmp_path, reasoning_case)
+    _two_criterion_review(prepared)
+    knowledge, request, ctx, profile, coverage, records = prepared
+
+    class FailingBatchClient(MatrixClient):
+        def complete(self, context, **kwargs):
+            if len(kwargs["payload"]["criteria"]) > 1:
+                self.calls.append(kwargs)
+                raise LlmClientError(error_code)
+            return super().complete(context, **kwargs)
+
+    client = FailingBatchClient("ABSENT")
+    bundle = FullDocumentReviewer(client, tmp_path / "artifacts", max_calls=6).review(
+        ctx,
+        profile,
+        request.payload.requirements,
+        request.payload.chunks,
+        knowledge,
+        records,
+        coverage,
+    )
+    assert bundle is not None
+    assert bundle.diagnostic["adaptive_split_count"] == 1
+    assert bundle.artifact.criterion_ids == ["CRITERION_1", "CRITERION_2"]
+    assert all(v.gates.absence_verified for v in bundle.verifications)
+    assert len(client.calls) == 3
+
+
+def test_local_condition_ds418_recovers_from_false_fdr_absent_when_penalty_clause_present(
+    tmp_path, reasoning_case
+):
+    from copy import deepcopy
+
+    prepared = prepare(tmp_path, reasoning_case, "DOI_CHIEU_CO_DIEU_KIEN")
+    knowledge, request, ctx, profile, coverage, records = prepared
+    criterion = deepcopy(knowledge.criteria["CRITERION_1"])
+    criterion["tieu_chi_id"] = "TC_PV_DS418_01"
+    knowledge.criteria["TC_PV_DS418_01"] = criterion
+    for rule in list(knowledge.tables["quy_tac_quyet_dinh"]):
+        copied = deepcopy(rule)
+        copied["tieu_chi_id"] = "TC_PV_DS418_01"
+        copied["quy_tac_id"] += "_DS418"
+        knowledge.tables["quy_tac_quyet_dinh"].append(copied)
+
+    base_record = records[0].model_copy(
+        update={
+            "tieu_chi_id": "TC_PV_DS418_01",
+            "local_applicability": "UNKNOWN",
+            "facts": {
+                **records[0].facts,
+                "assessment_mode": "DRAFT_REVIEW",
+                "local_condition_policy": "DRAFT_LOCAL_CONDITIONS_V1",
+                "condition_review_required": True,
+            },
+        },
+        deep=True,
+    )
+    request.payload.chunks[0].noi_dung = (
+        "Điều 7. Bên Bán có quyền yêu cầu Bên Mua nộp phạt vi phạm Hợp Đồng."
+    )
+    bundle = FullDocumentReviewer(MatrixClient("ABSENT"), tmp_path / "artifacts").review(
+        ctx,
+        profile,
+        request.payload.requirements,
+        request.payload.chunks,
+        knowledge,
+        [base_record],
+        coverage,
+    )
+    assert bundle is not None
+    assert bundle.decisions["TC_PV_DS418_01"]["assessment"] == "PRESENT"
+    assert bundle.verifications[0].local_applicability == "MATCH"
+    assert (
+        request.payload.chunks[0].doan_id
+        in bundle.candidates[(base_record.yeu_cau_ca_id, "TC_PV_DS418_01")]
+    )
+    conclusion = json.loads(bundle.artifact.conclusion_text["TC_PV_DS418_01"])
+    assert conclusion["assessment"] == "PRESENT"
+
+    # When there is no explicit penalty clause, ABSENT/NO_MATCH stays preserved.
+    request.payload.chunks[0].noi_dung = "Điều 7. Quy định thanh toán theo tiến độ bàn giao."
+    no_penalty_bundle = FullDocumentReviewer(
+        MatrixClient("ABSENT"), tmp_path / "artifacts_no_penalty"
+    ).review(
+        ctx,
+        profile,
+        request.payload.requirements,
+        request.payload.chunks,
+        knowledge,
+        [base_record.model_copy(deep=True)],
+        coverage,
+    )
+    assert no_penalty_bundle.decisions["TC_PV_DS418_01"]["assessment"] == "ABSENT"
+    assert no_penalty_bundle.verifications[0].local_applicability == "NO_MATCH"
+

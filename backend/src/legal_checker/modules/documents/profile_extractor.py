@@ -161,14 +161,28 @@ def _parse_number(text: str) -> Decimal | None:
     return Decimal(m.group(0).replace(",", ".")) if m else None
 
 
+_BLANK_BRACKET_LABEL_RE = re.compile(
+    r"^\[(?:[●○•._*\s-]*|(?:địa\s*chỉ|tên|số|ngày|tháng|năm|thông\s*tin|điền|ghi|chưa)[^\]]*)\]$",
+    flags=re.I,
+)
+
+
+def _is_blank_placeholder(value: str) -> bool:
+    """Trả True nếu giá trị chỉ là ô mẫu để trống hoặc nhãn hướng dẫn chưa điền."""
+    return bool(
+        re.fullmatch(
+            r"[:.…_\[\]*●○•\s-]+|:\s*\[[^\]]*\]",
+            value,
+            flags=re.I,
+        )
+        or _BLANK_BRACKET_LABEL_RE.fullmatch(value)
+    )
+
+
 def _parse_text(text: str) -> str | None:
     value = text.strip().rstrip(".;,").strip()
-    # Ô mẫu để trống ("……", "....", "[ ]", "[*]", "[Tên Dự án]") không phải giá trị.
-    if not value or re.fullmatch(
-        r"[:.…_\[\]*\s-]+|:\s*\[[^\]]*\]|\[(?:[._*\s-]*|Tên[^\]]*)\]",
-        value,
-        flags=re.I,
-    ):
+    # Ô mẫu để trống ("……", "....", "[●]", "[Tên Dự án]", "[Địa chỉ bên bán]") không phải giá trị.
+    if not value or _is_blank_placeholder(value):
         return None
     return value
 
@@ -367,7 +381,7 @@ _TITLE = re.compile(
     r"HỢP\s+ĐỒNG\s+MUA\s+BÁN\s+(?:CĂN\s+HỘ(?:\s+CHUNG\s+CƯ)?|NHÀ\s+Ở(?:\s+XÃ\s+HỘI)?)"
     r"(?![^\n]*\.{4,})"
 )
-_FUTURE = re.compile(r"hình thành trong tương lai")
+_FUTURE = re.compile(r"hình\s+thành\s+trong\s+tương\s+lai", re.I)
 _NEW_BUILDING = re.compile(
     r"hình\s+thành\s+trong\s+tương\s+lai"
     r"|nhà\s+chung\s+cư\s+do\s+(?:Bên\s+Bán|Chủ\s+đầu\s+tư)\s+đầu\s+tư\s+xây\s+dựng"
@@ -381,18 +395,21 @@ _PURPOSE_HOME = re.compile(
     re.I,
 )
 _VN_LAW = re.compile(r"pháp luật Việt Nam|CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", re.I)
-_REAL_ESTATE_LAW = re.compile(r"Luật Kinh [Dd]oanh [Bb]ất [Đđ]ộng [Ss]ản")
+_REAL_ESTATE_LAW = re.compile(r"Luật\s+Kinh\s+doanh\s+bất\s+động\s+sản", re.I)
 _SELLER_IS_INVESTOR = re.compile(
     r"“Chủ đầu tư”,\s*“Bên Bán”|“Bên Bán”,\s*“Chủ đầu tư”"
     r"|nhà\s+chung\s+cư\s+do\s+(?:Bên\s+Bán|Chủ\s+đầu\s+tư)\s+đầu\s+tư\s+xây\s+dựng"
     r"|do\s+Bên\s+Bán\s+làm\s+chủ\s+đầu\s+tư"
     r"|làm\s+(?:đồng\s+|Liên\s+danh\s+)?chủ\s+đầu\s+tư"
     r"|“Chủ\s+đầu\s+tư\s*”\s+là\s+Công\s+ty"
-    r"|Ngày\s+Chủ\s+đầu\s+tư\s+ban\s+hành\s+nội\s+quy"
     r"|Chủ\s+đầu\s+tư\s*:"
     r"|công\s+nhận\s+chủ\s+đầu\s+tư"
     r"|Chủ\s+đầu\s+tư[^\n()]{0,40}\(sau đây gọi tắt là[^)]*Bên\s+Bán\)"
     r"|Bên\s+Bán\s+là\s+Chủ\s+đầu\s+tư",
+    re.I,
+)
+_INVESTOR_HOUSE_RULES = re.compile(
+    r"Ngày\s+Chủ\s+đầu\s+tư\s+ban\s+hành\s+nội\s+quy",
     re.I,
 )
 _WARRANTY_APPENDIX_SUPERSEDES = re.compile(
@@ -855,6 +872,13 @@ def extract_profile(
             set_field("che_do_giao_dich", "NOXH", social_spans, DERIVED)
         elif law_kd := _find(chunks, _REAL_ESTATE_LAW):
             set_field("che_do_giao_dich", "KINH_DOANH_BDS", [seller_span, law_kd], DERIVED)
+        # Doanh nghiệp bán căn hộ kèm ngày CĐT ban hành nội quy -> giao dịch sơ cấp.
+        if (
+            profile.get("loai_hop_dong_id") == "MB_CAN_HO_CHUNG_CU"
+            and "ben_ban_la_chu_dau_tu" not in profile
+        ):
+            if house_rules := _find(chunks, _INVESTOR_HOUSE_RULES):
+                set_field("ben_ban_la_chu_dau_tu", True, [seller_span, house_rules], DERIVED)
     if buyer:
         set_field("ben_mua_la_ca_nhan", True, buyer_spans, DERIVED)
         subjects.append(

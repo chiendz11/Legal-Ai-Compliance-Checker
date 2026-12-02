@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from legal_checker.modules.compliance.decision_rules import parse_json_object
 from legal_checker.shared.llm.types import LlmClientError
 
-PROMPT = "C07_ADVERSE_EVIDENCE_V1"
+PROMPT = "C07_ADVERSE_EVIDENCE_V2"
 INSTRUCTIONS = """Kiểm tra độc lập bằng chứng cho đề xuất VIOLATED trong một criterion.
 Chỉ xét câu trích dẫn thực sự được cung cấp (quotes) cùng đoạn gốc bao quanh trong
 surrounding_chunk_context (nếu có); không tin giải thích của người đề xuất.
@@ -34,9 +34,9 @@ Không trả kết luận tuân thủ thay thế, human_verified, gates hoặc x
 
 class SupportCheck(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    verdict: Literal["SUPPORTED", "UNSUPPORTED", "UNCERTAIN"]
-    supporting_quote_ids: list[str]
     explanation: str
+    supporting_quote_ids: list[str]
+    verdict: Literal["SUPPORTED", "UNSUPPORTED", "UNCERTAIN"]
 
 
 def check_adverse_evidence(client, context, observation, package, *, selected_chunks=None):

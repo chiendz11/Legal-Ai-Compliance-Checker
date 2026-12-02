@@ -47,7 +47,7 @@ def add_review_candidates(
                 row = found[chunk_id]
                 index = updated.index(row)
                 new_rank = row.thu_hang
-                if score_key == "consistency_context" and not row.duoc_chon:
+                if score_key in {"consistency_context", "document_risk_scan"} and not row.duoc_chon:
                     new_rank = max((r.thu_hang for r in rows), default=0) + 1
                 updated_row = row.model_copy(
                     update={

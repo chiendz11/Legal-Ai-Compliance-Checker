@@ -85,7 +85,7 @@ def intake(db, case, review_mode, snapshot_sha256=SNAPSHOT):
         "SELECT d.ngay_danh_gia::date, d.moc_ap_dung, d.loai_moc_ap_dung, d.phien_ban_id, "
         "d.rule_version, d.legal_knowledge_version, q.knowledge_snapshot_sha256 "
         "FROM runtime.ca_danh_gia d JOIN qa.case_manifest q ON q.case_id=d.ca_id "
-        "WHERE d.ca_id=%s AND q.split='DEV' AND q.case_kind='CORPUS'",
+        "WHERE d.ca_id=%s AND q.split IN ('DEV', 'VALIDATION') AND q.case_kind='CORPUS'",
         (case["case_id"],),
     ).fetchone()
     if not row or row["knowledge_snapshot_sha256"] != SNAPSHOT:

@@ -3,10 +3,12 @@
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 from typing import Protocol
+from uuid import uuid4
 
-from legal_checker.modules.retrieval.embedding import load_model
+from legal_checker.modules.retrieval.embedding import _effective_batch_size, load_model
 from legal_checker.modules.retrieval.retriever import SearchCandidate
 from legal_checker.shared.contracts.document_intelligence import Chunk
 
@@ -31,7 +33,8 @@ class CrossEncoderReranker:
         cache_dir: Path | None = None,
     ):
         self.model_name, self.device = model_name, device
-        self.batch_size, self.max_length = batch_size, max_length
+        self.batch_size = _effective_batch_size(batch_size)
+        self.max_length = max_length
         self.cache_dir = Path(cache_dir) if cache_dir is not None else None
         self._mem_cache: dict[str, dict[str, float]] = {}
 
@@ -74,7 +77,15 @@ class CrossEncoderReranker:
                 cached[c_hashes[idx]] = sc
             if c_path is not None:
                 c_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = c_path.with_suffix(".tmp")
+                merged: dict[str, float] = {}
+                if c_path.is_file():
+                    try:
+                        merged.update(json.loads(c_path.read_text(encoding="utf-8")))
+                    except (OSError, ValueError):
+                        pass
+                merged.update(cached)
+                cached = merged
+                tmp = c_path.with_name(f"{c_path.stem}.{os.getpid()}.{uuid4().hex[:8]}.tmp")
                 tmp.write_text(json.dumps(cached), encoding="utf-8")
                 tmp.replace(c_path)
         self._mem_cache[q_hash] = cached
