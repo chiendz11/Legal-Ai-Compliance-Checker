@@ -77,34 +77,52 @@ def _strat_key(meta: dict[str, Any], trim_key: str) -> str:
     return str(meta.get(trim_key, "OTHER"))
 
 
+def _percentiles(values: list[int]) -> dict[str, int]:
+    if not values:
+        return {"n": 0, "p50": 0, "p95": 0, "p99": 0, "max": 0}
+    s = sorted(values)
+    n = len(s)
+    return {
+        "n": n,
+        "p50": int(statistics.median(s)),
+        "p95": s[int(0.95 * (n - 1))],
+        "p99": s[int(0.99 * (n - 1))],
+        "max": s[-1],
+    }
+
+
 def filter_by_token_budget(
     records: Iterable[dict[str, Any]],
     *,
     render_fn: Callable[[list[dict[str, Any]]], str],
     count_tokens_batch_fn: Callable[[list[str]], list[int]],
-    max_seq_length: int = 12288,
-    chunk_size: int = 256,
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Render chat messages and keep only records within max_seq_length tokens."""
+    max_seq_length: int = 16384,
+    chunk_size: int = 512,
+) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, dict[str, int]]]:
+    """Render chat messages, collect per-task token stats, and filter <= max_seq_length."""
     rows = list(records)
     kept: list[dict[str, Any]] = []
     dropped_by_finding: Counter[str] = Counter()
+    raw_lens_by_task: dict[str, list[int]] = defaultdict(list)
     for start in range(0, len(rows), chunk_size):
         batch_rows = rows[start : start + chunk_size]
         batch_texts = [render_fn(r["messages"]) for r in batch_rows]
         batch_lens = count_tokens_batch_fn(batch_texts)
         for row, text, tok_len in zip(batch_rows, batch_texts, batch_lens, strict=True):
+            meta = row.get("metadata", {})
+            raw_lens_by_task[meta.get("task", "semantic")].append(tok_len)
             if tok_len <= max_seq_length:
                 kept.append(
                     {
                         "text": text,
                         "token_len": tok_len,
-                        "metadata": row.get("metadata", {}),
+                        "metadata": meta,
                     }
                 )
             else:
-                dropped_by_finding[row.get("metadata", {}).get("finding", "OTHER")] += 1
-    return kept, dict(dropped_by_finding)
+                dropped_by_finding[meta.get("finding", "OTHER")] += 1
+    stats_by_task = {task: _percentiles(vals) for task, vals in sorted(raw_lens_by_task.items())}
+    return kept, dict(dropped_by_finding), stats_by_task
 
 
 def balance_token_filtered_v32(
@@ -196,7 +214,7 @@ def rebalance_from_raw_cases(
     count_tokens_batch_fn: Callable[[list[str]], list[int]],
     train_model: str = "unsloth/Qwen3-14B-unsloth-bnb-4bit",
     adapter_dir: str = "/content/drive/MyDrive/legal_a100_v2/checkpoints/qwen3-14b-legal-c07-multitask-v32-a100-lora",
-    max_seq_length: int = 12288,
+    max_seq_length: int = 16384,
     eval_cap: int = 140,
     seed: int = 42,
     caps: tuple[tuple[str, int, str], ...] = V32_TRAIN_CAPS,
@@ -247,13 +265,13 @@ def rebalance_from_raw_cases(
     )
     instruction_part = "<|im_start|>user\n"
 
-    filtered_train, train_dropped = filter_by_token_budget(
+    filtered_train, train_dropped, raw_train_tok_stats = filter_by_token_budget(
         train_raw,
         render_fn=render_fn,
         count_tokens_batch_fn=count_tokens_batch_fn,
         max_seq_length=max_seq_length,
     )
-    filtered_eval, eval_dropped = filter_by_token_budget(
+    filtered_eval, eval_dropped, raw_eval_tok_stats = filter_by_token_budget(
         eval_raw,
         render_fn=render_fn,
         count_tokens_batch_fn=count_tokens_batch_fn,
@@ -304,10 +322,16 @@ def rebalance_from_raw_cases(
     eval_counts = dict(Counter(r["metadata"].get("finding", "OTHER") for r in bal_eval))
     task_counts = dict(Counter(r["metadata"].get("task", "semantic") for r in bal_train))
     eligible_counts = dict(Counter(r["metadata"].get("finding", "OTHER") for r in filtered_train))
+    kept_lens_by_task: dict[str, list[int]] = defaultdict(list)
+    for r in bal_train:
+        kept_lens_by_task[r["metadata"].get("task", "semantic")].append(r["token_len"])
     report = {
+        "max_seq_length": max_seq_length,
         "raw_files": len(raw_files),
         "raw_train_total": len(train_raw),
         "raw_eval_total": len(eval_raw),
+        "raw_train_token_stats_by_task": raw_train_tok_stats,
+        "raw_eval_token_stats_by_task": raw_eval_tok_stats,
         "eligible_train_total": len(filtered_train),
         "eligible_train_counts": eligible_counts,
         "dropped_train_gt_max_seq": train_dropped,
@@ -317,6 +341,9 @@ def rebalance_from_raw_cases(
         "train_task_counts": task_counts,
         "train_label_counts": train_counts,
         "eval_label_counts": eval_counts,
+        "prepared_train_token_stats_by_task": {
+            t: _percentiles(v) for t, v in sorted(kept_lens_by_task.items())
+        },
         "token_len_p50": int(statistics.median(lengths)) if lengths else 0,
         "token_len_p95": lengths[int(0.95 * (len(lengths) - 1))] if lengths else 0,
         "token_len_max": lengths[-1] if lengths else 0,
@@ -337,7 +364,7 @@ def main() -> None:
         "--adapter-dir",
         default="/content/drive/MyDrive/legal_a100_v2/checkpoints/qwen3-14b-legal-c07-multitask-v32-a100-lora",
     )
-    parser.add_argument("--max-seq-length", type=int, default=12288)
+    parser.add_argument("--max-seq-length", type=int, default=16384)
     parser.add_argument("--eval-cap", type=int, default=140)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
