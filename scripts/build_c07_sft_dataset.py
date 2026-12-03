@@ -1511,7 +1511,7 @@ def main() -> None:
             raise RuntimeError(f"Missing captured raw_cases file for {cid}: {cache_file}")
         cached = [
             json.loads(line)
-            for line in cache_file.read_text(encoding="utf-8").splitlines()
+            for line in cache_file.read_text(encoding="utf-8").split("\n")
             if line.strip()
         ]
         all_records.extend(cached)
@@ -1526,14 +1526,22 @@ def main() -> None:
         all_records, eval_groups=eval_groups, seed=args.seed
     )
 
+    def _dump_jsonl_line(rec: dict[str, Any]) -> str:
+        return (
+            json.dumps(rec, ensure_ascii=False)
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
+            .replace("\u0085", "\\u0085")
+        )
+
     train_path = args.output / "train.jsonl"
     eval_path = args.output / "eval.jsonl"
     train_path.write_text(
-        "\n".join(json.dumps(r, ensure_ascii=False) for r in train_records) + "\n",
+        "\n".join(_dump_jsonl_line(r) for r in train_records) + "\n",
         encoding="utf-8",
     )
     eval_path.write_text(
-        "\n".join(json.dumps(r, ensure_ascii=False) for r in eval_records) + "\n",
+        "\n".join(_dump_jsonl_line(r) for r in eval_records) + "\n",
         encoding="utf-8",
     )
 

@@ -396,13 +396,21 @@ class DocumentRiskMap:
                     elif item.topic in crit_topics:
                         if _has_disjoint_subtopic_mismatch(item.topic, clause_folded, crit_folded):
                             continue
-                        if not is_explicit:
-                            is_global_override = item.risk_kind in {
-                                "EXEMPTION_OR_LIMITATION",
-                                "CONFLICT_OR_OVERRIDE",
-                            } and crit.get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
-                            if bi_overlap < 1 and uni_overlap < 2 and not is_global_override:
+                        is_global_override = item.risk_kind in {
+                            "EXEMPTION_OR_LIMITATION",
+                            "CONFLICT_OR_OVERRIDE",
+                        } and crit.get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
+                        if is_explicit:
+                            # Require minimal lexical grounding even within an explicit topic
+                            # bucket so broad clauses do not bleed into unrelated criteria.
+                            if (
+                                bi_overlap < 1
+                                and uni_overlap < 1
+                                and item.risk_kind != "CONFLICT_OR_OVERRIDE"
+                            ):
                                 continue
+                        elif bi_overlap < 1 and uni_overlap < 2 and not is_global_override:
+                            continue
                     else:
                         continue
                     scored_matches.append((rel_score, item))

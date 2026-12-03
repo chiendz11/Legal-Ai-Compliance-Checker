@@ -389,9 +389,17 @@ _NEW_BUILDING = re.compile(
     re.I,
 )
 _PURPOSE_HOME = re.compile(
-    r"M(?:ụ|u\s*/)c\s+đích\s+sử\s+d(?:ụ|u\s*/)ng(?:\s+Căn\s+[Hh]ộ)?:\s*(?:[Dd]ùng\s+)?để\s+ở"
-    r"|Sử\s+d(?:ụ|u\s*/)ng\s+Căn\s+hộ\s+đúng\s+m(?:ụ|u\s*/)c\s+đích\s+để\s+ở"
-    r"|m(?:ụ|u\s*/)c\s+đích\s+sử\s+d(?:ụ|u\s*/)ng[^.\n]{0,30}để\s+ở",
+    r"M(?:ụ|u\s*/)c\s+đích\s+sử\s+d(?:ụ|u\s*/)ng(?:\s+(?:Căn\s+[Hh]ộ|nhà\s+ở))?\s*:\s*(?:[Dd]ùng\s+)?để\s+ở"
+    r"|Sử\s+d(?:ụ|u\s*/)ng\s+(?:Căn\s+hộ|nhà\s+ở)[^.\n;]{0,45}(?:đúng\s+m(?:ụ|u\s*/)c\s+đích\s+|vào\s+m(?:ụ|u\s*/)c\s+đích\s+|chỉ\s+)?để\s+ở"
+    r"|m(?:ụ|u\s*/)c\s+đích\s+sử\s+d(?:ụ|u\s*/)ng[^.\n;]{0,65}để\s+ở"
+    r"|(?:căn\s+hộ|nhà\s+ở)\s+(?:được\s+)?(?:dùng|sử\s+d(?:ụ|u\s*/)ng)\s+(?:vào\s+m(?:ụ|u\s*/)c\s+đích\s+|chỉ\s+)?để\s+ở"
+    r"|phục\s+vụ\s+(?:m(?:ụ|u\s*/)c\s+đích|nhu\s+cầu)\s+(?:sinh\s+hoạt\s+)?để\s+ở",
+    re.I,
+)
+_PURPOSE_NON_RESIDENTIAL = re.compile(
+    r"không\s+(?:được\s+)?(?:dùng|sử\s+d(?:ụ|u\s*/)ng)\s+(?:vào\s+m(?:ụ|u\s*/)c\s+đích\s+)?để\s+ở"
+    r"|m(?:ụ|u\s*/)c\s+đích\s+sử\s+d(?:ụ|u\s*/)ng(?:\s+(?:Căn\s+[Hh]ộ|nhà\s+ở))?\s*:\s*"
+    r"(?:kinh\s+doanh|thương\s+mại|văn\s+phòng|officetel|lưu\s+trú\s+du\s+lịch)",
     re.I,
 )
 _VN_LAW = re.compile(r"pháp luật Việt Nam|CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", re.I)
@@ -895,7 +903,10 @@ def extract_profile(
     if seller and buyer:
         spans = [seller[1], *buyer_spans]
         set_field("quan_he_chu_the", "DOANH_NGHIEP_VA_CA_NHAN", spans, DERIVED)
-    if (purpose := _find(chunks, _PURPOSE_HOME)) is not None:
+    if (
+        (purpose := _find(chunks, _PURPOSE_HOME)) is not None
+        and _find(chunks, _PURPOSE_NON_RESIDENTIAL) is None
+    ):
         set_field("muc_dich_su_dung_can_ho", "DE_O", [purpose], DERIVED)
         if buyer:
             set_field("muc_dich_giao_dich", "TIEU_DUNG_KHONG_THUONG_MAI", [purpose], DERIVED)

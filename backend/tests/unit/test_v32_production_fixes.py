@@ -1,0 +1,352 @@
+"""Production-grade unit tests for v3.2 fixes and token-first SFT re-balancer."""
+
+from __future__ import annotations
+
+import json
+import unicodedata
+from types import SimpleNamespace
+
+import pytest
+from scripts.rebalance_c07_sft_dataset import (
+    HOLDOUT_CASE_IDS,
+    dump_safe_jsonl_line,
+    load_jsonl_lines,
+    rebalance_from_raw_cases,
+)
+
+from legal_checker.modules.compliance.document_risk_scan import DocumentRiskMap, FlaggedClause
+from legal_checker.modules.compliance.llm_observations import _numeric_proposal, _whitespace_quote
+from legal_checker.modules.documents.chunker import ChunkRecord
+from legal_checker.modules.documents.profile_extractor import extract_profile
+
+
+def _mock_numeric_inputs():
+    package = {
+        "criterion": {"tieu_chi_id": "TC_PV_HYC049_02"},
+        "decision_rules": {
+            "SATISFIED": {
+                "conditions": {
+                    "numeric_rule": {
+                        "warranty_min_months": "60",
+                        "scope": "NEW_PROJECT",
+                        "start": "COMPLETION_AND_ACCEPTANCE_INTO_USE",
+                    }
+                },
+                "issues": [],
+            }
+        },
+        "conflicting_c02_facts": [],
+        "cross_clause_consistency_signals": [],
+    }
+    selected = {
+        "D1": SimpleNamespace(
+            doan_id="D1",
+            noi_dung=(
+                "Thời hạn bảo hành nhà chung cư là 60 tháng kể từ khi hoàn thành "
+                "xây dựng và nghiệm thu đưa vào sử dụng."
+            ),
+        )
+    }
+    verification = SimpleNamespace(
+        facts_verified=True,
+        local_applicability="MATCH",
+        gates=SimpleNamespace(
+            scope_confirmed=True,
+            version_resolved=True,
+            source_verified=True,
+            exceptions_resolved=True,
+            evidence_conflict=False,
+        ),
+        facts={
+            "evaluation_target": "CONTRACT_CONTENT",
+            "warranty_months": "60",
+            "warranty_unit": "MONTH",
+            "numeric_scope": "NEW_PROJECT",
+            "warranty_start": "COMPLETION_AND_ACCEPTANCE_INTO_USE",
+        },
+        external_excerpts=[],
+    )
+    return package, selected, verification
+
+
+def test_numeric_proposal_defers_on_conflict_gate_or_scoped_conflicts():
+    package, selected, verification = _mock_numeric_inputs()
+
+    # Clean case with only a DOCUMENT_PRECEDENCE_RULE signal still resolves deterministically.
+    package["cross_clause_consistency_signals"] = [{"type": "DOCUMENT_PRECEDENCE_RULE"}]
+    prop = _numeric_proposal(package, selected, verification)
+    assert prop is not None
+    assert prop.proposed_finding == "SATISFIED"
+
+    # Active C02 fact conflict must defer to semantic review (never rubber-stamp SATISFIED).
+    pkg_conflict = {
+        **package,
+        "conflicting_c02_facts": [{"ten_truong": "gia_ban", "values": [1, 2]}],
+    }
+    assert _numeric_proposal(pkg_conflict, selected, verification) is None
+
+    # Active cross-clause conflict signal must also defer to semantic review.
+    pkg_sig = {**package, "cross_clause_consistency_signals": [{"type": "PAYMENT_GCN_CONFLICT"}]}
+    assert _numeric_proposal(pkg_sig, selected, verification) is None
+
+    # Explicit verification conflict gate must defer to semantic review.
+    verification.gates.evidence_conflict = True
+    assert _numeric_proposal(package, selected, verification) is None
+
+
+def test_whitespace_quote_lossless_nfc_and_typographic_without_fuzzy():
+    # Source contains NFD Vietnamese diacritics, curly quotes, en-dash, and zero-width space.
+    nfd_word = unicodedata.normalize("NFD", "Điều 5")
+    src = f"Mở đầu. {nfd_word} – “Phạt vi\u200b phạm 10%” theo thỏa thuận. Kết thúc."
+    nfc_quote = 'Điều 5 - "Phạt vi phạm 10%"'
+
+    span = _whitespace_quote(src, nfc_quote)
+    assert span is not None
+    start, end = span
+    extracted = src[start:end]
+    assert "10%" in extracted
+    assert extracted.startswith(nfd_word)
+
+    # Zero fuzzy matching: altering a single digit or word MUST be rejected!
+    assert _whitespace_quote(src, 'Điều 5 - "Phạt vi phạm 15%"') is None
+    assert _whitespace_quote(src, 'Điều 5 - "Phạt vi phạm 10% tối đa"') is None
+
+    # Ambiguous duplicate quote MUST be rejected.
+    dup = "Phạt 10% và Phạt 10%."
+    assert _whitespace_quote(dup, "Phạt 10%") is None
+
+
+def test_risk_routing_requires_lexical_grounding_within_explicit_topic():
+    flagged = [
+        FlaggedClause(
+            doan_id="D_CUT",
+            page_start=5,
+            page_end=5,
+            chunk_order=5,
+            summary="Điều 5.1(d) cho phép cắt điện nước khi vi phạm nội quy.",
+            topic="LIABILITY_AND_EXEMPTION",
+            risk_kind="UNILATERAL_POWER",
+        ),
+        FlaggedClause(
+            doan_id="D_RENOV",
+            page_start=12,
+            page_end=12,
+            chunk_order=12,
+            summary="Miễn trừ trách nhiệm đối với thiệt hại từ sửa chữa cải tạo của bên mua.",
+            topic="LIABILITY_AND_EXEMPTION",
+            risk_kind="EXEMPTION_OR_LIMITATION",
+        ),
+    ]
+    risk_map = DocumentRiskMap(flagged=flagged, model_versions=["M"], calls=1, diagnostic={})
+    knowledge = SimpleNamespace(
+        versions={"PV_1": {"requirement_id": "REQ_1"}},
+        tables={
+            "yeu_cau_phap_ly": [
+                {"requirement_id": "REQ_1", "ten_nhom_yeu_cau": "Trách nhiệm và miễn trừ"},
+            ],
+            "quy_tac_quyet_dinh": [],
+        },
+        criteria_for=lambda _v: [
+            {
+                "tieu_chi_id": "TC_UNRELATED",
+                "requirement_version_id": "PV_1",
+                "loai_kiem_tra": "DOI_CHIEU_CO_DIEU_KIEN",
+                "noi_dung": "Bảo đảm quyền sở hữu tài sản không bị tranh chấp bởi bên thứ ba.",
+            },
+            {
+                "tieu_chi_id": "TC_MATCH",
+                "requirement_version_id": "PV_1",
+                "loai_kiem_tra": "PROHIBITED_CLAUSE",
+                "noi_dung": "Không được miễn trừ trách nhiệm bồi thường thiệt hại.",
+            },
+        ],
+    )
+    reqs = [
+        SimpleNamespace(
+            yeu_cau_ca_id="YC_1", version_status="RESOLVED", requirement_version_id="PV_1"
+        )
+    ]
+    cands, sigs = risk_map.match_criteria(reqs, knowledge)
+    # Zero-overlap criterion must NOT receive unrelated utility-cut / renovation clauses.
+    assert "TC_UNRELATED" not in sigs
+    assert ("YC_1", "TC_UNRELATED") not in cands
+    # Lexically grounded criterion receives the matching exemption clause.
+    assert "TC_MATCH" in sigs
+    assert "D_RENOV" in cands[("YC_1", "TC_MATCH")]
+
+
+def test_profile_extractor_residential_purpose_and_commercial_exclusion():
+    res_text = (
+        "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ\n"
+        "BÊN BÁN: CÔNG TY TNHH BẤT ĐỘNG SẢN ABC\n"
+        "Họ tên bên mua: Nguyễn Văn A\n"
+        "Bên Mua sử dụng căn hộ vào mục đích để ở theo đúng thiết kế được duyệt."
+    )
+    res_chunks = [
+        ChunkRecord(
+            doan_id="D1",
+            hop_dong_id="HD_RES",
+            thu_tu=1,
+            section_path="Dieu 1",
+            page_start=1,
+            page_end=1,
+            global_start=0,
+            global_end=len(res_text),
+            noi_dung=res_text,
+            sha256="1" * 64,
+        )
+    ]
+    res_profile = extract_profile(res_chunks, hop_dong_id="HD_RES", version="1.0")
+    assert res_profile.profile.muc_dich_su_dung_can_ho == "DE_O"
+    assert res_profile.profile.muc_dich_giao_dich == "TIEU_DUNG_KHONG_THUONG_MAI"
+
+    comm_text = (
+        "HỢP ĐỒNG MUA BÁN CĂN HỘ\n"
+        "BÊN BÁN: CÔNG TY TNHH BẤT ĐỘNG SẢN ABC\n"
+        "Họ tên bên mua: Trần Văn B\n"
+        "Mục đích sử dụng Căn hộ: văn phòng và kinh doanh dịch vụ, không dùng để ở."
+    )
+    comm_chunks = [
+        ChunkRecord(
+            doan_id="D1",
+            hop_dong_id="HD_COMM",
+            thu_tu=1,
+            section_path="Dieu 1",
+            page_start=1,
+            page_end=1,
+            global_start=0,
+            global_end=len(comm_text),
+            noi_dung=comm_text,
+            sha256="2" * 64,
+        )
+    ]
+    comm_profile = extract_profile(comm_chunks, hop_dong_id="HD_COMM", version="1.0")
+    assert comm_profile.profile.muc_dich_su_dung_can_ho is None
+    assert comm_profile.profile.muc_dich_giao_dich is None
+
+
+def test_rebalance_from_raw_cases_token_first_replenishes_and_blocks_leakage(tmp_path):
+    ds_dir = tmp_path / "dataset_v3"
+    raw_dir = ds_dir / "raw_cases"
+    raw_dir.mkdir(parents=True)
+
+    manifest = {
+        "holdout_case_ids": sorted(HOLDOUT_CASE_IDS),
+        "holdout_group_ids": ["G_HOLD"],
+        "train": {"groups": ["G1", "G2"], "cases": ["CA_T1", "CA_T2"]},
+        "eval": {"groups": ["G_EVAL"], "cases": ["CA_E1"]},
+    }
+    (ds_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    # Include U+2028 line separator + mix of over-budget (>100 tok) and eligible (<=100 tok) rows.
+    train_rows = []
+    for i in range(10):
+        # First 5 are too long (150 words), next 5 fit (20 words) -> token-first must keep all 5!
+        body = ("word " * 150) if i < 5 else ("short\u2028text " * 10)
+        train_rows.append(
+            {
+                "messages": [
+                    {"role": "system", "content": "sys"},
+                    {"role": "user", "content": body},
+                    {
+                        "role": "assistant",
+                        "content": '{"giai_thich":"ok","proposed_finding":"SATISFIED"}',
+                    },
+                ],
+                "metadata": {
+                    "case_id": "CA_T1",
+                    "group_id": "G1",
+                    "task": "semantic",
+                    "finding": "SATISFIED",
+                    "loai_kiem_tra": "NOI_DUNG_BAT_BUOC",
+                    "criterion_id": f"TC_{i % 2}",
+                },
+            }
+        )
+    for i in range(3):
+        train_rows.append(
+            {
+                "messages": [
+                    {"role": "system", "content": "sys"},
+                    {"role": "user", "content": "short adverse prompt"},
+                    {
+                        "role": "assistant",
+                        "content": '{"explanation":"ok","verdict":"UNSUPPORTED"}',
+                    },
+                ],
+                "metadata": {
+                    "case_id": "CA_T2",
+                    "group_id": "G2",
+                    "task": "adverse",
+                    "finding": "ADVERSE_UNSUPPORTED",
+                    "loai_kiem_tra": "PROHIBITED_CLAUSE",
+                    "criterion_id": f"TC_A{i}",
+                },
+            }
+        )
+    eval_rows = [
+        {
+            "messages": [
+                {"role": "system", "content": "sys"},
+                {"role": "user", "content": "short eval prompt"},
+                {
+                    "role": "assistant",
+                    "content": '{"giai_thich":"ok","proposed_finding":"VIOLATED"}',
+                },
+            ],
+            "metadata": {
+                "case_id": "CA_E1",
+                "group_id": "G_EVAL",
+                "task": "semantic",
+                "finding": "VIOLATED",
+                "loai_kiem_tra": "PROHIBITED_CLAUSE",
+                "criterion_id": "TC_E",
+            },
+        }
+    ]
+
+    (raw_dir / "CA_T1.jsonl").write_text(
+        "\n".join(dump_safe_jsonl_line(r) for r in train_rows) + "\n", encoding="utf-8"
+    )
+    (raw_dir / "CA_E1.jsonl").write_text(
+        "\n".join(dump_safe_jsonl_line(r) for r in eval_rows) + "\n", encoding="utf-8"
+    )
+
+    out_dir = tmp_path / "ready"
+    report = rebalance_from_raw_cases(
+        dataset_dir=ds_dir,
+        output_dir=out_dir,
+        render_fn=lambda msgs: (
+            "<|im_start|>user\n"
+            + msgs[1]["content"]
+            + "\n<|im_start|>assistant\n<think>\n\n</think>\n"
+            + msgs[2]["content"]
+        ),
+        count_tokens_batch_fn=lambda texts: [len(t.split()) for t in texts],
+        max_seq_length=100,
+        caps=(("SATISFIED", 4, "lkt_criterion"), ("ADVERSE_UNSUPPORTED", 3, "lkt_criterion")),
+        seed=42,
+    )
+    assert report["dropped_train_gt_max_seq"] == {"SATISFIED": 5}
+    # Because filtering ran BEFORE capping, SATISFIED still hit its full cap of 4!
+    assert report["train_label_counts"] == {"SATISFIED": 4, "ADVERSE_UNSUPPORTED": 3}
+    assert report["eval_label_counts"] == {"VIOLATED": 1}
+    # Verify serialized ready JSONL loads cleanly even with splitlines() (U+2028 escaped!).
+    loaded = load_jsonl_lines(out_dir / "v3_train_ready.jsonl")
+    assert len(loaded) == 7
+    assert len((out_dir / "v3_train_ready.jsonl").read_text(encoding="utf-8").splitlines()) == 7
+
+    # Leakage guard: injecting a holdout case MUST raise ValueError.
+    holdout_meta = {**eval_rows[0]["metadata"], "case_id": "CA360_056", "group_id": "G_HOLD"}
+    (raw_dir / "CA360_056.jsonl").write_text(
+        dump_safe_jsonl_line({"messages": eval_rows[0]["messages"], "metadata": holdout_meta})
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Leakage error"):
+        rebalance_from_raw_cases(
+            dataset_dir=ds_dir,
+            output_dir=out_dir,
+            render_fn=lambda msgs: msgs[1]["content"],
+            count_tokens_batch_fn=lambda texts: [10 for _ in texts],
+        )

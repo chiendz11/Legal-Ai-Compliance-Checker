@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Sequence
 from copy import deepcopy
 from datetime import date
@@ -162,8 +163,59 @@ def _quote_catalog(selected):
     return quotes
 
 
+_TYPOGRAPHIC_CHAR_MAP = {
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u201e": '"',
+    "\u201f": '"',
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u201a": "'",
+    "\u201b": "'",
+    "\u2013": "-",
+    "\u2014": "-",
+    "\u2212": "-",
+}
+_INVISIBLE_CHARS = frozenset({"\u200b", "\ufeff", "\u00ad"})
+
+
+def _typographic_normalize_with_spans(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """Lossless Unicode NFC + typographic-punctuation normalization with exact source spans."""
+    # Group base characters with trailing combining marks so NFC stays aligned to source offsets.
+    clusters: list[tuple[str, int, int]] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in _INVISIBLE_CHARS:
+            i += 1
+            continue
+        if ch.isspace():
+            j = i + 1
+            while j < n and (text[j].isspace() or text[j] in _INVISIBLE_CHARS):
+                j += 1
+            clusters.append((" ", i, j))
+            i = j
+            continue
+        j = i + 1
+        while j < n and unicodedata.combining(text[j]) != 0:
+            j += 1
+        raw_cluster = unicodedata.normalize("NFC", text[i:j])
+        norm_cluster = "".join(_TYPOGRAPHIC_CHAR_MAP.get(c, c) for c in raw_cluster)
+        clusters.append((norm_cluster, i, j))
+        i = j
+
+    chars: list[str] = []
+    positions: list[tuple[int, int]] = []
+    for norm_cluster, start, end in clusters:
+        for c in norm_cluster:
+            chars.append(c)
+            positions.append((start, end))
+    return "".join(chars), positions
+
+
 def _whitespace_quote(text, quote):
-    """Map a unique whitespace-only normalization back to original source offsets."""
+    """Map a unique whitespace/Unicode-NFC/typographic-equivalent quote back to original offsets."""
     positions = []
     chars = []
     for match in re.finditer(r"\s+|\S", text):
@@ -172,9 +224,19 @@ def _whitespace_quote(text, quote):
     normalized = "".join(chars)
     candidate = re.sub(r"\s+", " ", quote)
     start = normalized.find(candidate)
-    if start < 0 or normalized.find(candidate, start + 1) >= 0:
+    if start >= 0 and normalized.find(candidate, start + 1) < 0:
+        return positions[start][0], positions[start + len(candidate) - 1][1]
+
+    # Lossless fallback: Unicode NFC + curly quotes/dashes + invisible PDF chars (no fuzzy match).
+    norm_text, norm_pos = _typographic_normalize_with_spans(text)
+    norm_quote, _ = _typographic_normalize_with_spans(quote)
+    norm_quote = norm_quote.strip()
+    if not norm_quote:
         return None
-    return positions[start][0], positions[start + len(candidate) - 1][1]
+    t_start = norm_text.find(norm_quote)
+    if t_start < 0 or norm_text.find(norm_quote, t_start + 1) >= 0:
+        return None
+    return norm_pos[t_start][0], norm_pos[t_start + len(norm_quote) - 1][1]
 
 
 def _compact_source_view(payload, selected):
@@ -939,6 +1001,16 @@ def _numeric_proposal(package, selected, verification):
         and verification.local_applicability == "MATCH"
         and verification.gates.source_verified
         and verification.gates.exceptions_resolved
+        and not verification.gates.evidence_conflict
+    ):
+        return None
+    # Never rubber-stamp deterministic arithmetic when scoped C02 facts or cross-clause
+    # signals already report an unresolved conflict on this criterion.
+    if package.get("conflicting_c02_facts"):
+        return None
+    if any(
+        isinstance(sig, dict) and sig.get("type") != "DOCUMENT_PRECEDENCE_RULE"
+        for sig in (package.get("cross_clause_consistency_signals") or ())
     ):
         return None
     rule = package["decision_rules"]["SATISFIED"]
