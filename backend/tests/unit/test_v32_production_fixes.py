@@ -521,3 +521,25 @@ def test_dpo_select_best_rejected_prefers_valid_json_wrong_verdict():
     rej2, trans2 = select_best_rejected("semantic", "UNKNOWN", [good, good])
     assert rej2 is None
     assert trans2 == "ALL_CORRECT"
+
+
+def test_dpo_rpo_decoupled_gradient_exact_equivalence():
+    torch = pytest.importorskip("torch")
+    from scripts.train_c07_dpo import dpo_rpo_loss
+
+    pc = torch.tensor(-42.5, requires_grad=True)
+    pr = torch.tensor(-40.2, requires_grad=True)
+    beta, rpo_alpha, clen = 0.1, 0.2, 250
+    rc, rr = -43.0, -41.0
+
+    loss, margin, hit = dpo_rpo_loss(pc, pr, rc, rr, clen, beta=beta, rpo_alpha=rpo_alpha)
+    loss.backward()
+    g_pc_exact, g_pr_exact = float(pc.grad.item()), float(pr.grad.item())
+
+    s_val = float(torch.sigmoid(torch.tensor(-margin)).item())
+    w_chosen = -(beta * s_val) - (rpo_alpha / clen)
+    w_rejected = beta * s_val
+
+    assert abs(g_pc_exact - w_chosen) < 1e-6
+    assert abs(g_pr_exact - w_rejected) < 1e-6
+    assert hit in (0.0, 1.0)
