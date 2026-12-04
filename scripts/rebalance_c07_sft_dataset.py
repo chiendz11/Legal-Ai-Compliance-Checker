@@ -38,6 +38,37 @@ V32_TRAIN_CAPS: tuple[tuple[str, int, str], ...] = (
     ("RISK_SCAN_EMPTY", 100, "group_id"),
 )
 
+# Calibrated v3.3 anti-memorization + evidence-first caps (4,200 rows):
+# - Semantic (2,450): 55.1% SATISFIED, 21.2% VIOLATED (+30% recall), 17.1% UNKNOWN, 6.5% MISSING
+# - Adverse (850): boosts SUPPORTED (+27%) so true violations are not overturned
+# - FDR (540): 460 PRESENT (prioritizing multi-PRESENT batches) vs 80 ABSENT to break ABSENT bias
+# - Risk Scan (360): 280 NONEMPTY vs 80 EMPTY
+V33_TRAIN_CAPS: tuple[tuple[str, int, str], ...] = (
+    ("SATISFIED", 1350, "lkt_criterion"),
+    ("VIOLATED", 520, "lkt_criterion"),
+    ("UNKNOWN", 420, "lkt_criterion"),
+    ("MISSING", 160, "lkt_criterion"),
+    ("ADVERSE_UNSUPPORTED", 450, "lkt_criterion"),
+    ("ADVERSE_SUPPORTED", 280, "lkt_criterion"),
+    ("ADVERSE_UNCERTAIN", 120, "lkt_criterion"),
+    ("FDR_PRESENT", 460, "group_id"),
+    ("FDR_ABSENT", 80, "group_id"),
+    ("RISK_SCAN_NONEMPTY", 280, "group_id"),
+    ("RISK_SCAN_EMPTY", 80, "group_id"),
+)
+
+EVIDENCE_FIRST_SEMANTIC_KEYS: tuple[str, ...] = (
+    "tieu_chi_id",
+    "evidence",
+    "external_evidence_ids",
+    "checked_conditions",
+    "missing_conditions",
+    "giai_thich",
+    "proposed_finding",
+    "verification_requirements",
+    "candidate_facts",
+)
+
 V32_EVAL_RARE_CAPS: tuple[tuple[str, int], ...] = (
     ("VIOLATED", 24),
     ("MISSING", 16),
@@ -125,11 +156,92 @@ def filter_by_token_budget(
     return kept, dict(dropped_by_finding), stats_by_task
 
 
+def _reorder_dict_keys(obj: dict[str, Any], key_order: tuple[str, ...]) -> dict[str, Any]:
+    ordered = {k: obj[k] for k in key_order if k in obj}
+    for k, v in obj.items():
+        if k not in ordered:
+            ordered[k] = v
+    return ordered
+
+
+def _reorder_system_schema_evidence_first(system_text: str) -> str:
+    """Reorder embedded SemanticProposal JSON schema properties/required to evidence-first."""
+    marker = "the requested schema:\n"
+    idx = system_text.find(marker)
+    if idx < 0:
+        return system_text
+    json_start = idx + len(marker)
+    tail_marker = "\nDo not include any explanation"
+    json_end = system_text.find(tail_marker, json_start)
+    if json_end < 0:
+        return system_text
+    raw_schema = system_text[json_start:json_end]
+    try:
+        schema = json.loads(raw_schema)
+    except json.JSONDecodeError:
+        return system_text
+    if not isinstance(schema, dict) or not isinstance(schema.get("properties"), dict):
+        return system_text
+    if "proposed_finding" not in schema["properties"] or "evidence" not in schema["properties"]:
+        return system_text
+    schema["properties"] = _reorder_dict_keys(schema["properties"], EVIDENCE_FIRST_SEMANTIC_KEYS)
+    if isinstance(schema.get("required"), list):
+        req_set = set(schema["required"])
+        new_req = [k for k in EVIDENCE_FIRST_SEMANTIC_KEYS if k in req_set]
+        new_req.extend(k for k in schema["required"] if k not in new_req)
+        schema["required"] = new_req
+    new_schema_str = json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+    return system_text[:json_start] + new_schema_str + system_text[json_end:]
+
+
+def to_evidence_first_record(rec: dict[str, Any]) -> dict[str, Any]:
+    """Rewrite semantic SFT record so quotes (`evidence`) precede reasoning and verdict."""
+    meta = rec.get("metadata", {})
+    if meta.get("task", "semantic") != "semantic":
+        return rec
+    msgs = rec.get("messages") or []
+    if len(msgs) < 3:
+        return rec
+    new_msgs = []
+    for msg in msgs:
+        role = msg.get("role")
+        content = msg.get("content", "")
+        if role == "system" and isinstance(content, str):
+            new_msgs.append({**msg, "content": _reorder_system_schema_evidence_first(content)})
+        elif role == "assistant" and isinstance(content, str):
+            try:
+                parsed = json.loads(content)
+            except json.JSONDecodeError:
+                new_msgs.append(msg)
+                continue
+            if (
+                isinstance(parsed, dict)
+                and "proposed_finding" in parsed
+                and "evidence" in parsed
+            ):
+                reordered = _reorder_dict_keys(parsed, EVIDENCE_FIRST_SEMANTIC_KEYS)
+                new_msgs.append(
+                    {**msg, "content": json.dumps(reordered, ensure_ascii=False)}
+                )
+            else:
+                new_msgs.append(msg)
+        else:
+            new_msgs.append(msg)
+    return {**rec, "messages": new_msgs}
+
+
+def _fdr_present_item_count(row: dict[str, Any]) -> int:
+    text = row.get("text", "")
+    asst = text.split("<|im_start|>assistant\n")[-1]
+    return asst.count('"PRESENT"') + asst.count('"UNCERTAIN"')
+
+
 def balance_token_filtered_v32(
     rows: list[dict[str, Any]],
     *,
     caps: tuple[tuple[str, int, str], ...] = V32_TRAIN_CAPS,
     seed: int = 42,
+    prioritize_dense_fdr: bool = False,
 ) -> list[dict[str, Any]]:
     """Stratified round-robin sampling *after* token-length filtering."""
     rng = random.Random(seed)
@@ -148,6 +260,8 @@ def balance_token_filtered_v32(
             by_key[_strat_key(row.get("metadata", {}), trim_key)].append(row)
         for bucket in by_key.values():
             rng.shuffle(bucket)
+            if prioritize_dense_fdr and label == "FDR_PRESENT":
+                bucket.sort(key=_fdr_present_item_count, reverse=True)
         keys = sorted(by_key)
         rng.shuffle(keys)
         taken = 0
@@ -218,6 +332,8 @@ def rebalance_from_raw_cases(
     eval_cap: int = 140,
     seed: int = 42,
     caps: tuple[tuple[str, int, str], ...] = V32_TRAIN_CAPS,
+    evidence_first: bool = False,
+    prioritize_dense_fdr: bool = False,
 ) -> dict[str, Any]:
     """Build token-filtered, calibrated train/eval JSONL directly from raw_cases/*.jsonl."""
     manifest_path = dataset_dir / "manifest.json"
@@ -249,6 +365,8 @@ def rebalance_from_raw_cases(
             gid = meta.get("group_id")
             if cid in holdout_cases or gid in holdout_groups:
                 raise ValueError(f"Leakage error: holdout record found ({cid}, {gid}) in {path.name}")
+            if evidence_first:
+                rec = to_evidence_first_record(rec)
             if gid in eval_groups:
                 eval_raw.append(rec)
             else:
@@ -278,7 +396,12 @@ def rebalance_from_raw_cases(
         max_seq_length=max_seq_length,
     )
 
-    bal_train = balance_token_filtered_v32(filtered_train, caps=caps, seed=seed)
+    bal_train = balance_token_filtered_v32(
+        filtered_train,
+        caps=caps,
+        seed=seed,
+        prioritize_dense_fdr=prioritize_dense_fdr,
+    )
     bal_eval = stratify_eval_v32(filtered_eval, cap=eval_cap, seed=seed)
 
     # Final anti-leakage verification on selected rows.
@@ -367,6 +490,7 @@ def main() -> None:
     parser.add_argument("--max-seq-length", type=int, default=16384)
     parser.add_argument("--eval-cap", type=int, default=140)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--profile", choices=["v32", "v33"], default="v32")
     args = parser.parse_args()
 
     from transformers import AutoTokenizer
@@ -384,6 +508,7 @@ def main() -> None:
     def _count_batch(texts: list[str]) -> list[int]:
         return [len(ids) for ids in tokenizer(texts, add_special_tokens=False)["input_ids"]]
 
+    is_v33 = args.profile == "v33"
     report = rebalance_from_raw_cases(
         dataset_dir=args.dataset_dir,
         output_dir=args.output_dir,
@@ -394,6 +519,9 @@ def main() -> None:
         max_seq_length=args.max_seq_length,
         eval_cap=args.eval_cap,
         seed=args.seed,
+        caps=V33_TRAIN_CAPS if is_v33 else V32_TRAIN_CAPS,
+        evidence_first=is_v33,
+        prioritize_dense_fdr=is_v33,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
 

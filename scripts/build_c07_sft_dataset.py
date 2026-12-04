@@ -416,13 +416,13 @@ def build_semantic_target(
 
     target = {
         "tieu_chi_id": criterion_id,
-        "giai_thich": reason,
-        "checked_conditions": checked,
-        "missing_conditions": missing_conds,
-        "proposed_finding": finding,
-        "verification_requirements": [],
         "evidence": evidence,
         "external_evidence_ids": ext_ids,
+        "checked_conditions": checked,
+        "missing_conditions": missing_conds,
+        "giai_thich": reason,
+        "proposed_finding": finding,
+        "verification_requirements": [],
         "candidate_facts": [],
     }
     SemanticProposal.model_validate(target)

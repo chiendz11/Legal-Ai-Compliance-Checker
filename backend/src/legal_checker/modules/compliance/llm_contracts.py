@@ -30,17 +30,22 @@ class CandidateFact(BaseModel):
 
 
 class SemanticProposal(BaseModel):
-    """Required fields also form the strict Responses API JSON schema."""
+    """Required fields also form the strict Responses API JSON schema.
+
+    Evidence-first field ordering forces autoregressive models to ground exact quotes
+    from the current contract before writing reasoning (`giai_thich`) and the verdict
+    (`proposed_finding`), preventing template memorization across contracts.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True)
     tieu_chi_id: str
-    giai_thich: str
-    checked_conditions: list[str]
-    missing_conditions: list[str]
-    proposed_finding: Finding
-    verification_requirements: list[str]
     evidence: list[ProposedQuote]
     external_evidence_ids: list[str]
+    checked_conditions: list[str]
+    missing_conditions: list[str]
+    giai_thich: str
+    proposed_finding: Finding
+    verification_requirements: list[str]
     candidate_facts: list[CandidateFact]
 
 

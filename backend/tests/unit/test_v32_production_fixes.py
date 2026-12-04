@@ -8,13 +8,16 @@ from types import SimpleNamespace
 
 import pytest
 from scripts.rebalance_c07_sft_dataset import (
+    EVIDENCE_FIRST_SEMANTIC_KEYS,
     HOLDOUT_CASE_IDS,
     dump_safe_jsonl_line,
     load_jsonl_lines,
     rebalance_from_raw_cases,
+    to_evidence_first_record,
 )
 
 from legal_checker.modules.compliance.document_risk_scan import DocumentRiskMap, FlaggedClause
+from legal_checker.modules.compliance.llm_contracts import SemanticProposal
 from legal_checker.modules.compliance.llm_observations import _numeric_proposal, _whitespace_quote
 from legal_checker.modules.documents.chunker import ChunkRecord
 from legal_checker.modules.documents.profile_extractor import extract_profile
@@ -384,3 +387,70 @@ def test_rebalance_from_raw_cases_token_first_replenishes_and_blocks_leakage(tmp
             render_fn=lambda msgs: msgs[1]["content"],
             count_tokens_batch_fn=lambda texts: [10 for _ in texts],
         )
+
+
+def test_evidence_first_schema_and_sft_reordering():
+    schema = SemanticProposal.model_json_schema()
+    assert tuple(schema["properties"].keys()) == EVIDENCE_FIRST_SEMANTIC_KEYS
+
+    old_schema = {
+        "properties": {
+            "tieu_chi_id": {"type": "string"},
+            "giai_thich": {"type": "string"},
+            "checked_conditions": {"type": "array"},
+            "missing_conditions": {"type": "array"},
+            "proposed_finding": {"type": "string"},
+            "verification_requirements": {"type": "array"},
+            "evidence": {"type": "array"},
+            "external_evidence_ids": {"type": "array"},
+            "candidate_facts": {"type": "array"},
+        },
+        "required": [
+            "tieu_chi_id",
+            "giai_thich",
+            "checked_conditions",
+            "missing_conditions",
+            "proposed_finding",
+            "verification_requirements",
+            "evidence",
+            "external_evidence_ids",
+            "candidate_facts",
+        ],
+    }
+    sys_msg = (
+        "Rules.\n\nYou MUST return ONLY a valid JSON object strictly matching "
+        f"the requested schema:\n{json.dumps(old_schema)}\n"
+        "Do not include any explanation or markdown formatting."
+    )
+    old_asst = {
+        "tieu_chi_id": "TC_1",
+        "giai_thich": "Co dieu khoan.",
+        "checked_conditions": ["C1"],
+        "missing_conditions": [],
+        "proposed_finding": "SATISFIED",
+        "verification_requirements": [],
+        "evidence": [{"doan_id": "D1", "trich_dan": "abc", "ky_tu_bat_dau": 0, "quote_id": "Q1"}],
+        "external_evidence_ids": [],
+        "candidate_facts": [],
+    }
+    rec = {
+        "messages": [
+            {"role": "system", "content": sys_msg},
+            {"role": "user", "content": "{}"},
+            {"role": "assistant", "content": json.dumps(old_asst)},
+        ],
+        "metadata": {"task": "semantic", "finding": "SATISFIED"},
+    }
+    out = to_evidence_first_record(rec)
+    parsed_asst = json.loads(out["messages"][2]["content"])
+    assert tuple(parsed_asst.keys()) == EVIDENCE_FIRST_SEMANTIC_KEYS
+    SemanticProposal.model_validate(parsed_asst)
+
+    # Embedded system schema must also be reordered to evidence-first.
+    new_sys = out["messages"][0]["content"]
+    raw_sch = new_sys.split("the requested schema:\n", 1)[1].split(
+        "\nDo not include any explanation", 1
+    )[0]
+    parsed_sch = json.loads(raw_sch)
+    assert tuple(parsed_sch["properties"].keys()) == EVIDENCE_FIRST_SEMANTIC_KEYS
+    assert tuple(parsed_sch["required"]) == EVIDENCE_FIRST_SEMANTIC_KEYS
