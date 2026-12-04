@@ -393,7 +393,8 @@ _PURPOSE_HOME = re.compile(
     r"|Sử\s+d(?:ụ|u\s*/)ng\s+(?:Căn\s+hộ|nhà\s+ở)[^.\n;]{0,45}(?:đúng\s+m(?:ụ|u\s*/)c\s+đích\s+|vào\s+m(?:ụ|u\s*/)c\s+đích\s+|chỉ\s+)?để\s+ở"
     r"|m(?:ụ|u\s*/)c\s+đích\s+sử\s+d(?:ụ|u\s*/)ng[^.\n;]{0,65}để\s+ở"
     r"|(?:căn\s+hộ|nhà\s+ở)\s+(?:được\s+)?(?:dùng|sử\s+d(?:ụ|u\s*/)ng)\s+(?:vào\s+m(?:ụ|u\s*/)c\s+đích\s+|chỉ\s+)?để\s+ở"
-    r"|phục\s+vụ\s+(?:m(?:ụ|u\s*/)c\s+đích|nhu\s+cầu)\s+(?:sinh\s+hoạt\s+)?để\s+ở",
+    r"|phục\s+vụ\s+(?:m(?:ụ|u\s*/)c\s+đích|nhu\s+cầu)\s+(?:sinh\s+hoạt\s+)?để\s+ở"
+    r"|nhằm\s+m(?:ụ|u\s*/)c\s+đích\s+(?:sinh\s+hoạt\s+)?để\s+ở",
     re.I,
 )
 _PURPOSE_NON_RESIDENTIAL = re.compile(

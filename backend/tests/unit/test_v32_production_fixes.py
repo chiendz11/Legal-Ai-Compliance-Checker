@@ -128,6 +128,15 @@ def test_risk_routing_requires_lexical_grounding_within_explicit_topic():
             risk_kind="UNILATERAL_POWER",
         ),
         FlaggedClause(
+            doan_id="D_CONFLICT",
+            page_start=8,
+            page_end=8,
+            chunk_order=8,
+            summary="Phụ lục thay thế điều khoản thanh toán đợt cuối.",
+            topic="LIABILITY_AND_EXEMPTION",
+            risk_kind="CONFLICT_OR_OVERRIDE",
+        ),
+        FlaggedClause(
             doan_id="D_RENOV",
             page_start=12,
             page_end=12,
@@ -199,6 +208,31 @@ def test_profile_extractor_residential_purpose_and_commercial_exclusion():
     res_profile = extract_profile(res_chunks, hop_dong_id="HD_RES", version="1.0")
     assert res_profile.profile.muc_dich_su_dung_can_ho == "DE_O"
     assert res_profile.profile.muc_dich_giao_dich == "TIEU_DUNG_KHONG_THUONG_MAI"
+
+    # Statutory Vietnamese Law on Housing definition ("nhằm mục đích để ở") must also resolve.
+    stat_text = (
+        "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ\n"
+        "BÊN BÁN: CÔNG TY TNHH BẤT ĐỘNG SẢN ABC\n"
+        "Họ tên bên mua: Lê Văn C\n"
+        "Căn hộ là không gian khép kín theo thiết kế đã được phê duyệt nhằm mục đích để ở."
+    )
+    stat_chunks = [
+        ChunkRecord(
+            doan_id="D1",
+            hop_dong_id="HD_STAT",
+            thu_tu=1,
+            section_path="Dieu 1",
+            page_start=1,
+            page_end=1,
+            global_start=0,
+            global_end=len(stat_text),
+            noi_dung=stat_text,
+            sha256="3" * 64,
+        )
+    ]
+    stat_profile = extract_profile(stat_chunks, hop_dong_id="HD_STAT", version="1.0")
+    assert stat_profile.profile.muc_dich_su_dung_can_ho == "DE_O"
+    assert stat_profile.profile.muc_dich_giao_dich == "TIEU_DUNG_KHONG_THUONG_MAI"
 
     comm_text = (
         "HỢP ĐỒNG MUA BÁN CĂN HỘ\n"
