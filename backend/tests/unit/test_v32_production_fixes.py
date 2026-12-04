@@ -454,3 +454,70 @@ def test_evidence_first_schema_and_sft_reordering():
     parsed_sch = json.loads(raw_sch)
     assert tuple(parsed_sch["properties"].keys()) == EVIDENCE_FIRST_SEMANTIC_KEYS
     assert tuple(parsed_sch["required"]) == EVIDENCE_FIRST_SEMANTIC_KEYS
+
+
+def test_consistency_signal_scope_isolation_and_placeholder_detection():
+    from legal_checker.modules.compliance.consistency_context import (
+        _criterion_matches_signal,
+        _detect_selected_placeholders,
+    )
+
+    # PAYMENT_GCN_CONFLICT must NOT bleed into area-tolerance, delivery-cost, or handover-refusal.
+    assert _criterion_matches_signal("PAYMENT_GCN_CONFLICT", "Lịch thanh toán trước cấp GCN")
+    assert not _criterion_matches_signal(
+        "PAYMENT_GCN_CONFLICT", "Tỷ lệ sai lệch diện tích thông thủy của căn hộ"
+    )
+    assert not _criterion_matches_signal(
+        "PAYMENT_GCN_CONFLICT", "Chi phí vận chuyển và chi phí giao nhận tài sản"
+    )
+    assert not _criterion_matches_signal(
+        "PAYMENT_GCN_CONFLICT", "Quyền từ chối nhận căn hộ khi chưa đủ điều kiện"
+    )
+
+    # LOCATION_OR_JURISDICTION_CONFLICT must NOT fire on every criterion mentioning "căn hộ".
+    assert _criterion_matches_signal(
+        "LOCATION_OR_JURISDICTION_CONFLICT", "Địa điểm dự án và thửa đất"
+    )
+    assert not _criterion_matches_signal(
+        "LOCATION_OR_JURISDICTION_CONFLICT", "Nội dung đầy đủ về quyền bảo hành căn hộ"
+    )
+
+    # TIMELINE_CONFLICT must NOT bleed into warranty term ("thời hạn bảo hành") or late payment.
+    assert _criterion_matches_signal("TIMELINE_CONFLICT", "Thời hạn bàn giao căn hộ dự kiến")
+    assert not _criterion_matches_signal(
+        "TIMELINE_CONFLICT", "Thời hạn bảo hành nhà chung cư tối thiểu 60 tháng"
+    )
+
+    # Unfilled placeholder detection in selected chunks.
+    selected = {
+        "D1": SimpleNamespace(
+            doan_id="D1",
+            page_start=3,
+            noi_dung="Điều 8.2: Số ngày chậm bàn giao tối đa: [●] ngày.\nMức phạt: ...... %.",
+        ),
+        "D2": SimpleNamespace(
+            doan_id="D2",
+            page_start=4,
+            noi_dung="Điều 9.1: Thời hạn bảo hành là 60 tháng kể từ ngày nghiệm thu.",
+        ),
+    }
+    hits = _detect_selected_placeholders(selected)
+    assert len(hits) == 2
+    assert all(h["doan_id"] == "D1" for h in hits)
+
+
+def test_dpo_select_best_rejected_prefers_valid_json_wrong_verdict():
+    from scripts.build_c07_dpo_pairs import select_best_rejected
+
+    good = json.dumps({"proposed_finding": "UNKNOWN", "evidence": [], "giai_thich": "Thiếu."})
+    wrong = json.dumps({"proposed_finding": "SATISFIED", "evidence": [], "giai_thich": "Đủ."})
+    broken = "{not valid json"
+
+    rej, trans = select_best_rejected("semantic", "UNKNOWN", [broken, good, wrong])
+    assert rej == wrong
+    assert trans == "UNKNOWN->SATISFIED"
+
+    # All correct -> no DPO pair emitted.
+    rej2, trans2 = select_best_rejected("semantic", "UNKNOWN", [good, good])
+    assert rej2 is None
+    assert trans2 == "ALL_CORRECT"

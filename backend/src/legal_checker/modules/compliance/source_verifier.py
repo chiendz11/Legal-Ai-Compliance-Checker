@@ -231,14 +231,20 @@ def _verify_draft_content(
     if bound:
         record.facts["condition_triggered"] = True
     record.gates.source_verified = _is_source_verified(criterion, knowledge)
-    if criterion["tieu_chi_id"] == "TC_PV_HYC053_01" and all(
-        name in sources for name in ("warranty_months", "warranty_unit", "warranty_start")
-    ):
+    if all(name in sources for name in ("warranty_months", "warranty_unit", "warranty_start")):
         from legal_checker.modules.compliance.decision_rules import load_decision_rule
 
         _, conditions, issues = load_decision_rule(criterion["tieu_chi_id"], "SATISFIED", knowledge)
         numeric = conditions.get("numeric_rule") or {}
-        if not issues and "warranty_min_months" in numeric:
+        if (
+            not issues
+            and "warranty_min_months" in numeric
+            and (
+                criterion["tieu_chi_id"] == "TC_PV_HYC053_01"
+                or profile.profile.la_nha_xay_moi is True
+                or profile.profile.ben_ban_la_chu_dau_tu is True
+            )
+        ):
             record.facts["numeric_scope"] = numeric["scope"]
     exceptions, record.gates.exceptions_resolved = _resolve_exceptions(
         criterion,

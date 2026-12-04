@@ -553,15 +553,31 @@ def _cross_clause_signals(
 def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
     folded = fold(criterion_text)
     if signal_type == "TIMELINE_CONFLICT":
-        return any(k in folded for k in ("ban giao", "tien do", "thoi han", "cham"))
+        return any(
+            k in folded
+            for k in (
+                "ban giao",
+                "tien do xay dung",
+                "hoan thanh xay dung",
+                "thoi han giao",
+                "cham ban giao",
+                "thoi diem giao",
+            )
+        )
     if signal_type == "LOCATION_OR_JURISDICTION_CONFLICT":
         return any(
             k in folded
-            for k in ("dia diem", "vi tri", "thua dat", "can ho", "du an", "day du", "noi dung")
+            for k in ("dia diem", "vi tri", "thua dat", "du an", "khu dat", "dia chi")
         )
     if signal_type == "PAYMENT_GCN_CONFLICT":
+        if any(
+            ex in folded
+            for ex in ("sai lech dien tich", "chi phi van chuyen", "tu choi nhan", "bao hanh")
+        ):
+            return False
         return any(
-            k in folded for k in ("thanh toan", "giay chung nhan", "gcn", "tien do", "ty le")
+            k in folded
+            for k in ("thanh toan", "giay chung nhan", "gcn", "thu tien", "tra tien", "dot cuoi")
         )
     if signal_type == "PENALTY_RATE_CONFLICT":
         return any(
@@ -706,6 +722,26 @@ def _fact_conflict_matches_criterion(field_name: str, criterion_text: str) -> bo
     return bool(tokens) and all(tok in folded for tok in tokens)
 
 
+def _detect_selected_placeholders(selected: dict[str, Any]) -> list[dict[str, Any]]:
+    """Surface unfilled template placeholders inside retrieved chunks for completeness review."""
+    hits: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for ch in selected.values():
+        for raw_line in (ch.noi_dung or "").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            if _BLANK_LINE_RE.match(raw_line) or _PLACEHOLDER_TOKEN_RE.search(line):
+                key = (ch.doan_id, line[:80])
+                if key in seen:
+                    continue
+                seen.add(key)
+                hits.append(_excerpt(ch, line))
+                if len(hits) >= 6:
+                    return hits
+    return hits
+
+
 def build_consistency_context(
     request,
     profile,
@@ -747,9 +783,11 @@ def build_consistency_context(
 
     doc_index = _build_doc_index(chunks, fact_sheet)
     unattached = _detect_unattached_references(selected, chunks, doc_index=doc_index)
+    selected_placeholders = _detect_selected_placeholders(selected)
     structure_summary = {
         "top_sections": list(doc_index["top_sections"]),
         "unattached_referenced_documents": unattached,
+        "unfilled_placeholders_in_selected_chunks": selected_placeholders,
     }
     signals = doc_index["signals"]
     crit_text = criterion.get("noi_dung", "") or ""

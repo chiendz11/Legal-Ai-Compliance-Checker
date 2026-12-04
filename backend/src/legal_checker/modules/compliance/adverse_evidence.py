@@ -26,8 +26,12 @@ và hậu quả trái predicate/rule hiện tại; phải chỉ rõ IDs của ch
 Nhắc tới quyền/trách nhiệm, Ban quản trị hoặc bên thứ ba không tự chứng minh miễn
 trách nhiệm của bên bán. Không lấy hành vi bên mua làm hành vi bên bán. Viện dẫn luật
 hoặc điều khoản bảo vệ bên mua không tự là điều khoản bị cấm. Ngoại lệ phải được xét.
-Nếu giải thích nói một clause khác mà quote và đoạn gốc không chứa, trả UNSUPPORTED. Chưa
-rõ ngữ cảnh/ngoại lệ sau khi đọc đủ đoạn gốc thì UNCERTAIN. Không tạo quote mới.
+Nếu giải thích nói một clause khác mà quote và đoạn gốc không chứa, trả UNSUPPORTED.
+PHẢI kiểm tra tính đúng phạm vi tiêu chí (criterion scope): nếu quote chỉ nêu bất lợi hoặc
+vi phạm thuộc chủ đề pháp lý KHÁC với predicate hiện tại (ví dụ điều khoản thanh toán/GCN
+hoặc cắt điện nước bị dẫn sang tiêu chí bàn giao, diện tích, bảo hành hoặc chuyển rủi ro)
+thì BẮT BUỘC trả UNSUPPORTED.
+Chưa rõ ngữ cảnh/ngoại lệ sau khi đọc đủ đoạn gốc thì UNCERTAIN. Không tạo quote mới.
 Không trả kết luận tuân thủ thay thế, human_verified, gates hoặc xác nhận pháp lý.
 """
 
