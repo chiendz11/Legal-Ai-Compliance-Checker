@@ -564,8 +564,10 @@ def test_full_document_review_splits_prohibited_clause_into_smaller_batches(
 
 def test_semantic_instructions_disallow_satisfied_on_unfilled_placeholders():
     assert PROMPT_VERSION == "C07_SEMANTIC_V23"
-    assert "REASONING-FIRST" in INSTRUCTIONS
+    assert "EVIDENCE-FIRST" in INSTRUCTIONS
     assert "document_risk_signals" in INSTRUCTIONS
+    assert "unfilled_placeholders_in_selected_chunks" in INSTRUCTIONS
+    assert "DOI_CHIEU_CO_DIEU_KIEN" in INSTRUCTIONS
     assert "mới không đề xuất SATISFIED" in INSTRUCTIONS
     assert "chỉ đánh giá nội dung điều khoản đang xét" in INSTRUCTIONS
     assert "ô trống ở trường điền khác" in INSTRUCTIONS

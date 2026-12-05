@@ -17,9 +17,21 @@ class DocumentPage:
 
 
 @dataclass(frozen=True)
+class DocumentTypography:
+    """Deterministic PDF visual typography & WCAG text-background contrast metrics."""
+
+    body_min_font_size_pt: float
+    median_font_size_pt: float
+    contrast_p05_ratio: float
+    contrast_ok: bool
+    sampled_chars: int
+
+
+@dataclass(frozen=True)
 class DocumentText:
     source_sha256: str
     pages: tuple[DocumentPage, ...]
+    typography: DocumentTypography | None = None
 
 
 class DocumentReader(Protocol):
@@ -137,6 +149,78 @@ def _corruption_score(raw: str, normalized: str) -> int:
     )
 
 
+def _srgb_luminance(color_int: int) -> float:
+    """Compute WCAG 2.1 relative luminance from a 24-bit 0xRRGGBB integer color."""
+
+    def _lin(ch: float) -> float:
+        return ch / 12.92 if ch <= 0.03928 else ((ch + 0.055) / 1.055) ** 2.4
+
+    r = _lin(((color_int >> 16) & 0xFF) / 255.0)
+    g = _lin(((color_int >> 8) & 0xFF) / 255.0)
+    b = _lin((color_int & 0xFF) / 255.0)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _weighted_percentile(weighted_values: list[tuple[float, int]], q: float) -> float:
+    """Character-weighted percentile for deterministic PDF body typography stats."""
+    ordered = sorted(weighted_values, key=lambda item: item[0])
+    total = sum(w for _, w in ordered)
+    target = total * q
+    acc = 0.0
+    for val, w in ordered:
+        acc += w
+        if acc >= target:
+            return val
+    return ordered[-1][0]
+
+
+def _extract_pdf_typography(content: bytes) -> DocumentTypography | None:
+    """Measure PDF body font size (pt) and WCAG text/background contrast via PyMuPDF."""
+    try:
+        import pymupdf
+    except ImportError:
+        return None
+    font_weights: list[tuple[float, int]] = []
+    contrast_weights: list[tuple[float, int]] = []
+    high_contrast_chars = 0
+    total_chars = 0
+    try:
+        with pymupdf.open(stream=content, filetype="pdf") as doc:
+            for page in doc:
+                info = page.get_text("dict")
+                for block in info.get("blocks", ()):
+                    if block.get("type") != 0:
+                        continue
+                    for line in block.get("lines", ()):
+                        for span in line.get("spans", ()):
+                            text = "".join((span.get("text") or "").split())
+                            if len(text) < 2:
+                                continue
+                            size = float(span.get("size") or 0.0)
+                            if size < 4.0:
+                                continue
+                            n = len(text)
+                            color_int = int(span.get("color", 0))
+                            lum = _srgb_luminance(color_int)
+                            ratio = (1.0 + 0.05) / (lum + 0.05)
+                            font_weights.append((size, n))
+                            contrast_weights.append((ratio, n))
+                            total_chars += n
+                            if ratio >= 4.5:
+                                high_contrast_chars += n
+    except Exception:
+        return None
+    if total_chars < MIN_READABLE_CHARS or not font_weights:
+        return None
+    return DocumentTypography(
+        body_min_font_size_pt=round(_weighted_percentile(font_weights, 0.05), 1),
+        median_font_size_pt=round(_weighted_percentile(font_weights, 0.50), 1),
+        contrast_p05_ratio=round(_weighted_percentile(contrast_weights, 0.05), 1),
+        contrast_ok=(high_contrast_chars / total_chars) >= 0.95,
+        sampled_chars=total_chars,
+    )
+
+
 def _pymupdf_page_texts(content: bytes) -> tuple[str, list[str]]:
     import pymupdf
 
@@ -176,4 +260,7 @@ class PdfTextReader:
                 if _is_readable(cand) and (not _is_readable(text) or cand_score < score):
                     text = cand
             pages.append(DocumentPage(idx + 1, text, "TEXT", _is_readable(text)))
-        return DocumentText(hashlib.sha256(content).hexdigest(), tuple(pages))
+        typography = _extract_pdf_typography(content)
+        return DocumentText(
+            hashlib.sha256(content).hexdigest(), tuple(pages), typography=typography
+        )

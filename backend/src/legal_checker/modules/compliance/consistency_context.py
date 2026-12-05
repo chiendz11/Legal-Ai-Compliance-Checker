@@ -107,6 +107,17 @@ _BLANK_LINE_RE = re.compile(
     r"^\s*(?:[-•*+]\s*|\d+[.)]\s*)?[^:\n]{0,60}:\s*(?:[.…_\s-]{3,}|\[[^\]]*\])\s*$"
 )
 _PLACEHOLDER_TOKEN_RE = re.compile(r"\.{3,}|…+|\[[\s._•●-]*\]|\[chưa[^\]]*\]", re.I)
+_TOC_DOT_LEADER_RE = re.compile(r"(?:\.{4,}|…{2,})\s*\d+\s*$")
+_DRAFT_BOILERPLATE_BLANK_RE = re.compile(
+    r"^\s*(?:[-•*+]\s*|\d+[.)]\s*)?"
+    r"(?:đại\s+diện(?:\s+bên\s+(?:bán|mua|cho\s+thuê|thuê))?|"
+    r"ký(?:,\s*|\s+và\s+)?ghi\s+rõ\s+họ(?:\s+và)?\s+tên|"
+    r"họ\s+(?:và\s+)?tên|chức\s+vụ|số\s+(?:cmnd|cccd|hộ\s+chiếu|điện\s+thoại|tài\s+khoản)|"
+    r"điện\s+thoại|fax|email|địa\s+chỉ(?:\s+liên\s+hệ|\s+thường\s+trú)?|"
+    r"tài\s+khoản(?:\s+số)?|mở\s+tại\s+ngân\s+hàng|mã\s+số\s+thuế|"
+    r"người\s+lập|xác\s+nhận(?:\s+của)?|ngày\s*[.…_\s]+\s*tháng\s*[.…_\s]+\s*năm)\b",
+    re.I,
+)
 _PENALTY_CLAUSE_RE = re.compile(
     r"\b(?:phat\s+vi\s+pham|muc\s+phat|chiu\s+phat|phat\s+hop\s+dong|"
     r"don\s+phuong\s+cham\s+dut|phat\s+cham\s+dut)\b"
@@ -723,13 +734,17 @@ def _fact_conflict_matches_criterion(field_name: str, criterion_text: str) -> bo
 
 
 def _detect_selected_placeholders(selected: dict[str, Any]) -> list[dict[str, Any]]:
-    """Surface unfilled template placeholders inside retrieved chunks for completeness review."""
+    """Surface substantive unfilled placeholders in retrieved chunks (skip TOC/signature)."""
     hits: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     for ch in selected.values():
         for raw_line in (ch.noi_dung or "").splitlines():
             line = raw_line.strip()
-            if not line:
+            if (
+                not line
+                or _TOC_DOT_LEADER_RE.search(line)
+                or _DRAFT_BOILERPLATE_BLANK_RE.match(line)
+            ):
                 continue
             if _BLANK_LINE_RE.match(raw_line) or _PLACEHOLDER_TOKEN_RE.search(line):
                 key = (ch.doan_id, line[:80])

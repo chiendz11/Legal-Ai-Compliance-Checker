@@ -543,3 +543,130 @@ def test_dpo_rpo_decoupled_gradient_exact_equivalence():
     assert abs(g_pc_exact - w_chosen) < 1e-6
     assert abs(g_pr_exact - w_rejected) < 1e-6
     assert hit in (0.0, 1.0)
+
+
+def test_detect_selected_placeholders_skips_toc_and_signature_boilerplate():
+    from legal_checker.modules.compliance.consistency_context import _detect_selected_placeholders
+
+    selected = {
+        "D1": SimpleNamespace(
+            doan_id="D1",
+            page_start=1,
+            noi_dung=(
+                "Điều 1. Giải thích từ ngữ ..................... 3\n"
+                "Đại diện Bên bán: .........................\n"
+                "Họ và tên: ................................\n"
+                "Ký, ghi rõ họ tên: ......................\n"
+                "Điều 12.1: Tỷ lệ phạt vi phạm hợp đồng: ...... %.\n"
+                "Điều 19.1: Hợp đồng có hiệu lực kể từ ngày [●].\n"
+            ),
+        )
+    }
+    hits = _detect_selected_placeholders(selected)
+    quotes = [h["quote"] for h in hits]
+    assert len(hits) == 2
+    assert any("phạt vi phạm" in q for q in quotes)
+    assert any("hiệu lực" in q for q in quotes)
+    assert not any("Giải thích từ ngữ" in q or "Đại diện" in q or "Họ và tên" in q for q in quotes)
+
+
+def test_compact_package_preserves_unfilled_placeholders_and_unattached():
+    from legal_checker.modules.compliance.llm_observations import _compact_source_view
+
+    pkg = {
+        "criterion": {"tieu_chi_id": "TC_TEST_01"},
+        "document_structure_summary": {
+            "top_sections": ["Dieu 1"],
+            "unattached_referenced_documents": ["Phụ lục 02"],
+            "unfilled_placeholders_in_selected_chunks": [
+                {"doan_id": "D1", "page_start": 2, "quote": "Mức phạt: ...... %"}
+            ],
+        },
+    }
+    compact = _compact_source_view(pkg, {})
+    dss = compact["document_structure_summary"]
+    assert dss["unattached_referenced_documents"] == ["Phụ lục 02"]
+    assert len(dss["unfilled_placeholders_in_selected_chunks"]) == 1
+
+    # Also preserved when ONLY unfilled_placeholders_in_selected_chunks is present.
+    pkg_only_ph = {
+        "criterion": {"tieu_chi_id": "TC_TEST_02"},
+        "document_structure_summary": {
+            "top_sections": ["Dieu 1"],
+            "unattached_referenced_documents": [],
+            "unfilled_placeholders_in_selected_chunks": [
+                {"doan_id": "D2", "page_start": 3, "quote": "Ngày hiệu lực: [●]"}
+            ],
+        },
+    }
+    compact2 = _compact_source_view(pkg_only_ph, {})
+    assert "unfilled_placeholders_in_selected_chunks" in compact2["document_structure_summary"]
+    assert "unattached_referenced_documents" not in compact2["document_structure_summary"]
+
+
+def test_pdf_typography_extraction_and_profile_facts_grounding():
+    pymupdf = pytest.importorskip("pymupdf")
+    from legal_checker.modules.documents.chunker import chunk_document
+    from legal_checker.modules.documents.parser import PdfTextReader
+    from legal_checker.modules.documents.profile_extractor import extract_profile
+
+    def _make_pdf(font_size: float, rgb: tuple[float, float, float]) -> bytes:
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text(
+            (72, 72),
+            "HOP DONG MUA BAN CAN HO CHUNG CU\n"
+            "Dieu 1. Gia ban can ho va tien do thanh toan theo quy dinh phap luat.\n"
+            "Dieu 2. Quyen va nghia vu cua Ben Ban va Ben Mua trong giao dich nha o.",
+            fontsize=font_size,
+            color=rgb,
+        )
+        data = doc.tobytes()
+        doc.close()
+        return data
+
+    # High-contrast 13pt black-on-white PDF
+    dark_pdf = _make_pdf(13.0, (0.0, 0.0, 0.0))
+    doc_dark = PdfTextReader().extract(dark_pdf, "application/pdf")
+    assert doc_dark.typography is not None
+    assert doc_dark.typography.body_min_font_size_pt >= 12.5
+    assert doc_dark.typography.median_font_size_pt >= 12.5
+    assert doc_dark.typography.contrast_ok is True
+    assert doc_dark.typography.contrast_p05_ratio >= 20.0
+
+    chunks = chunk_document(doc_dark, hop_dong_id="HD_TYPO", version="v1", max_chars=3000)
+    prof = extract_profile(
+        chunks, hop_dong_id="HD_TYPO", version="v1", typography=doc_dark.typography
+    )
+    facts_by_name = {f.ten_truong: f for f in prof.facts}
+    ev_by_id = {e.bang_chung_id: e for e in prof.evidence}
+    chunk_by_id = {c.doan_id: c for c in chunks}
+    assert facts_by_name["pdf_text_background_contrast_ok"].gia_tri_chuan_json is True
+    assert float(facts_by_name["pdf_body_min_font_size_pt"].gia_tri_chuan_json) >= 12.5
+    for fname in (
+        "pdf_body_min_font_size_pt",
+        "pdf_median_font_size_pt",
+        "pdf_text_background_contrast_ratio",
+        "pdf_text_background_contrast_ok",
+    ):
+        fact = facts_by_name[fname]
+        assert fact.evidence_ids
+        ev = ev_by_id[fact.evidence_ids[0]]
+        ch = chunk_by_id[ev.doan_id]
+        assert ch.noi_dung[ev.ky_tu_bat_dau : ev.ky_tu_ket_thuc] == ev.trich_dan
+
+    # Low-contrast light-gray 10pt PDF
+    faint_pdf = _make_pdf(10.0, (0.8, 0.8, 0.8))
+    doc_faint = PdfTextReader().extract(faint_pdf, "application/pdf")
+    assert doc_faint.typography is not None
+    assert doc_faint.typography.body_min_font_size_pt <= 10.5
+    assert doc_faint.typography.contrast_ok is False
+    assert doc_faint.typography.contrast_p05_ratio < 4.5
+
+
+def test_source_verifier_has_no_hardcoded_warranty_criterion_id():
+    import inspect
+
+    from legal_checker.modules.compliance import source_verifier
+
+    assert "TC_PV_HYC053_01" not in inspect.getsource(source_verifier)

@@ -91,6 +91,7 @@ class PdfDocumentIntelligence:
             hop_dong_id=hop_dong_id,
             version=version,
             complete_draft_source=complete_draft,
+            typography=document.typography,
         )
         semantic_result = None
         if self.semantic is not None:
@@ -132,6 +133,7 @@ class PdfDocumentIntelligence:
                 hop_dong_id=hop_dong_id,
                 version=version,
                 complete_draft_source=complete_draft,
+                typography=document.typography,
             )
             profile = self.semantic.merge(profile, chunks, semantic_result, version)
             citations = extract_citations(chunks, version=version, document=document)

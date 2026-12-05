@@ -240,8 +240,7 @@ def _verify_draft_content(
             not issues
             and "warranty_min_months" in numeric
             and (
-                criterion["tieu_chi_id"] == "TC_PV_HYC053_01"
-                or profile.profile.la_nha_xay_moi is True
+                profile.profile.la_nha_xay_moi is True
                 or profile.profile.ben_ban_la_chu_dau_tu is True
             )
         ):

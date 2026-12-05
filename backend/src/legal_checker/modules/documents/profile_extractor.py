@@ -18,6 +18,7 @@ from datetime import date
 from decimal import Decimal
 
 from legal_checker.modules.documents.chunker import ChunkRecord
+from legal_checker.modules.documents.parser import DocumentTypography
 from legal_checker.shared.contracts.document_intelligence import (
     ContractProfile,
     ExtractedFact,
@@ -607,6 +608,7 @@ def extract_profile(
     hop_dong_id: str,
     version: str,
     complete_draft_source: bool = False,
+    typography: DocumentTypography | None = None,
 ) -> ContractProfile:
     b = _Builder(hop_dong_id, version)
     found = _label_candidates(chunks)
@@ -911,6 +913,55 @@ def extract_profile(
         set_field("muc_dich_su_dung_can_ho", "DE_O", [purpose], DERIVED)
         if buyer:
             set_field("muc_dich_giao_dich", "TIEU_DUNG_KHONG_THUONG_MAI", [purpose], DERIVED)
+
+    if typography is not None:
+        anchor_span = next(
+            (
+                Span(ch, m.start(), m.end())
+                for ch in chunks
+                if (m := re.search(r"\S[^\n]{4,120}", ch.noi_dung)) is not None
+            ),
+            None,
+        )
+        if anchor_span is not None:
+            raw_summary = (
+                f"PDF typography ({typography.sampled_chars} chars): "
+                f"body_min={typography.body_min_font_size_pt}pt, "
+                f"median={typography.median_font_size_pt}pt, "
+                f"contrast_p05={typography.contrast_p05_ratio}:1"
+            )
+            b.fact(
+                "pdf_body_min_font_size_pt",
+                str(typography.body_min_font_size_pt),
+                [anchor_span],
+                status=EXTRACTED,
+                method="PDF_TYPOGRAPHY",
+                raw=raw_summary,
+            )
+            b.fact(
+                "pdf_median_font_size_pt",
+                str(typography.median_font_size_pt),
+                [anchor_span],
+                status=EXTRACTED,
+                method="PDF_TYPOGRAPHY",
+                raw=raw_summary,
+            )
+            b.fact(
+                "pdf_text_background_contrast_ratio",
+                str(typography.contrast_p05_ratio),
+                [anchor_span],
+                status=EXTRACTED,
+                method="PDF_TYPOGRAPHY",
+                raw=raw_summary,
+            )
+            b.fact(
+                "pdf_text_background_contrast_ok",
+                typography.contrast_ok,
+                [anchor_span],
+                status=EXTRACTED,
+                method="PDF_TYPOGRAPHY",
+                raw=raw_summary,
+            )
 
     # --- 3. Mốc thời gian: chỉ mốc có bằng chứng mới được dùng để phân giải
     facts_by_name = {f.ten_truong: f for f in b.facts}
