@@ -48,6 +48,26 @@ class FallbackModelLlmClient:
         if not model_settings:
             raise ValueError("FallbackModelLlmClient requires at least one model configuration")
         self._model_settings = list(model_settings)
+        # Assign unique internal slot IDs so multiple API keys can serve the same model
+        # with independent per-key rate-limit/quota cooldowns and round-robin lanes.
+        model_counts = Counter(s.model for s in self._model_settings)
+        provider_key_index: dict[tuple[str, str], int] = {}
+        provider_key_counts: Counter[str] = Counter()
+        for s in self._model_settings:
+            pk = (s.provider, s.api_key)
+            if pk not in provider_key_index:
+                provider_key_counts[s.provider] += 1
+                provider_key_index[pk] = provider_key_counts[s.provider]
+        self._slot_ids: list[str] = []
+        self._settings_by_slot: dict[str, OpenAISettings] = {}
+        self._lane_by_slot: dict[str, str] = {}
+        for s in self._model_settings:
+            kidx = provider_key_index[(s.provider, s.api_key)]
+            slot_id = s.model if model_counts[s.model] == 1 else f"{s.model}#k{kidx}"
+            lane = s.provider if provider_key_counts[s.provider] == 1 else f"{s.provider}#k{kidx}"
+            self._slot_ids.append(slot_id)
+            self._settings_by_slot[slot_id] = s
+            self._lane_by_slot[slot_id] = lane
         self._settings_by_model = {s.model: s for s in self._model_settings}
         self.settings = self._model_settings[0]
         self.rate_limit_cooldown_seconds = rate_limit_cooldown_seconds
@@ -63,10 +83,17 @@ class FallbackModelLlmClient:
             else (httpx.Client(follow_redirects=False) if clients_by_model is None else None)
         )
         if clients_by_model is not None:
-            self._clients = {s.model: clients_by_model[s.model] for s in self._model_settings}
+            self._clients = {
+                slot_id: (
+                    clients_by_model[slot_id]
+                    if slot_id in clients_by_model
+                    else clients_by_model[s.model]
+                )
+                for slot_id, s in zip(self._slot_ids, self._model_settings, strict=True)
+            }
         else:
             self._clients = {
-                s.model: OpenAIResponsesClient(
+                slot_id: OpenAIResponsesClient(
                     s,
                     audit_sink,
                     http_client=self._http,
@@ -74,15 +101,13 @@ class FallbackModelLlmClient:
                     monotonic=monotonic,
                     module=module,
                 )
-                for s in self._model_settings
+                for slot_id, s in zip(self._slot_ids, self._model_settings, strict=True)
             }
         self._cooldown_until: dict[str, float] = {}
         self._consecutive_failures: Counter[str] = Counter()
         self._disabled: set[str] = set()
         self._rotate_providers = bool(rotate_providers)
-        self._provider_order: list[str] = list(
-            dict.fromkeys(s.provider for s in self._model_settings)
-        )
+        self._lane_order: list[str] = list(dict.fromkeys(self._lane_by_slot.values()))
         self._provider_cursor = 0
         self.attempts_by_model: Counter[str] = Counter()
         self.successes_by_model: Counter[str] = Counter()
@@ -142,7 +167,8 @@ class FallbackModelLlmClient:
 
     def stats(self) -> dict[str, Any]:
         return {
-            "models": [s.model for s in self._model_settings],
+            "models": list(dict.fromkeys(s.model for s in self._model_settings)),
+            "lanes": list(self._lane_order),
             "disabled": sorted(self._disabled),
             "attempts_by_model": dict(self.attempts_by_model),
             "successes_by_model": dict(self.successes_by_model),
@@ -151,42 +177,40 @@ class FallbackModelLlmClient:
         }
 
     def _pick_ready_model(self, active: list[str], now: float) -> str | None:
-        """Select highest-priority ready model, optionally round-robin across providers."""
-        ready_models = [m for m in active if now >= self._cooldown_until.get(m, 0.0)]
-        if not ready_models:
+        """Select highest-priority ready slot, optionally round-robin across provider/key lanes."""
+        ready_slots = [sid for sid in active if now >= self._cooldown_until.get(sid, 0.0)]
+        if not ready_slots:
             return None
-        if not self._rotate_providers or len(self._provider_order) < 2:
-            return ready_models[0]
-        by_provider: dict[str, str] = {}
-        for m in ready_models:
-            prov = self._settings_by_model[m].provider
-            if prov not in by_provider:
-                by_provider[prov] = m
-        if len(by_provider) == 1:
-            chosen = next(iter(by_provider.values()))
-            prov = self._settings_by_model[chosen].provider
-            self._provider_cursor = (self._provider_order.index(prov) + 1) % len(
-                self._provider_order
-            )
+        if not self._rotate_providers or len(self._lane_order) < 2:
+            return ready_slots[0]
+        by_lane: dict[str, str] = {}
+        for sid in ready_slots:
+            lane = self._lane_by_slot[sid]
+            if lane not in by_lane:
+                by_lane[lane] = sid
+        if len(by_lane) == 1:
+            chosen = next(iter(by_lane.values()))
+            lane = self._lane_by_slot[chosen]
+            self._provider_cursor = (self._lane_order.index(lane) + 1) % len(self._lane_order)
             return chosen
-        n = len(self._provider_order)
+        n = len(self._lane_order)
         for offset in range(n):
             idx = (self._provider_cursor + offset) % n
-            prov = self._provider_order[idx]
-            if prov in by_provider:
+            lane = self._lane_order[idx]
+            if lane in by_lane:
                 self._provider_cursor = (idx + 1) % n
-                return by_provider[prov]
-        return ready_models[0]
+                return by_lane[lane]
+        return ready_slots[0]
 
     def _active_models(self) -> list[str]:
-        return [s.model for s in self._model_settings if s.model not in self._disabled]
+        return [sid for sid in self._slot_ids if sid not in self._disabled]
 
-    def _cooldown_duration(self, model: str, err: LlmClientError) -> float:
+    def _cooldown_duration(self, slot_id: str, err: LlmClientError) -> float:
         if err.code == "QUOTA_EXHAUSTED":
             return max(self.quota_cooldown_seconds, err.retry_after or 0.0)
-        streak = self._consecutive_failures[model] + 1
-        self._consecutive_failures[model] = streak
-        provider = self._settings_by_model[model].provider
+        streak = self._consecutive_failures[slot_id] + 1
+        self._consecutive_failures[slot_id] = streak
+        provider = self._settings_by_slot[slot_id].provider
         if err.code == "RATE_LIMIT":
             if provider == "GROQ" and err.retry_after is not None and err.retry_after <= 60.0:
                 scaled = max(5.0, err.retry_after + 1.0) * (2 ** min(streak - 1, 2))
@@ -218,15 +242,15 @@ class FallbackModelLlmClient:
         waited = 0.0
         last_error: LlmClientError | None = None
         skipped_for_request: set[str] = set()
-        max_iterations = max(4, len(self._model_settings) * 4)
+        max_iterations = max(4, len(self._slot_ids) * 4)
         for _ in range(max_iterations):
             active = [
-                model
-                for model in self._active_models()
-                if model not in skipped_for_request
+                slot_id
+                for slot_id in self._active_models()
+                if slot_id not in skipped_for_request
                 and (
-                    self._settings_by_model[model].max_request_chars is None
-                    or request_chars <= self._settings_by_model[model].max_request_chars
+                    self._settings_by_slot[slot_id].max_request_chars is None
+                    or request_chars <= self._settings_by_slot[slot_id].max_request_chars
                 )
             ]
             if not active:
@@ -235,7 +259,7 @@ class FallbackModelLlmClient:
             now = self._monotonic()
             ready = self._pick_ready_model(active, now)
             if ready is None:
-                earliest = min(self._cooldown_until.get(m, 0.0) for m in active)
+                earliest = min(self._cooldown_until.get(sid, 0.0) for sid in active)
                 wait = max(0.0, earliest - now)
                 if wait <= 0.0:
                     ready = active[0]
@@ -248,7 +272,8 @@ class FallbackModelLlmClient:
                     raise last_error or LlmClientError(
                         "RATE_LIMIT", retryable=True, retry_after=wait
                     )
-            self.attempts_by_model[ready] += 1
+            model_name = self._settings_by_slot[ready].model
+            self.attempts_by_model[model_name] += 1
             try:
                 response = self._clients[ready].complete(
                     context,
@@ -260,7 +285,7 @@ class FallbackModelLlmClient:
                 )
             except LlmClientError as err:
                 last_error = err
-                self.errors_by_model[ready][err.code] += 1
+                self.errors_by_model[model_name][err.code] += 1
                 if err.code in _NON_RETRYABLE_CODES:
                     raise
                 if err.code == "REQUEST_TOO_LARGE":
@@ -287,6 +312,6 @@ class FallbackModelLlmClient:
                 logger.warning("Model %s hit %s; cooling down for %.1fs", ready, err.code, cooldown)
                 continue
             self._consecutive_failures[ready] = 0
-            self.successes_by_model[ready] += 1
+            self.successes_by_model[model_name] += 1
             return response
         raise last_error or LlmClientError("RATE_LIMIT", retryable=True)

@@ -242,6 +242,7 @@ class GeminiFallbackSettings:
     """Multi-model Google AI Studio configuration; secrets never appear in reprs."""
 
     api_key: str = field(repr=False)
+    extra_api_keys: tuple[str, ...] = field(default=(), repr=False)
     models: tuple[str, ...] = DEFAULT_GEMINI_MODELS
     base_url: str = DEFAULT_GEMINI_BASE_URL
     timeout_seconds: float = 90.0
@@ -263,6 +264,20 @@ class GeminiFallbackSettings:
             raise LlmConfigurationError(
                 "GEMINI_API_KEY must contain printable ASCII without spaces"
             )
+        cleaned_extra: list[str] = []
+        seen_keys = {self.api_key}
+        for raw_key in self.extra_api_keys:
+            if not isinstance(raw_key, str) or not raw_key.strip():
+                continue
+            k = raw_key.strip()
+            if any(not 33 <= ord(ch) <= 126 for ch in k):
+                raise LlmConfigurationError(
+                    "GEMINI_API_KEY_FILES must contain printable ASCII keys without spaces"
+                )
+            if k not in seen_keys:
+                seen_keys.add(k)
+                cleaned_extra.append(k)
+        object.__setattr__(self, "extra_api_keys", tuple(cleaned_extra))
         models = tuple(m.strip() for m in self.models if isinstance(m, str) and m.strip())
         if not models or any(
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", m) for m in models
@@ -287,11 +302,15 @@ class GeminiFallbackSettings:
             _int(self.max_output_tokens, "C07_LLM_MAX_OUTPUT_TOKENS", 1, 32768),
         )
 
+    def all_api_keys(self) -> tuple[str, ...]:
+        """Return ordered unique Gemini API keys without exposing them in repr."""
+        return (self.api_key, *self.extra_api_keys)
+
     def per_model_settings(self) -> list[OpenAISettings]:
-        """Build one OpenAISettings per fallback model with max_attempts=1 so router rotates."""
+        """Build one OpenAISettings per (model, key) with max_attempts=1 so router rotates."""
         return [
             OpenAISettings(
-                api_key=self.api_key,
+                api_key=key,
                 model=model,
                 base_url=self.base_url,
                 provider="GEMINI",
@@ -307,17 +326,29 @@ class GeminiFallbackSettings:
                 ),
             )
             for model in self.models
+            for key in self.all_api_keys()
         ]
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None):
-        """Read GEMINI_API_KEY or GEMINI_API_KEY_FILE cleanly from environment."""
+        """Read GEMINI_API_KEY, GEMINI_API_KEY_FILE, or GEMINI_API_KEY_FILES cleanly."""
         if environ is None:
             load_dotenv(PROJECT_ROOT / ".env", override=False)
             environ = os.environ
-        api_key = (environ.get("GEMINI_API_KEY") or "").strip()
-        if not api_key and environ.get("GEMINI_API_KEY_FILE"):
-            api_key = _read_key_file(environ["GEMINI_API_KEY_FILE"])
+        keys: list[str] = []
+        raw_files = (environ.get("GEMINI_API_KEY_FILES") or "").strip()
+        if raw_files:
+            for item in re.split(r"[,;]", raw_files):
+                p = item.strip()
+                if p:
+                    keys.append(_read_key_file(p, "GEMINI_API_KEY_FILES"))
+        single_key = (environ.get("GEMINI_API_KEY") or "").strip()
+        if single_key:
+            keys.append(single_key)
+        elif environ.get("GEMINI_API_KEY_FILE"):
+            keys.append(_read_key_file(environ["GEMINI_API_KEY_FILE"]))
+        api_key = keys[0] if keys else ""
+        extra_api_keys = tuple(keys[1:]) if len(keys) > 1 else ()
         raw_models = environ.get("GEMINI_MODELS")
         models = (
             tuple(m.strip() for m in raw_models.split(",") if m.strip())
@@ -328,6 +359,7 @@ class GeminiFallbackSettings:
         reasoning_effort = None if raw_effort in {"", "default", "off"} else raw_effort
         return cls(
             api_key=api_key,
+            extra_api_keys=extra_api_keys,
             models=models,
             base_url=environ.get("GEMINI_BASE_URL", DEFAULT_GEMINI_BASE_URL),
             timeout_seconds=environ.get("C07_LLM_TIMEOUT_SECONDS", "90"),
@@ -502,18 +534,20 @@ class HybridCloudFallbackSettings:
         has_gemini = bool(
             (environ.get("GEMINI_API_KEY") or "").strip()
             or (environ.get("GEMINI_API_KEY_FILE") or "").strip()
+            or (environ.get("GEMINI_API_KEY_FILES") or "").strip()
         )
         if groq_cfg is None and not has_gemini:
             raise LlmConfigurationError(
                 "ASSESSMENT_LLM=hybrid_cloud requires GROQ_API_KEY(_FILE) or GEMINI_API_KEY(_FILE)"
             )
         combined: list[OpenAISettings] = []
-        seen_models: set[str] = set()
+        seen_slots: set[tuple[str, str, str]] = set()
         if groq_cfg is not None:
             for item in groq_cfg.per_model_settings():
-                if item.model not in seen_models:
+                slot_key = (item.provider, item.model, item.api_key)
+                if slot_key not in seen_slots:
                     combined.append(item)
-                    seen_models.add(item.model)
+                    seen_slots.add(slot_key)
         gemini_primary: GeminiFallbackSettings | None = None
         if has_gemini:
             gem_env = dict(environ)
@@ -526,9 +560,10 @@ class HybridCloudFallbackSettings:
                 gem_env.setdefault("GEMINI_MODELS", ",".join(DEFAULT_GEMINI_TIER1_MODELS))
             gemini_primary = GeminiFallbackSettings.from_env(gem_env)
             for item in gemini_primary.per_model_settings():
-                if item.model not in seen_models:
+                slot_key = (item.provider, item.model, item.api_key)
+                if slot_key not in seen_slots:
                     combined.append(item)
-                    seen_models.add(item.model)
+                    seen_slots.add(slot_key)
             if escalation:
                 # Fallback to stronger medium-effort Gemini Flash-Lite when Flash RPD depletes.
                 lite_specs = [
@@ -541,25 +576,27 @@ class HybridCloudFallbackSettings:
                     ("gemma-4-26b-a4b-it", None),
                 ]
                 for model_name, effort in lite_specs:
-                    if model_name in seen_models:
-                        continue
-                    combined.append(
-                        OpenAISettings(
-                            api_key=gemini_primary.api_key,
-                            model=model_name,
-                            base_url=gemini_primary.base_url,
-                            provider="GEMINI",
-                            api_mode="chat_completions",
-                            timeout_seconds=gemini_primary.timeout_seconds,
-                            max_output_tokens=gemini_primary.max_output_tokens,
-                            max_attempts=1,
-                            max_retry_delay_seconds=gemini_primary.max_retry_delay_seconds,
-                            total_timeout_seconds=gemini_primary.total_timeout_seconds,
-                            min_request_interval_seconds=gemini_primary.min_request_interval_seconds,
-                            reasoning_effort=effort,
+                    for gem_key in gemini_primary.all_api_keys():
+                        slot_key = ("GEMINI", model_name, gem_key)
+                        if slot_key in seen_slots:
+                            continue
+                        combined.append(
+                            OpenAISettings(
+                                api_key=gem_key,
+                                model=model_name,
+                                base_url=gemini_primary.base_url,
+                                provider="GEMINI",
+                                api_mode="chat_completions",
+                                timeout_seconds=gemini_primary.timeout_seconds,
+                                max_output_tokens=gemini_primary.max_output_tokens,
+                                max_attempts=1,
+                                max_retry_delay_seconds=gemini_primary.max_retry_delay_seconds,
+                                total_timeout_seconds=gemini_primary.total_timeout_seconds,
+                                min_request_interval_seconds=gemini_primary.min_request_interval_seconds,
+                                reasoning_effort=effort,
+                            )
                         )
-                    )
-                    seen_models.add(model_name)
+                        seen_slots.add(slot_key)
         ref = gemini_primary or groq_cfg
         assert ref is not None
         raw_rot = (environ.get("HYBRID_ROTATE_PROVIDERS") or "1").strip().lower()

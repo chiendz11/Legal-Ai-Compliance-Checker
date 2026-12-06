@@ -515,3 +515,60 @@ def test_hybrid_provider_round_robin_alternates_groq_and_gemini():
     assert router.complete(CONTEXT, **big).model_version == "gemini-3.6-flash"
     assert router.complete(CONTEXT, **_fake_call_kwargs()).model_version == "openai/gpt-oss-120b"
 
+
+def test_multi_key_gemini_plus_groq_rotates_independently_with_per_key_cooldowns(
+    monkeypatch, tmp_path
+):
+    from legal_checker.shared.llm.config import HybridCloudFallbackSettings
+
+    k1 = tmp_path / "g1.txt"
+    k2 = tmp_path / "g2.txt"
+    gq = tmp_path / "groq.txt"
+    k1.write_text("AQ.SECRET_KEY_ONE", encoding="utf-8")
+    k2.write_text("AQ.SECRET_KEY_TWO", encoding="utf-8")
+    gq.write_text("gsk_SECRET_GROQ", encoding="utf-8")
+
+    cfg = HybridCloudFallbackSettings.from_env(
+        {
+            "GEMINI_API_KEY_FILES": f"{k1},{k2}",
+            "GEMINI_MODELS": "gemini-3.6-flash",
+            "GROQ_API_KEY_FILE": str(gq),
+            "GROQ_MODELS": "openai/gpt-oss-20b",
+        },
+        escalation=False,
+    )
+    assert "AQ.SECRET_KEY_ONE" not in repr(cfg)
+    assert "AQ.SECRET_KEY_TWO" not in repr(cfg)
+    assert len(cfg.model_settings) == 3
+
+    clock = [100.0]
+    stubs = {
+        "openai/gpt-oss-20b": _StubModelClient("openai/gpt-oss-20b", ["gq1", "gq2"]),
+        "gemini-3.6-flash#k1": _StubModelClient(
+            "gemini-3.6-flash",
+            [LlmClientError("RATE_LIMIT", retryable=True, retry_after=30.0)],
+        ),
+        "gemini-3.6-flash#k2": _StubModelClient("gemini-3.6-flash", ["g2_a", "g2_b"]),
+    }
+    router = FallbackModelLlmClient(
+        list(cfg.model_settings),
+        _NullAuditSink(),
+        clients_by_model=stubs,
+        sleep=lambda dt: clock.__setitem__(0, clock[0] + dt),
+        monotonic=lambda: clock[0],
+        rotate_providers=True,
+    )
+    assert router.stats()["lanes"] == ["GROQ", "GEMINI#k1", "GEMINI#k2"]
+    # Call 1 -> GROQ
+    r1 = router.complete(CONTEXT, **_fake_call_kwargs())
+    assert r1.request_id == "req_gq1"
+    # Call 2 -> GEMINI#k1 hits 429 -> immediately falls over to GEMINI#k2 without blocking!
+    r2 = router.complete(CONTEXT, **_fake_call_kwargs())
+    assert r2.request_id == "req_g2_a"
+    # Call 3 -> GROQ again
+    r3 = router.complete(CONTEXT, **_fake_call_kwargs())
+    assert r3.request_id == "req_gq2"
+    # Call 4 -> GEMINI#k1 still cooling, GEMINI#k2 serves cleanly
+    r4 = router.complete(CONTEXT, **_fake_call_kwargs())
+    assert r4.request_id == "req_g2_b"
+

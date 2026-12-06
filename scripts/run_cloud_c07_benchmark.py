@@ -98,6 +98,7 @@ def main():
     parser.add_argument("--selection", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--api-key-file", type=Path, default=None)
+    parser.add_argument("--api-key-files", type=Path, nargs="+", default=None)
     parser.add_argument("--api-key", default=None)
     parser.add_argument("--base-url", default=None)
     parser.add_argument("--groq-api-key-file", type=Path, default=Path(r"C:\DEV\legal-groq.txt"))
@@ -137,6 +138,10 @@ def main():
             or (os.environ.get("OPENAI_API_KEY") if args.base_url else None)
             or _load_api_key(api_key_file)
         )
+    elif args.api_key_files:
+        for p in args.api_key_files:
+            _load_api_key(p)
+        api_key = _load_api_key(args.api_key_files[0])
     else:
         api_key = _load_api_key(api_key_file)
     os.environ.setdefault("LEGAL_CHECKER_ML_DEVICE", "cpu")
@@ -147,7 +152,14 @@ def main():
         os.environ.pop("GROQ_API_KEY", None)
         os.environ.pop("GEMINI_MODELS", None)
         os.environ.pop("GEMINI_ESCALATION_MODELS", None)
-        os.environ["GEMINI_API_KEY_FILE"] = str(api_key_file.resolve())
+        if args.api_key_files:
+            os.environ.pop("GEMINI_API_KEY_FILE", None)
+            os.environ["GEMINI_API_KEY_FILES"] = ",".join(
+                str(p.resolve()) for p in args.api_key_files
+            )
+        else:
+            os.environ.pop("GEMINI_API_KEY_FILES", None)
+            os.environ["GEMINI_API_KEY_FILE"] = str(api_key_file.resolve())
         os.environ["GROQ_API_KEY_FILE"] = str(args.groq_api_key_file.resolve())
         os.environ["GEMINI_REASONING_EFFORT"] = "low"
         os.environ.setdefault("HYBRID_ROTATE_PROVIDERS", "1")
