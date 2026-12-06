@@ -218,8 +218,8 @@ class FallbackModelLlmClient:
             base = self.rate_limit_cooldown_seconds * (2 ** min(streak - 1, 3))
             cap = max(self.quota_cooldown_seconds, err.retry_after or 0.0)
             return min(cap, max(base, err.retry_after or 0.0))
-        base = self.transient_cooldown_seconds * (2 ** min(streak - 1, 2))
-        return min(300.0, max(base, err.retry_after or 0.0))
+        base = self.transient_cooldown_seconds * (2 ** min(streak - 1, 4))
+        return min(600.0, max(base, err.retry_after or 0.0))
 
     def complete(
         self,
@@ -305,7 +305,17 @@ class FallbackModelLlmClient:
                     logger.warning("Disabling unavailable fallback model %s (%s)", ready, err.code)
                     continue
                 cooldown = self._cooldown_duration(ready, err)
-                self._cooldown_until[ready] = self._monotonic() + cooldown
+                until = self._monotonic() + cooldown
+                self._cooldown_until[ready] = until
+                if err.code in {"TIMEOUT", "TEMPORARY_HTTP_ERROR", "CONNECTION_ERROR"}:
+                    # Endpoint/model-level outage affects every API key for the same model;
+                    # cool down sibling keys too so one stalled model never stalls every request.
+                    for sid in self._slot_ids:
+                        if self._settings_by_slot[sid].model == model_name:
+                            skipped_for_request.add(sid)
+                            self._cooldown_until[sid] = max(
+                                self._cooldown_until.get(sid, 0.0), until
+                            )
                 self.cooldown_events.append(
                     {"model": ready, "code": err.code, "cooldown_s": round(cooldown, 2)}
                 )
