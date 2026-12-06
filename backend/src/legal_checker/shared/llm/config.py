@@ -489,6 +489,7 @@ class HybridCloudFallbackSettings:
     transient_cooldown_seconds: float = 30.0
     quota_cooldown_seconds: float = 3600.0
     max_cooldown_wait_seconds: float = 300.0
+    rotate_providers: bool = True
 
     @classmethod
     def from_env(
@@ -561,10 +562,13 @@ class HybridCloudFallbackSettings:
                     seen_models.add(model_name)
         ref = gemini_primary or groq_cfg
         assert ref is not None
+        raw_rot = (environ.get("HYBRID_ROTATE_PROVIDERS") or "1").strip().lower()
+        rotate_providers = raw_rot not in {"0", "false", "no", "off"}
         return cls(
             model_settings=tuple(combined),
             rate_limit_cooldown_seconds=ref.rate_limit_cooldown_seconds,
             transient_cooldown_seconds=ref.transient_cooldown_seconds,
             quota_cooldown_seconds=ref.quota_cooldown_seconds,
             max_cooldown_wait_seconds=ref.max_cooldown_wait_seconds,
+            rotate_providers=rotate_providers,
         )

@@ -383,6 +383,8 @@ class FullDocumentReviewer:
                 chunk_aliases = {f"D{i}": c for i, c in enumerate(group, 1)}
                 combined_checks = []
                 split_aliases = set()
+                isolated_uncertain = 0
+                max_isolated_uncertain = max(2, len(all_criteria) // 10)
                 # Bound output size without omitting a single criterion/chunk cell.
                 # Every subset reads the same source group; the final artifact retains
                 # one complete criterion matrix per source group.
@@ -608,6 +610,30 @@ class FullDocumentReviewer:
                                     split_aliases.update(aliases)
                                     self.adaptive_splits += 1
                                     part = None
+                                    break
+                                if (
+                                    len(all_criteria) > 1
+                                    and isolated_uncertain < max_isolated_uncertain
+                                ):
+                                    # Degrade ONLY this single stubborn criterion to UNCERTAIN
+                                    # (never proves absence) instead of aborting the entire PDF.
+                                    isolated_uncertain += 1
+                                    only_id = next(iter(aliases.values()))
+                                    part = DocumentReviewPart(
+                                        batch_id=f"B{index}",
+                                        read_chunk_ids=[c.doan_id for c in group],
+                                        checks=[
+                                            DocumentReviewCheck(
+                                                tieu_chi_id=only_id,
+                                                assessment="UNCERTAIN",
+                                                explanation=(
+                                                    "DOCUMENT_REVIEW_TILE_UNCERTAIN: "
+                                                    f"{str(error)[:160]}"
+                                                ),
+                                                candidate_chunk_ids=[],
+                                            )
+                                        ],
+                                    )
                                     break
                                 raise LlmClientError("DOCUMENT_REVIEW_INVALID_MATRIX") from None
                     if part is None:

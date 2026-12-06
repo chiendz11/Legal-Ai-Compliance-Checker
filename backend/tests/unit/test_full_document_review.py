@@ -4,6 +4,9 @@ import hashlib
 import json
 
 import pytest
+from test_criterion_reasoner import reasoning_case as reasoning_case
+from test_source_verifier import inputs, scenario
+
 from legal_checker.modules.compliance.criterion_reasoner import reason
 from legal_checker.modules.compliance.document_review import FullDocumentReviewer
 from legal_checker.modules.compliance.llm_observations import LLMObservationProvider
@@ -12,8 +15,6 @@ from legal_checker.modules.retrieval.coverage import add_review_candidates
 from legal_checker.shared.contracts.document_review import DocumentReviewArtifact
 from legal_checker.shared.llm.types import LlmClientError, LlmResponse
 from legal_checker.shared.storage.artifacts import store_bytes
-from test_criterion_reasoner import reasoning_case as reasoning_case
-from test_source_verifier import inputs, scenario
 
 
 class MatrixClient:
@@ -664,4 +665,59 @@ def test_local_condition_ds418_recovers_from_false_fdr_absent_when_penalty_claus
     )
     assert no_penalty_bundle.decisions["TC_PV_DS418_01"]["assessment"] == "ABSENT"
     assert no_penalty_bundle.verifications[0].local_applicability == "NO_MATCH"
+
+
+def test_full_document_review_isolates_single_stubborn_criterion_without_aborting_pdf(
+    tmp_path, reasoning_case
+):
+    knowledge, request, ctx, profile, coverage, records = prepare(tmp_path, reasoning_case)
+    c1 = dict(knowledge.criteria["CRITERION_1"])
+    c2 = {**c1, "tieu_chi_id": "CRITERION_2", "noi_dung": "Tiêu chí số 2 kiểm tra độc lập."}
+    knowledge.criteria["CRITERION_2"] = c2
+    knowledge.tables["tieu_chi_kiem_tra"] = [c1, c2]
+    extra_rules = [
+        {**r, "tieu_chi_id": "CRITERION_2"}
+        for r in knowledge.tables["quy_tac_quyet_dinh"]
+        if r["tieu_chi_id"] == "CRITERION_1"
+    ]
+    knowledge.tables["quy_tac_quyet_dinh"] = [
+        *knowledge.tables["quy_tac_quyet_dinh"],
+        *extra_rules,
+    ]
+    records.append(records[0].model_copy(update={"tieu_chi_id": "CRITERION_2"}))
+
+    class _StubbornSecondCriterionClient:
+        def complete(self, context, *, payload, **kwargs):
+            aliases = [c["criterion_alias"] for c in payload["criteria"]]
+            chunk_ids = [c["chunk_alias"] for c in payload["chunks"]]
+            if "C2" in aliases:
+                return LlmResponse("not valid json {{{", "stub", "r_bad", 10, 5)
+            body = {
+                "batch_id": payload["batch_id"],
+                "reviewed_chunks": chunk_ids,
+                "checks": [
+                    {
+                        "criterion_alias": a,
+                        "assessment": "ABSENT",
+                        "explanation": "Không có điều khoản cấm.",
+                        "candidate_chunk_aliases": [],
+                    }
+                    for a in aliases
+                ],
+            }
+            return LlmResponse(json.dumps(body, ensure_ascii=False), "stub", "r_ok", 10, 5)
+
+    bundle = FullDocumentReviewer(_StubbornSecondCriterionClient(), tmp_path).review(
+        ctx,
+        profile,
+        request.payload.requirements,
+        request.payload.chunks,
+        knowledge,
+        records,
+        coverage,
+    )
+    assert bundle is not None
+    by_tc = {v.tieu_chi_id: v for v in bundle.verifications}
+    assert by_tc["CRITERION_1"].gates.absence_verified is True
+    assert by_tc["CRITERION_2"].gates.absence_verified is False
 

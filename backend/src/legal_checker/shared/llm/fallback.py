@@ -43,6 +43,7 @@ class FallbackModelLlmClient:
         sleep=time.sleep,
         monotonic=time.monotonic,
         module: str = "COMPLIANCE",
+        rotate_providers: bool = False,
     ):
         if not model_settings:
             raise ValueError("FallbackModelLlmClient requires at least one model configuration")
@@ -78,6 +79,11 @@ class FallbackModelLlmClient:
         self._cooldown_until: dict[str, float] = {}
         self._consecutive_failures: Counter[str] = Counter()
         self._disabled: set[str] = set()
+        self._rotate_providers = bool(rotate_providers)
+        self._provider_order: list[str] = list(
+            dict.fromkeys(s.provider for s in self._model_settings)
+        )
+        self._provider_cursor = 0
         self.attempts_by_model: Counter[str] = Counter()
         self.successes_by_model: Counter[str] = Counter()
         self.errors_by_model: dict[str, Counter[str]] = defaultdict(Counter)
@@ -121,6 +127,7 @@ class FallbackModelLlmClient:
             max_cooldown_wait_seconds=settings.max_cooldown_wait_seconds,
             http_client=http_client,
             module=module,
+            rotate_providers=settings.rotate_providers,
         )
 
     def close(self) -> None:
@@ -142,6 +149,34 @@ class FallbackModelLlmClient:
             "errors_by_model": {m: dict(c) for m, c in self.errors_by_model.items()},
             "cooldown_events": list(self.cooldown_events),
         }
+
+    def _pick_ready_model(self, active: list[str], now: float) -> str | None:
+        """Select highest-priority ready model, optionally round-robin across providers."""
+        ready_models = [m for m in active if now >= self._cooldown_until.get(m, 0.0)]
+        if not ready_models:
+            return None
+        if not self._rotate_providers or len(self._provider_order) < 2:
+            return ready_models[0]
+        by_provider: dict[str, str] = {}
+        for m in ready_models:
+            prov = self._settings_by_model[m].provider
+            if prov not in by_provider:
+                by_provider[prov] = m
+        if len(by_provider) == 1:
+            chosen = next(iter(by_provider.values()))
+            prov = self._settings_by_model[chosen].provider
+            self._provider_cursor = (self._provider_order.index(prov) + 1) % len(
+                self._provider_order
+            )
+            return chosen
+        n = len(self._provider_order)
+        for offset in range(n):
+            idx = (self._provider_cursor + offset) % n
+            prov = self._provider_order[idx]
+            if prov in by_provider:
+                self._provider_cursor = (idx + 1) % n
+                return by_provider[prov]
+        return ready_models[0]
 
     def _active_models(self) -> list[str]:
         return [s.model for s in self._model_settings if s.model not in self._disabled]
@@ -198,7 +233,7 @@ class FallbackModelLlmClient:
                 fallback_code = "REQUEST_TOO_LARGE" if skipped_for_request else "MODEL_NOT_FOUND"
                 raise last_error or LlmClientError(fallback_code)
             now = self._monotonic()
-            ready = next((m for m in active if now >= self._cooldown_until.get(m, 0.0)), None)
+            ready = self._pick_ready_model(active, now)
             if ready is None:
                 earliest = min(self._cooldown_until.get(m, 0.0) for m in active)
                 wait = max(0.0, earliest - now)

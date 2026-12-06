@@ -150,9 +150,10 @@ def main():
         os.environ["GEMINI_API_KEY_FILE"] = str(api_key_file.resolve())
         os.environ["GROQ_API_KEY_FILE"] = str(args.groq_api_key_file.resolve())
         os.environ["GEMINI_REASONING_EFFORT"] = "low"
-        os.environ["GROQ_MAX_REQUEST_CHARS"] = "22000"
-        os.environ["GROQ_MAX_OUTPUT_TOKENS"] = "750"
-        os.environ["GROQ_MIN_REQUEST_INTERVAL_SECONDS"] = "2.1"
+        os.environ.setdefault("HYBRID_ROTATE_PROVIDERS", "1")
+        os.environ.setdefault("GROQ_MAX_REQUEST_CHARS", "30000")
+        os.environ.setdefault("GROQ_MAX_OUTPUT_TOKENS", "1536")
+        os.environ.setdefault("GROQ_MIN_REQUEST_INTERVAL_SECONDS", "2.1")
         os.environ["C07_LLM_TIMEOUT_SECONDS"] = str(llm_timeout)
         os.environ["C07_LLM_TOTAL_TIMEOUT_SECONDS"] = str(min(600.0, max(240.0, llm_timeout * 3.0)))
         os.environ["C07_LLM_MIN_REQUEST_INTERVAL_SECONDS"] = "1.0"

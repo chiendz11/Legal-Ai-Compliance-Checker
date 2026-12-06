@@ -475,4 +475,43 @@ def test_gemma4_thought_stripping_and_lower_tier_model_settings(monkeypatch, tmp
         assert by_model["gemini-4-hydrogen"].reasoning_effort == "low"
         assert by_model["gemma-4-31b-it"].reasoning_effort is None
         assert by_model["gemma-4-26b-a4b-it"].reasoning_effort is None
+        assert hybrid_cfg.rotate_providers is True
+
+
+def test_hybrid_provider_round_robin_alternates_groq_and_gemini():
+    from legal_checker.shared.llm.config import OpenAISettings
+
+    clock = [100.0]
+    groq_120 = OpenAISettings(
+        api_key="gsk_TEST",
+        model="openai/gpt-oss-120b",
+        provider="GROQ",
+        max_request_chars=1200,
+    )
+    gem_flash = OpenAISettings(
+        api_key="AQ.TEST",
+        model="gemini-3.6-flash",
+        provider="GEMINI",
+    )
+    groq_stub = _StubModelClient("openai/gpt-oss-120b", ["g1", "g2", "g3"])
+    gem_stub = _StubModelClient("gemini-3.6-flash", ["m1", "m2", "m3"])
+    router = FallbackModelLlmClient(
+        [groq_120, gem_flash],
+        _NullAuditSink(),
+        clients_by_model={"openai/gpt-oss-120b": groq_stub, "gemini-3.6-flash": gem_stub},
+        sleep=lambda dt: clock.__setitem__(0, clock[0] + dt),
+        monotonic=lambda: clock[0],
+        rotate_providers=True,
+    )
+    seq = [router.complete(CONTEXT, **_fake_call_kwargs()).model_version for _ in range(4)]
+    assert seq == [
+        "openai/gpt-oss-120b",
+        "gemini-3.6-flash",
+        "openai/gpt-oss-120b",
+        "gemini-3.6-flash",
+    ]
+    # Oversized payload routes seamlessly to Gemini without breaking round-robin state.
+    big = {**_fake_call_kwargs(), "payload": {"text": "x" * 1400}}
+    assert router.complete(CONTEXT, **big).model_version == "gemini-3.6-flash"
+    assert router.complete(CONTEXT, **_fake_call_kwargs()).model_version == "openai/gpt-oss-120b"
 

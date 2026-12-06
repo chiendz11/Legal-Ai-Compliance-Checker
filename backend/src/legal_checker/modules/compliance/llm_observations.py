@@ -102,7 +102,10 @@ PHÂN LOẠI 4 NHÃN (ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
 3. UNKNOWN (điền missing_conditions): PHẢI trả UNKNOWN (không đánh SATISFIED) nếu:
    (a) Thông số lõi của chính tiêu chí (ngày hiệu lực, kỳ hạn quỹ bảo trì, tiến độ xây dựng,
        % phạt/chênh diện tích, ngày chậm giao/gia hạn, ngân hàng lãi suất, diện tích riêng)
-       bỏ trống (`...`, `……`, `[●]`) ở CẢ thân và Phụ lục, mới không đề xuất SATISFIED;
+       bỏ trống (`...`, `……`, `[●]`) ở CẢ thân và Phụ lục, mới không đề xuất SATISFIED.
+       Lưu ý: unfilled_placeholders_in_selected_chunks chỉ là gợi ý tham khảo — nếu ô trống
+       nằm ở khoản/ý khác trong cùng đoạn không phải thông số lõi của tiêu chí đang xét thì
+       KHÔNG hạ SATISFIED thành UNKNOWN;
    (b) Tài liệu/Phụ lục/Bản vẽ/Bản mô tả vật liệu được dẫn chiếu bị unattached/trống;
    (c) conflicting_c02_facts hoặc cross_clause_consistency_signals có mâu thuẫn chưa xử lý
        trong phạm vi tiêu chí (2 giá bán, hoàn thành sau bàn giao, 2 tỉnh/dự án, 5% GCN vs 100%);
