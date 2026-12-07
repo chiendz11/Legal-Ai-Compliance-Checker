@@ -67,11 +67,15 @@ _GCN_INSTALLMENT_RE = re.compile(
     r"[^.\n]{0,120}?(?:giay\s+chung\s+nhan|\bgcn\b)"
 )
 _FULL_PAY_BEFORE_GCN_RE = re.compile(
-    r"(?:100\s*%[^.\n]{0,120}?(?:giay\s+chung\s+nhan|\bgcn\b)|"
-    r"(?:giay\s+chung\s+nhan|\bgcn\b)[^.\n]{0,120}?100\s*%)"
+    r"(?:(?:100\s*%|toan\s+bo\s+gia\s+(?:ban|tri)|5\s*%\s*(?:con\s+lai|cuoi\s+cung))"
+    r"[\s\S]{0,280}?(?:giay\s+chung\s+nhan|\bgcn\b)|"
+    r"(?:giay\s+chung\s+nhan|\bgcn\b)[\s\S]{0,280}?"
+    r"(?:100\s*%|toan\s+bo\s+gia\s+(?:ban|tri)|5\s*%\s*(?:con\s+lai|cuoi\s+cung)))"
 )
 _DOSSIER_RELEASE_RE = re.compile(
-    r"(?:giao\s+ho\s+so|tu\s+lam\s+thu\s+tuc|thu\s+tuc\s+cap)"
+    r"(?:giao\s+ho\s+so|cung\s+cap\s+(?:ho\s+so|giay\s+to)|"
+    r"tu\s+(?:nguyen\s+)?(?:di\s+lam|thuc\s+hien\s+thu\s+tuc|lam\s+thu\s+tuc)|"
+    r"ho\s+so\s+de\s+nghi\s+cap|thu\s+tuc\s+de\s+nghi\s+cap|thu\s+tuc\s+cap)"
 )
 _ANNEX_REF_RE = re.compile(
     r"\b(ph[uụ]\s+l[uụ]c(?:\s+s[oố])?\s+(?:\d+|[ivxlc]+))"
@@ -441,12 +445,26 @@ def _cross_clause_signals(
                 "type": "PAYMENT_GCN_CONFLICT",
                 "detail": (
                     "Lịch thanh toán giữ lại đợt cuối (5%) tới khi cấp GCN mâu thuẫn với "
-                    "điều khoản yêu cầu thanh toán đủ 100% mới giao hồ sơ làm GCN."
+                    "điều khoản yêu cầu thanh toán đủ 100% / 5% cuối trước khi cấp GCN "
+                    "(khi giao hồ sơ hoặc khi Bên Mua tự làm / bị coi là tự nguyện làm GCN)."
                 ),
                 "excerpts": [_excerpt(installment_hit), _excerpt(prepay_gcn_hit)],
             }
         )
         extra_ids.extend([installment_hit.doan_id, prepay_gcn_hit.doan_id])
+    elif prepay_gcn_hit is not None:
+        signals.append(
+            {
+                "type": "PRE_GCN_FULL_PAYMENT_CONDITION",
+                "detail": (
+                    "Hợp đồng có điều khoản yêu cầu thanh toán đủ 100% / 5% cuối ngay khi "
+                    "giao hồ sơ làm GCN hoặc khi Bên Mua tự làm (hay bị coi là tự nguyện "
+                    "làm) GCN — tức buộc trả vượt 95% trước khi được cấp GCN."
+                ),
+                "excerpts": [_excerpt(prepay_gcn_hit)],
+            }
+        )
+        extra_ids.append(prepay_gcn_hit.doan_id)
 
     # 4. Conflicting breach/termination penalty percentage rates across distinct clauses.
     penalty_rates: dict[Decimal, tuple[Any, str]] = {}
@@ -696,7 +714,11 @@ def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
             k in folded
             for k in ("dia diem", "vi tri", "thua dat", "du an", "khu dat", "dia chi")
         )
-    if signal_type in {"PAYMENT_GCN_CONFLICT", "PAYMENT_SCHEDULE_CAP_EXCEEDED"}:
+    if signal_type in {
+        "PAYMENT_GCN_CONFLICT",
+        "PAYMENT_SCHEDULE_CAP_EXCEEDED",
+        "PRE_GCN_FULL_PAYMENT_CONDITION",
+    }:
         if any(
             ex in folded
             for ex in ("sai lech dien tich", "chi phi van chuyen", "tu choi nhan", "bao hanh")
@@ -712,6 +734,9 @@ def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
                 "tra tien",
                 "dot cuoi",
                 "tien do",
+                "95%",
+                "tuan thu nghia vu",
+                "khong hoan thanh nghia vu",
             )
         )
     if signal_type == "PENALTY_RATE_CONFLICT":
@@ -736,7 +761,16 @@ def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
         )
     if signal_type == "HANDOVER_DEEMED_ACCEPTANCE_SIGNAL":
         return any(
-            k in folded for k in ("ban giao", "tu choi nhan", "nhan tai san", "nhan can ho")
+            k in folded
+            for k in (
+                "ban giao",
+                "tu choi nhan",
+                "nhan tai san",
+                "nhan can ho",
+                "don phuong xac dinh",
+                "don phuong thay doi",
+                "mat can bang",
+            )
         )
     if signal_type == "DOCUMENT_PRECEDENCE_RULE":
         return any(

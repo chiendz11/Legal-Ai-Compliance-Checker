@@ -79,11 +79,18 @@ def parent_topic(criterion: dict[str, Any], knowledge: KnowledgeSnapshot | None)
 _ADVERSE_OPERATIONAL_CUES: tuple[tuple[str, str], ...] = (
     (
         r"loai tru trach nhiem|han che trach nhiem|mien trach nhiem",
-        "miễn trừ trách nhiệm không chịu trách nhiệm bồi thường thiệt hại bảo hành bên thứ ba",
+        (
+            "miễn trừ trách nhiệm không chịu trách nhiệm bồi thường thiệt hại bảo hành "
+            "bên thứ ba mất mát hư hỏng tài sản gửi xe liên đới khiếu nại"
+        ),
     ),
     (
         r"che tai bat loi|thien chi|mat can bang",
-        "phạt vi phạm lãi suất chậm thanh toán đơn phương chấm dứt hợp đồng mất tiền cọc",
+        (
+            "phạt vi phạm lãi suất chậm thanh toán chậm bàn giao gia hạn miễn lãi "
+            "đơn phương chấm dứt hợp đồng mất tiền cọc ngừng cung cấp điện nước "
+            "mặc nhiên nhận bàn giao miễn trừ liên đới"
+        ),
     ),
     (
         r"don phuong thay doi|thay doi gia|dieu chinh gia|quy dinh ban hang|"
@@ -110,10 +117,10 @@ _ADVERSE_OPERATIONAL_CUES: tuple[tuple[str, str], ...] = (
         "nội dung bảo hành thời hạn bảo hành 60 tháng sửa chữa khắc phục hư hỏng thay thế",
     ),
     (
-        r"thoi gian thanh toan|thoi han thanh toan|nghia vu tra tien",
+        r"thoi gian thanh toan|thoi han thanh toan|nghia vu tra tien|95%|giay chung nhan",
         (
             "tiến độ thanh toán đợt thanh toán thanh toán trước khi nhận bàn giao "
-            "cấp giấy chứng nhận phụ lục giá bán"
+            "cấp giấy chứng nhận tự nguyện đi làm giấy chứng nhận 100% giá bán phụ lục"
         ),
     ),
     (
@@ -122,7 +129,10 @@ _ADVERSE_OPERATIONAL_CUES: tuple[tuple[str, str], ...] = (
     ),
     (
         r"ngay ca khi ben ban khong hoan thanh|tuan thu nghia vu",
-        "phí quản lý đóng trước bàn giao thanh toán 100% trước giấy chứng nhận cắt điện nước",
+        (
+            "phí quản lý đóng trước bàn giao điều kiện bàn giao thanh toán 100% "
+            "tự nguyện làm giấy chứng nhận hồ sơ cấp giấy chứng nhận cắt điện nước"
+        ),
     ),
     (
         r"quyen va nghia vu|so huu chung|so huu rieng|ban ve",
@@ -158,6 +168,14 @@ _ADVERSE_OPERATIONAL_CUES: tuple[tuple[str, str], ...] = (
     (
         r"khieu nai|khoi kien|cach hieu khac nhau|nhieu cach hieu",
         "giải quyết tranh chấp thương lượng tòa án hiệu lực từng phần điều khoản",
+    ),
+    (
+        r"bao ve quyen loi nguoi tieu dung|dieu kien giao dich chung.*phap luat|"
+        r"noi dung.*phu hop quy dinh|khong trai quy dinh",
+        (
+            "miễn trừ trách nhiệm liên đới đơn phương chấm dứt phạt vi phạm "
+            "ngừng cung cấp điện nước mặc nhiên nhận bàn giao"
+        ),
     ),
 )
 

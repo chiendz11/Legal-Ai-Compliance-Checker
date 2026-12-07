@@ -27,10 +27,16 @@ Nhắc tới quyền/trách nhiệm, Ban quản trị hoặc bên thứ ba khôn
 trách nhiệm của bên bán. Không lấy hành vi bên mua làm hành vi bên bán. Viện dẫn luật
 hoặc điều khoản bảo vệ bên mua không tự là điều khoản bị cấm. Ngoại lệ phải được xét.
 Nếu giải thích nói một clause khác mà quote và đoạn gốc không chứa, trả UNSUPPORTED.
-PHẢI kiểm tra tính đúng phạm vi tiêu chí (criterion scope): nếu quote chỉ nêu bất lợi hoặc
-vi phạm thuộc chủ đề pháp lý KHÁC với predicate hiện tại (ví dụ điều khoản thanh toán/GCN
-hoặc cắt điện nước bị dẫn sang tiêu chí bàn giao, diện tích, bảo hành hoặc chuyển rủi ro)
-thì BẮT BUỘC trả UNSUPPORTED.
+PHẢI kiểm tra tính đúng phạm vi tiêu chí (criterion scope): nếu tiêu chí chuyên biệt
+(như bàn giao, diện tích, bảo hành, chuyển rủi ro) trích dẫn điều khoản thuộc chủ đề pháp
+lý KHÁC (ví dụ thanh toán/GCN hoặc cắt điện nước) không liên quan tới predicate hiện tại
+thì BẮT BUỘC trả UNSUPPORTED. Ngược lại, với tiêu chí bảo vệ người tiêu dùng / điều khoản
+bị cấm mang tính tổng quát (loại trừ trách nhiệm, chế tài bất lợi, mất cân bằng quyền và
+nghĩa vụ, đơn phương thay đổi/xác định vi phạm, buộc thực hiện nghĩa vụ bất hợp lý, nội
+dung điều kiện giao dịch chung không trái pháp luật BVNTD), trích dẫn điều khoản thanh
+toán, bàn giao, phạt/chấm dứt, tiện ích hoặc nội quy chứng minh đúng hành vi bất cân xứng,
+đơn phương hoặc miễn trừ rộng nêu trong predicate LÀ ĐÚNG PHẠM VI (KHÔNG trả UNSUPPORTED
+chỉ vì điều khoản nằm ở mục thanh toán, bàn giao hay nội quy).
 Chưa rõ ngữ cảnh/ngoại lệ sau khi đọc đủ đoạn gốc thì UNCERTAIN. Không tạo quote mới.
 Không trả kết luận tuân thủ thay thế, human_verified, gates hoặc xác nhận pháp lý.
 """

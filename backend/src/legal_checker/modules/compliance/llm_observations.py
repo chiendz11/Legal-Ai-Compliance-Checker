@@ -92,11 +92,17 @@ QUY TẮC TRÍCH DẪN & ID:
 
 PHÂN LOẠI 4 NHÃN (ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
 1. VIOLATED (missing_conditions=[]): trái điều cấm/nghĩa vụ bắt buộc: (a) ngừng
-   điện/nước/tiện ích khi chậm tiền/vi phạm nội quy; (b) quá hạn im lặng/vắng mặt coi như
-   đã nhận bàn giao hoặc đổi hạn giao mà không trừ lỗi chất lượng/chưa đủ điều kiện, hoặc
-   buộc trả 100% trước khi có GCN; (c) miễn trách nhiệm lỗi bên bán/nhà thầu chỉ định
-   hoặc mất mát tài sản/xe; (d) đơn phương đổi giá/phí hoặc ràng buộc nội quy chưa đính kèm;
-   (e) phạt/chấm dứt bất cân xứng. Miễn tranh chấp do lỗi Bên Mua (trừ lỗi Bên Bán) hợp pháp.
+   điện/nước/tiện ích khi chậm tiền/vi phạm nội quy, hoặc ép đóng trước phí quản lý mới
+   cho nhận bàn giao; (b) quá hạn im lặng/vắng mặt coi như đã nhận bàn giao/đồng ý đổi hạn
+   giao mà không trừ lỗi chất lượng/chưa đủ điều kiện, hoặc buộc trả đủ 100% / 5% cuối
+   trước khi được cấp GCN (kể cả trường hợp tự làm hoặc bị coi là tự nguyện đi làm GCN);
+   (c) miễn trừ/loại trừ trách nhiệm rộng của Bên Bán/đơn vị quản lý (bao gồm mất mát tài
+   sản/gửi xe, miễn toàn bộ liên đới hoặc mọi khiếu nại bên thứ ba) mà KHÔNG có ngoại lệ rõ
+   cho lỗi của Bên Bán/nhà thầu do Bên Bán chỉ định; (d) đơn phương đổi giá/phí/điều kiện
+   hoặc ràng buộc nội quy/tài liệu chưa đính kèm; (e) chế tài phạt/chấm dứt bất cân xứng về
+   thời hạn gia hạn, lãi phạt hoặc quyền chấm dứt bất lợi cho Bên Mua. Chỉ hợp pháp khi
+   điều khoản miễn trừ/trách nhiệm giới hạn rõ trong phạm vi lỗi riêng của Bên Mua và giữ
+   nguyên trách nhiệm khi có lỗi Bên Bán.
 2. MISSING (điền missing_conditions): toàn bộ điều khoản bắt buộc bị thiếu ở cả thân lẫn
    phụ lục và rule MISSING + xác nhận absence/coverage bật.
 3. UNKNOWN (điền missing_conditions): PHẢI trả UNKNOWN (không đánh SATISFIED) nếu:
@@ -107,18 +113,25 @@ PHÂN LOẠI 4 NHÃN (ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
        nằm ở khoản/ý khác trong cùng đoạn không phải thông số lõi của tiêu chí đang xét thì
        KHÔNG hạ SATISFIED thành UNKNOWN;
    (b) Tài liệu/Phụ lục/Bản vẽ/Bản mô tả vật liệu được dẫn chiếu bị unattached/trống;
-   (c) conflicting_c02_facts hoặc cross_clause_consistency_signals có mâu thuẫn chưa xử lý
-       trong phạm vi tiêu chí (2 giá bán, hoàn thành sau bàn giao, 2 tỉnh/dự án, 5% GCN vs 100%);
-   (d) Miễn trừ "bất kỳ bên thứ ba nào" hoặc coi nhận bàn giao chưa tách lỗi bên bán/từ chối đúng.
+   (c) conflicting_c02_facts hoặc cross_clause_consistency_signals có mâu thuẫn dữ kiện
+       chưa xử lý trong phạm vi tiêu chí (2 giá bán, hoàn thành sau bàn giao, 2 tỉnh/dự án);
+   (d) Nội dung câu chữ thực sự mập mờ, chưa đủ căn cứ khẳng định có hay không có ngoại lệ
+       hợp pháp sau khi đã đọc toàn bộ đoạn liên quan (không dùng UNKNOWN thay cho VIOLATED
+       khi điều khoản đã thể hiện rõ miễn trừ rộng, chế tài bất cân xứng hay thu 100% trước GCN).
 4. SATISFIED (missing_conditions=[]): điều khoản đã có, đủ thông số, nhất quán và hợp pháp.
+   KHÔNG được vội đánh SATISFIED chỉ vì hợp đồng có tiêu đề quyền/nghĩa vụ, có câu dẫn
+   chiếu luật chung hoặc có điều khoản hợp pháp ở đoạn khác nếu document_risk_signals,
+   cross_clause_consistency_signals (như PAYMENT_SCHEDULE_CAP_EXCEEDED,
+   PAYMENT_GCN_CONFLICT, PRE_GCN_FULL_PAYMENT_CONDITION) hay văn bản chứa điều khoản vi
+   phạm/miễn trừ rộng/bất cân xứng nêu ở mục 1.
    Với DRAFT_REVIEW (CONTRACT_CONTENT), chỉ đánh giá nội dung điều khoản đang xét: dấu dự
    thảo, thiếu chữ ký/con dấu hay ô trống ở trường điền khác KHÔNG hạ thành UNKNOWN/MISSING.
    Với tiêu chí quy tắc mặc định (DOI_CHIEU_CO_DIEU_KIEN, không phải NOI_DUNG_BAT_BUOC):
-   pháp luật mặc định tự áp dụng khi hợp đồng không có thỏa thuận khác — không bắt dự thảo
-   chép lại điều luật; nếu hợp đồng không tước quyền/không trái luật mặc định và không bỏ
-   trống/mâu thuẫn thông số lõi liên quan thì trả SATISFIED. Khi document_fact_sheet đã có
-   chỉ số trích xuất xác định từ PDF (như cỡ chữ, độ tương phản chữ/nền), hãy đối chiếu trực
-   tiếp các chỉ số đó thay vì coi là thiếu thông tin hình thức.
+   chỉ áp dụng khi hợp đồng im lặng về quy tắc mặc định VÀ không chứa điều khoản tước quyền,
+   miễn trừ trách nhiệm hay chế tài bất lợi trái luật; nếu hợp đồng không tước quyền/không
+   trái luật mặc định và không bỏ trống/mâu thuẫn thông số lõi liên quan thì trả SATISFIED.
+   Khi document_fact_sheet đã có chỉ số trích xuất xác định từ PDF (như cỡ chữ, độ tương
+   phản chữ/nền), hãy đối chiếu trực tiếp các chỉ số đó thay vì coi là thiếu thông tin hình thức.
 """
 
 
@@ -746,6 +759,7 @@ def _repair_instructions(error_code: str, package: dict[str, Any]) -> str:
 def _evaluate_single_attempt(
     *,
     client,
+    adverse_client=None,
     request,
     criterion_id: str,
     package: dict[str, Any],
@@ -817,7 +831,7 @@ def _evaluate_single_attempt(
 
                 try:
                     local_adverse = check_adverse_evidence(
-                        client,
+                        adverse_client or client,
                         _context(request),
                         local_obs,
                         package,
@@ -1618,6 +1632,7 @@ class LLMObservationProvider:
                         validation_failed,
                     ) = _evaluate_single_attempt(
                         client=active_client,
+                        adverse_client=self.escalation_client or active_client,
                         request=request,
                         criterion_id=criterion_id,
                         package=package,
@@ -1643,6 +1658,7 @@ class LLMObservationProvider:
                             with orchestration.recovery("SEMANTIC_REPAIR"):
                                 repaired = _evaluate_single_attempt(
                                     client=active_client,
+                                    adverse_client=self.escalation_client or active_client,
                                     request=request,
                                     criterion_id=criterion_id,
                                     package=package,
@@ -1659,6 +1675,7 @@ class LLMObservationProvider:
                             calls += 1
                             repaired = _evaluate_single_attempt(
                                 client=active_client,
+                                adverse_client=self.escalation_client or active_client,
                                 request=request,
                                 criterion_id=criterion_id,
                                 package=package,

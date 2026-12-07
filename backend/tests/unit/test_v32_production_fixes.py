@@ -794,3 +794,130 @@ def test_extract_payment_schedule_signal_detects_cap_breaches_and_passes_complia
         "PAYMENT_SCHEDULE_CAP_EXCEEDED",
         "Thời hạn bảo hành nhà chung cư tối thiểu 60 tháng.",
     )
+
+
+def test_prohibited_clause_receives_same_topic_unfair_risk_without_literal_overlap():
+    from legal_checker.modules.compliance.document_risk_scan import (
+        DocumentRiskMap,
+        FlaggedClause,
+    )
+
+    flagged = [
+        FlaggedClause(
+            doan_id="D_CUT",
+            page_start=8,
+            page_end=8,
+            chunk_order=8,
+            summary="Bên Bán được ngừng cung cấp điện, nước nếu Bên Mua chậm đóng phí.",
+            topic="PENALTY_AND_TERMINATION",
+            risk_kind="PROHIBITED_OR_UNFAIR",
+        ),
+        FlaggedClause(
+            doan_id="D_BLANK",
+            page_start=9,
+            page_end=9,
+            chunk_order=9,
+            summary="Ô trống tiến độ thanh toán chưa điền ngày.",
+            topic="PENALTY_AND_TERMINATION",
+            risk_kind="INCOMPLETE_OR_BLANK",
+        ),
+        FlaggedClause(
+            doan_id="D_ARB",
+            page_start=10,
+            page_end=10,
+            chunk_order=10,
+            summary="Mọi tranh chấp giải quyết tại trọng tài thương mại ở nước ngoài.",
+            topic="PENALTY_AND_TERMINATION",
+            risk_kind="PROHIBITED_OR_UNFAIR",
+        ),
+    ]
+    risk_map = DocumentRiskMap(flagged=flagged, model_versions=["M"], calls=1, diagnostic={})
+    knowledge = SimpleNamespace(
+        versions={"PV_1": {"requirement_id": "REQ_1"}},
+        tables={
+            "yeu_cau_phap_ly": [
+                {"requirement_id": "REQ_1", "ten_nhom_yeu_cau": "Bảo vệ quyền lợi người tiêu dùng"},
+            ],
+            "quy_tac_quyet_dinh": [],
+        },
+        criteria_for=lambda _v: [
+            {
+                "tieu_chi_id": "TC_IMBALANCE",
+                "requirement_version_id": "PV_1",
+                "loai_kiem_tra": "PROHIBITED_CLAUSE",
+                "noi_dung": "Không có điều khoản gây mất cân bằng về quyền và nghĩa vụ của NTD.",
+            },
+            {
+                "tieu_chi_id": "TC_CONTENT_ONLY",
+                "requirement_version_id": "PV_1",
+                "loai_kiem_tra": "NOI_DUNG_BAT_BUOC",
+                "noi_dung": "Ghi rõ địa chỉ trụ sở và mã số thuế của các bên.",
+            },
+        ],
+    )
+    reqs = [
+        SimpleNamespace(
+            yeu_cau_ca_id="YC_1", version_status="RESOLVED", requirement_version_id="PV_1"
+        )
+    ]
+    cands, sigs = risk_map.match_criteria(reqs, knowledge)
+    # Abstract PROHIBITED_CLAUSE receives same-topic PROHIBITED_OR_UNFAIR without literal overlap.
+    assert "D_CUT" in cands[("YC_1", "TC_IMBALANCE")]
+    # Disjoint arbitration subtopic and INCOMPLETE_OR_BLANK remain blocked.
+    assert "D_ARB" not in cands[("YC_1", "TC_IMBALANCE")]
+    assert "D_BLANK" not in cands[("YC_1", "TC_IMBALANCE")]
+    # Non-PROHIBITED_CLAUSE still requires lexical grounding.
+    assert "TC_CONTENT_ONLY" not in sigs
+
+
+def test_pre_gcn_full_payment_multiline_signal_and_adverse_retrieval_cues():
+    from legal_checker.modules.compliance.consistency_context import (
+        _build_doc_index,
+        _criterion_matches_signal,
+    )
+    from legal_checker.modules.retrieval.service import facet_queries
+
+    chunks = [
+        SimpleNamespace(
+            doan_id="D_GCN",
+            page_start=12,
+            section_path="Điều 5",
+            noi_dung=(
+                "o) Trường hợp Bên mua được coi như tự nguyện đi làm\n"
+                "Giấy chứng nhận hoặc có đơn yêu cầu tự thực hiện thủ tục đề nghị cấp\n"
+                "Giấy chứng nhận, Bên bán chỉ cung cấp hồ sơ khi Bên mua đã thanh toán\n"
+                "đủ 100% giá bán căn hộ."
+            ),
+        )
+    ]
+    doc_index = _build_doc_index(chunks, {})
+    sig_types = {s["type"] for s in doc_index["signals"]}
+    assert "PRE_GCN_FULL_PAYMENT_CONDITION" in sig_types
+    assert _criterion_matches_signal(
+        "PRE_GCN_FULL_PAYMENT_CONDITION",
+        "Không thu quá 95% giá trị hợp đồng khi chưa được cấp Giấy chứng nhận.",
+    )
+    assert _criterion_matches_signal(
+        "PRE_GCN_FULL_PAYMENT_CONDITION",
+        "Không buộc người tiêu dùng tuân thủ nghĩa vụ ngay cả khi bên bán "
+        "không hoàn thành nghĩa vụ.",
+    )
+
+    qs = facet_queries(
+        {
+            "tieu_chi_id": "TC_TEST",
+            "noi_dung": "Không được quy định chế tài bất lợi hơn cho người tiêu dùng.",
+            "loai_kiem_tra": "PROHIBITED_CLAUSE",
+        }
+    )
+    assert len(qs) == 2
+    assert "ngừng cung cấp điện nước" in qs[1]
+
+
+def test_adverse_evidence_instructions_allow_general_consumer_prohibited_scope():
+    from legal_checker.modules.compliance.adverse_evidence import INSTRUCTIONS as ADV_INSTR
+    from legal_checker.modules.compliance.llm_observations import INSTRUCTIONS as OBS_INSTR
+
+    assert "KHÔNG trả UNSUPPORTED" in ADV_INSTR
+    assert "PRE_GCN_FULL_PAYMENT_CONDITION" in OBS_INSTR
+    assert "không dùng UNKNOWN thay cho VIOLATED" in OBS_INSTR

@@ -106,6 +106,9 @@ _TOPIC_KEYWORDS: tuple[tuple[RiskTopic, tuple[str, ...]], ...] = (
             "ben thu ba",
             "giai thich hop dong",
             "bao ve nguoi tieu dung",
+            "quyen loi nguoi tieu dung",
+            "mat can bang",
+            "dieu kien giao dich chung",
             "nghia vu ben ban",
             "trach nhiem",
         ),
@@ -124,6 +127,11 @@ _TOPIC_KEYWORDS: tuple[tuple[RiskTopic, tuple[str, ...]], ...] = (
             "trong tai",
             "che tai",
             "an phi",
+            "mat can bang",
+            "quyen loi nguoi tieu dung",
+            "vi pham nghia vu",
+            "tu choi nhan",
+            "mac nhien",
         ),
     ),
     (
@@ -396,18 +404,26 @@ class DocumentRiskMap:
                     elif item.topic in crit_topics:
                         if _has_disjoint_subtopic_mismatch(item.topic, clause_folded, crit_folded):
                             continue
-                        is_global_override = item.risk_kind in {
-                            "EXEMPTION_OR_LIMITATION",
-                            "CONFLICT_OR_OVERRIDE",
-                        } and crit.get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
-                        if is_explicit:
-                            # Require minimal lexical grounding even within an explicit topic
-                            # bucket (including CONFLICT_OR_OVERRIDE) so broad clauses do not
-                            # bleed into unrelated criteria across the contract.
+                        # Abstract statutory PROHIBITED_CLAUSE criteria (e.g., unfair penalty,
+                        # unilateral determination, consumer-protection imbalance, liability
+                        # exemption) rarely share 2 literal words with concrete contract clauses
+                        # (e.g., utility cutoff, parking loss, asymmetric grace periods). Allow
+                        # topic-matched PROHIBITED_OR_UNFAIR / EXEMPTION_OR_LIMITATION signals
+                        # through after disjoint-subtopic filtering; keep strict lexical overlap
+                        # for CONFLICT_OR_OVERRIDE, INCOMPLETE_OR_BLANK, and other criteria.
+                        is_prohibited_topic_risk = (
+                            crit.get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
+                            and item.risk_kind
+                            in {"PROHIBITED_OR_UNFAIR", "EXEMPTION_OR_LIMITATION"}
+                        )
+                        is_global_override = (
+                            not is_explicit
+                            and crit.get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
+                            and item.risk_kind == "CONFLICT_OR_OVERRIDE"
+                        )
+                        if not is_prohibited_topic_risk and not is_global_override:
                             if bi_overlap < 1 and uni_overlap < 2:
                                 continue
-                        elif bi_overlap < 1 and uni_overlap < 2 and not is_global_override:
-                            continue
                     else:
                         continue
                     scored_matches.append((rel_score, item))
