@@ -8,6 +8,7 @@ import json
 import math
 import random
 import re
+import threading
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -287,6 +288,7 @@ class OpenAIResponsesClient:
         self._monotonic = monotonic
         self._jitter = jitter
         self._last_attempt_started = None
+        self._pace_lock = threading.Lock()
         if module not in {"COMPLIANCE", "DOCUMENT_INTELLIGENCE", "C11"}:
             raise ValueError("Unsupported LLM audit module")
         self.module = module
@@ -408,16 +410,22 @@ class OpenAIResponsesClient:
 
     def _attempt(self, context, body, prompt_version, schema_version, attempt, timeout):
         """Audit precisely one HTTP call; semantic parsing never replays a paid call."""
-        if self._last_attempt_started is not None:
-            delay = self.settings.min_request_interval_seconds - (
-                self._monotonic() - self._last_attempt_started
-            )
+        with self._pace_lock:
+            now = self._monotonic()
+            delay = 0.0
+            if self._last_attempt_started is not None:
+                delay = self.settings.min_request_interval_seconds - (
+                    now - self._last_attempt_started
+                )
             if delay > 0:
                 if delay >= timeout:
                     raise LlmClientError("DEADLINE_EXCEEDED")
-                self._sleep(delay)
-                timeout -= delay
-        self._last_attempt_started = self._monotonic()
+                self._last_attempt_started = now + delay
+            else:
+                self._last_attempt_started = now
+        if delay > 0:
+            self._sleep(delay)
+            timeout -= delay
         base = self.settings.base_url.rstrip("/")
         if self.settings.api_mode == "chat_completions":
             url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"

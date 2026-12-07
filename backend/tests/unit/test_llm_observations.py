@@ -717,6 +717,32 @@ def test_a_blank_template_field_never_supports_a_finding(reasoning_case, blank):
     assert batch.observations[0].proposed_finding == "UNKNOWN"
 
 
+def test_violated_clause_beside_template_blank_is_not_suppressed(reasoning_case):
+    knowledge, data = reasoning_case
+    text = "Bên Bán có quyền cắt điện, nước nếu Bên Mua chậm thanh toán quá .... ngày."
+    data["payload"]["chunks"][0]["noi_dung"] = text
+    proposal = semantic(data, proposed_finding="VIOLATED") | {
+        "evidence": [{"doan_id": "CHUNK_1", "trich_dan": text, "ky_tu_bat_dau": 0}]
+    }
+    data["payload"]["observations"] = []
+    batch = LLMObservationProvider(FakeClient([proposal])).analyze(
+        ReasoningRequest.model_validate(data), knowledge
+    )
+    assert batch.analyses[0].error_code is None
+    assert batch.analyses[0].observation_proposal.proposed_finding == "VIOLATED"
+
+
+@pytest.mark.parametrize("value,expected", [(None, 1), ("1", 1), ("2", 2)])
+def test_agreement_defaults_to_single_pass_unless_configured(monkeypatch, value, expected):
+    from legal_checker.core.config import Settings
+
+    if value is None:
+        monkeypatch.delenv("ASSESSMENT_LLM_AGREEMENT", raising=False)
+    else:
+        monkeypatch.setenv("ASSESSMENT_LLM_AGREEMENT", value)
+    assert Settings.from_env().assessment_llm_agreement == expected
+
+
 def test_hint_only_criteria_get_no_call_when_hints_are_off(reasoning_case):
     """Nothing could accept the answer (no review, attestation or automatic review)."""
     knowledge, data = reasoning_case

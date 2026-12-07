@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 import time
 from collections import Counter, defaultdict
 from collections.abc import Mapping
@@ -103,6 +104,7 @@ class FallbackModelLlmClient:
                 )
                 for slot_id, s in zip(self._slot_ids, self._model_settings, strict=True)
             }
+        self._lock = threading.Lock()
         self._cooldown_until: dict[str, float] = {}
         self._consecutive_failures: Counter[str] = Counter()
         self._disabled: set[str] = set()
@@ -166,15 +168,16 @@ class FallbackModelLlmClient:
         self.close()
 
     def stats(self) -> dict[str, Any]:
-        return {
-            "models": list(dict.fromkeys(s.model for s in self._model_settings)),
-            "lanes": list(self._lane_order),
-            "disabled": sorted(self._disabled),
-            "attempts_by_model": dict(self.attempts_by_model),
-            "successes_by_model": dict(self.successes_by_model),
-            "errors_by_model": {m: dict(c) for m, c in self.errors_by_model.items()},
-            "cooldown_events": list(self.cooldown_events),
-        }
+        with self._lock:
+            return {
+                "models": list(dict.fromkeys(s.model for s in self._model_settings)),
+                "lanes": list(self._lane_order),
+                "disabled": sorted(self._disabled),
+                "attempts_by_model": dict(self.attempts_by_model),
+                "successes_by_model": dict(self.successes_by_model),
+                "errors_by_model": {m: dict(c) for m, c in self.errors_by_model.items()},
+                "cooldown_events": list(self.cooldown_events),
+            }
 
     def _pick_ready_model(self, active: list[str], now: float) -> str | None:
         """Select highest-priority ready slot, optionally round-robin across provider/key lanes."""
@@ -244,38 +247,46 @@ class FallbackModelLlmClient:
         skipped_for_request: set[str] = set()
         max_iterations = max(4, len(self._slot_ids) * 4)
         for _ in range(max_iterations):
-            active = [
-                slot_id
-                for slot_id in self._active_models()
-                if slot_id not in skipped_for_request
-                and (
-                    self._settings_by_slot[slot_id].max_request_chars is None
-                    or request_chars <= self._settings_by_slot[slot_id].max_request_chars
-                )
-            ]
-            if not active:
-                fallback_code = "REQUEST_TOO_LARGE" if skipped_for_request else "MODEL_NOT_FOUND"
-                raise last_error or LlmClientError(fallback_code)
-            now = self._monotonic()
-            ready = self._pick_ready_model(active, now)
-            if ready is None:
-                earliest = min(self._cooldown_until.get(sid, 0.0) for sid in active)
-                wait = max(0.0, earliest - now)
-                if wait <= 0.0:
-                    ready = active[0]
-                elif waited + wait <= self.max_cooldown_wait_seconds:
-                    logger.info("All fallback models cooling down; sleeping %.1fs", wait)
-                    self._sleep(wait)
-                    waited += wait
-                    continue
-                else:
-                    raise last_error or LlmClientError(
-                        "RATE_LIMIT", retryable=True, retry_after=wait
+            sleep_wait = 0.0
+            with self._lock:
+                active = [
+                    slot_id
+                    for slot_id in self._active_models()
+                    if slot_id not in skipped_for_request
+                    and (
+                        self._settings_by_slot[slot_id].max_request_chars is None
+                        or request_chars <= self._settings_by_slot[slot_id].max_request_chars
                     )
-            model_name = self._settings_by_slot[ready].model
-            self.attempts_by_model[model_name] += 1
+                ]
+                if not active:
+                    fallback_code = (
+                        "REQUEST_TOO_LARGE" if skipped_for_request else "MODEL_NOT_FOUND"
+                    )
+                    raise last_error or LlmClientError(fallback_code)
+                now = self._monotonic()
+                ready = self._pick_ready_model(active, now)
+                if ready is None:
+                    earliest = min(self._cooldown_until.get(sid, 0.0) for sid in active)
+                    wait = max(0.0, earliest - now)
+                    if wait <= 0.0:
+                        ready = active[0]
+                    elif waited + wait <= self.max_cooldown_wait_seconds:
+                        sleep_wait = wait
+                    else:
+                        raise last_error or LlmClientError(
+                            "RATE_LIMIT", retryable=True, retry_after=wait
+                        )
+                if ready is not None:
+                    model_name = self._settings_by_slot[ready].model
+                    self.attempts_by_model[model_name] += 1
+                    target_client = self._clients[ready]
+            if sleep_wait > 0.0:
+                logger.info("All fallback models cooling down; sleeping %.1fs", sleep_wait)
+                self._sleep(sleep_wait)
+                waited += sleep_wait
+                continue
             try:
-                response = self._clients[ready].complete(
+                response = target_client.complete(
                     context,
                     instructions=instructions,
                     payload=payload,
@@ -285,43 +296,49 @@ class FallbackModelLlmClient:
                 )
             except LlmClientError as err:
                 last_error = err
-                self.errors_by_model[model_name][err.code] += 1
-                if err.code in _NON_RETRYABLE_CODES:
-                    raise
-                if err.code == "REQUEST_TOO_LARGE":
-                    skipped_for_request.add(ready)
+                with self._lock:
+                    self.errors_by_model[model_name][err.code] += 1
+                    if err.code in _NON_RETRYABLE_CODES:
+                        raise
+                    if err.code == "REQUEST_TOO_LARGE":
+                        skipped_for_request.add(ready)
+                        self.cooldown_events.append(
+                            {"model": ready, "code": err.code, "cooldown_s": 0.0, "skipped": True}
+                        )
+                        logger.info(
+                            "Skipping %s for oversized request (%d chars)", ready, request_chars
+                        )
+                        continue
+                    if err.code == "MODEL_NOT_FOUND":
+                        self._disabled.add(ready)
+                        self.cooldown_events.append(
+                            {"model": ready, "code": err.code, "cooldown_s": None, "disabled": True}
+                        )
+                        logger.warning(
+                            "Disabling unavailable fallback model %s (%s)", ready, err.code
+                        )
+                        continue
+                    cooldown = self._cooldown_duration(ready, err)
+                    until = self._monotonic() + cooldown
+                    self._cooldown_until[ready] = max(self._cooldown_until.get(ready, 0.0), until)
+                    if err.code in {"TIMEOUT", "TEMPORARY_HTTP_ERROR", "CONNECTION_ERROR"}:
+                        # Endpoint/model-level outage affects every key for the same model;
+                        # cool down sibling keys too so one stalled model never blocks calls.
+                        for sid in self._slot_ids:
+                            if self._settings_by_slot[sid].model == model_name:
+                                skipped_for_request.add(sid)
+                                self._cooldown_until[sid] = max(
+                                    self._cooldown_until.get(sid, 0.0), until
+                                )
                     self.cooldown_events.append(
-                        {"model": ready, "code": err.code, "cooldown_s": 0.0, "skipped": True}
+                        {"model": ready, "code": err.code, "cooldown_s": round(cooldown, 2)}
                     )
-                    logger.info(
-                        "Skipping %s for oversized request (%d chars)", ready, request_chars
+                    logger.warning(
+                        "Model %s hit %s; cooling down for %.1fs", ready, err.code, cooldown
                     )
-                    continue
-                if err.code == "MODEL_NOT_FOUND":
-                    self._disabled.add(ready)
-                    self.cooldown_events.append(
-                        {"model": ready, "code": err.code, "cooldown_s": None, "disabled": True}
-                    )
-                    logger.warning("Disabling unavailable fallback model %s (%s)", ready, err.code)
-                    continue
-                cooldown = self._cooldown_duration(ready, err)
-                until = self._monotonic() + cooldown
-                self._cooldown_until[ready] = until
-                if err.code in {"TIMEOUT", "TEMPORARY_HTTP_ERROR", "CONNECTION_ERROR"}:
-                    # Endpoint/model-level outage affects every API key for the same model;
-                    # cool down sibling keys too so one stalled model never stalls every request.
-                    for sid in self._slot_ids:
-                        if self._settings_by_slot[sid].model == model_name:
-                            skipped_for_request.add(sid)
-                            self._cooldown_until[sid] = max(
-                                self._cooldown_until.get(sid, 0.0), until
-                            )
-                self.cooldown_events.append(
-                    {"model": ready, "code": err.code, "cooldown_s": round(cooldown, 2)}
-                )
-                logger.warning("Model %s hit %s; cooling down for %.1fs", ready, err.code, cooldown)
                 continue
-            self._consecutive_failures[ready] = 0
-            self.successes_by_model[model_name] += 1
+            with self._lock:
+                self._consecutive_failures[ready] = 0
+                self.successes_by_model[model_name] += 1
             return response
         raise last_error or LlmClientError("RATE_LIMIT", retryable=True)

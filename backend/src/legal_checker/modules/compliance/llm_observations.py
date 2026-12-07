@@ -878,8 +878,10 @@ def _evaluate_single_attempt(
             if local_proposal.tieu_chi_id != criterion_id:
                 raise ProposalValidationError("FOREIGN_CRITERION")
             local_obs = _proposal_observation(local_proposal, selected, request, local_model)
+            # An unfilled template blank never proves SATISFIED; never suppress a real VIOLATED
+            # clause that happens to sit beside a template blank in a draft contract.
             if (
-                local_proposal.proposed_finding != "UNKNOWN"
+                local_proposal.proposed_finding == "SATISFIED"
                 and not native_numeric
                 and any(PLACEHOLDER.search(e.trich_dan) for e in local_obs.evidence)
             ):
@@ -1935,7 +1937,7 @@ class LLMObservationProvider:
                             proposal, selected, request, model
                         )
                         if (
-                            proposal.proposed_finding != "UNKNOWN"
+                            proposal.proposed_finding == "SATISFIED"
                             and criterion_id not in native_numeric
                             and any(
                                 PLACEHOLDER.search(e.trich_dan)

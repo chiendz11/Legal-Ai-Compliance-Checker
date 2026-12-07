@@ -575,3 +575,56 @@ def test_multi_key_gemini_plus_groq_rotates_independently_with_per_key_cooldowns
     # Call 4 -> GEMINI#k1 still cooling, GEMINI#k2 serves cleanly
     r4 = router.complete(CONTEXT, **_fake_call_kwargs())
     assert r4.request_id == "req_g2_b"
+
+
+def test_fallback_router_is_thread_safe_under_parallel_rotation_and_cooldowns():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from legal_checker.shared.llm.config import OpenAISettings
+
+    class _ConcurrentStub:
+        def __init__(self, model: str, *, fail_once: bool = False):
+            self.model = model
+            self._fail_once = fail_once
+            self._lock = threading.Lock()
+            self.calls = 0
+
+        def complete(self, context, **kwargs):
+            with self._lock:
+                self.calls += 1
+                idx = self.calls
+            if self._fail_once and idx == 1:
+                raise LlmClientError("RATE_LIMIT", retryable=True, retry_after=30.0)
+            return LlmResponse('{"ok": true}', self.model, f"req_{self.model}_{idx}", 5, 2)
+
+    settings = [
+        OpenAISettings(api_key="AQ.K1", model="gemini-3.6-flash", provider="GEMINI"),
+        OpenAISettings(api_key="AQ.K2", model="gemini-3.6-flash", provider="GEMINI"),
+        OpenAISettings(api_key="gsk_K3", model="openai/gpt-oss-120b", provider="GROQ"),
+    ]
+    stubs = {
+        "gemini-3.6-flash#k1": _ConcurrentStub("gemini-3.6-flash", fail_once=True),
+        "gemini-3.6-flash#k2": _ConcurrentStub("gemini-3.6-flash"),
+        "openai/gpt-oss-120b": _ConcurrentStub("openai/gpt-oss-120b"),
+    }
+    router = FallbackModelLlmClient(
+        settings,
+        _NullAuditSink(),
+        clients_by_model=stubs,
+        sleep=lambda _dt: None,
+        monotonic=lambda: 100.0,
+        rotate_providers=True,
+    )
+    total_requests = 24
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(
+            pool.map(
+                lambda _: router.complete(CONTEXT, **_fake_call_kwargs()), range(total_requests)
+            )
+        )
+    assert len(results) == total_requests
+    stats = router.stats()
+    assert sum(stats["successes_by_model"].values()) == total_requests
+    assert stats["errors_by_model"]["gemini-3.6-flash"]["RATE_LIMIT"] == 1
+    assert sum(stats["attempts_by_model"].values()) == total_requests + 1
