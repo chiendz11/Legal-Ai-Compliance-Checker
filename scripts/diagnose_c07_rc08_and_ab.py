@@ -56,8 +56,7 @@ def restore_scores_order(request):
     cloned = request.model_copy(deep=True)
     for row in cloned.payload.retrieval:
         row.scores = {
-            k: row.scores[k]
-            for k in sorted(row.scores, key=lambda k: (SCORE_RANK.get(k, 999), k))
+            k: row.scores[k] for k in sorted(row.scores, key=lambda k: (SCORE_RANK.get(k, 999), k))
         }
     return cloned
 
@@ -145,9 +144,7 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     sel = {r["case_id"]: r for r in read_json(args.selection)["selected"]}
     cat = knowledge()
-    diag_rows = [
-        r for r in records(args.diagnostics) if r["arm"] == "B-workload"
-    ]
+    diag_rows = [r for r in records(args.diagnostics) if r["arm"] == "B-workload"]
     by_case_crit = {(r["case_id"], r["criterion_id"]): r for r in diag_rows}
 
     # Select CA360_212 UNREGISTERED_EXTERNAL_ID cases where external_registry is non-empty
@@ -210,7 +207,13 @@ def main():
         ctx, profile, req, verified, owners = prepared_cache[cid]
         call = next(c for c in by_unit_b[cid, key] if c["prompt_version"] == PROMPT_VERSION)
         package, selected = _package(
-            req, cat, owners[key], cat.criteria[key], profile, verified.get(key), max_context_chars=55000
+            req,
+            cat,
+            owners[key],
+            cat.criteria[key],
+            profile,
+            verified.get(key),
+            max_context_chars=55000,
         )
         rebuilt_hash = payload_sha256(call_body(package, call))
         quote_catalog = _quote_catalog(selected)
@@ -235,8 +238,7 @@ def main():
             for eid in proposal.external_evidence_ids
         ]
         quote_patterns = [
-            classify_quote_item(item, selected, quote_catalog)
-            for item in proposal.evidence
+            classify_quote_item(item, selected, quote_catalog) for item in proposal.evidence
         ]
         if error_code == "UNREGISTERED_EXTERNAL_ID":
             for p in ext_patterns:
@@ -282,12 +284,20 @@ def main():
         ctx, profile, req, verified, owners = prepared_cache[cid]
         call = next(c for c in by_unit_b[cid, key] if c["prompt_version"] == PROMPT_VERSION)
         package, selected = _package(
-            req, cat, owners[key], cat.criteria[key], profile, verified.get(key), max_context_chars=55000
+            req,
+            cat,
+            owners[key],
+            cat.criteria[key],
+            profile,
+            verified.get(key),
+            max_context_chars=55000,
         )
         rebuilt_hash = payload_sha256(call_body(package, call))
         trials = []
         for idx in range(3):
-            trace.begin(cid, Path(sel[cid]["pdf"]).name, f"nondet-rep-{idx+1}", {"criterion": key})
+            trace.begin(
+                cid, Path(sel[cid]["pdf"]).name, f"nondet-rep-{idx + 1}", {"criterion": key}
+            )
             resp = client.complete(
                 ctx,
                 instructions=INSTRUCTIONS,
@@ -334,7 +344,9 @@ def main():
         "historical_input_hash_exact_matches": sum(
             r["input_sha256_matches_historical_X02"] for r in rc08_results
         ),
-        "replayed_error_counts": dict(Counter(r["replayed_error_code"] or "ACCEPTED" for r in rc08_results)),
+        "replayed_error_counts": dict(
+            Counter(r["replayed_error_code"] or "ACCEPTED" for r in rc08_results)
+        ),
         "structural_pattern_counts": dict(pattern_counts),
         "rc08_trials": rc08_results,
         "nondeterminism_probe": nondet_results,

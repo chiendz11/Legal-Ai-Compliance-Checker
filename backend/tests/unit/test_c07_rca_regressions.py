@@ -4,12 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-from test_content_verifier import prepare as prepare_content
-from test_criterion_reasoner import reasoning_case as reasoning_case
-from test_full_document_review import MatrixClient
-from test_full_document_review import prepare as prepare_full_review
-from test_llm_observations import FakeClient, semantic
-
 from legal_checker.modules.applicable_law.scope_resolver import (
     DEFAULT_PARTY_CAPACITY_CHECKS,
     evaluate_clause,
@@ -52,6 +46,11 @@ from legal_checker.shared.contracts.reasoning import (
     ExternalEvidenceRegistration,
     ReasoningRequest,
 )
+from test_content_verifier import prepare as prepare_content
+from test_criterion_reasoner import reasoning_case as reasoning_case
+from test_full_document_review import MatrixClient
+from test_full_document_review import prepare as prepare_full_review
+from test_llm_observations import FakeClient, semantic
 
 
 def test_source_fact_verifier_propagates_criterion_scoped_conflict_fact(reasoning_case):
@@ -1180,9 +1179,7 @@ def test_consistency_context_does_not_flag_normal_single_penalty_and_land(reason
             {
                 **base_chunk,
                 "doan_id": "CHUNK_OK_3",
-                "noi_dung": (
-                    "Phụ lục 01: Số thửa đất: 11763; Diện tích thửa đất: 10000 m²."
-                ),
+                "noi_dung": ("Phụ lục 01: Số thửa đất: 11763; Diện tích thửa đất: 10000 m²."),
             },
         ]
     )
@@ -1249,6 +1246,3 @@ def test_consistency_context_attaches_precedence_rule_only_when_conflict_active(
         {"tieu_chi_id": "TC_WARR", "noi_dung": "Thời hạn bảo hành nhà chung cư 60 tháng."},
     )
     assert clean_signals == []
-
-
-

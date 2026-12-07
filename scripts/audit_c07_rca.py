@@ -114,8 +114,7 @@ def _restore_scores_order(retrieval_rows):
             {
                 **row,
                 "scores": {
-                    k: scores[k]
-                    for k in sorted(scores, key=lambda k: (SCORE_RANK.get(k, 999), k))
+                    k: scores[k] for k in sorted(scores, key=lambda k: (SCORE_RANK.get(k, 999), k))
                 },
             }
         )
@@ -130,8 +129,7 @@ def metric(rows):
         targets=n,
         correct=sum(row["match"] for row in rows),
         accuracy=sum(row["match"] for row in rows) / n,
-        weighted_f1=sum(c["f1"] * c["support"] for c in result["per_class"].values())
-        / n,
+        weighted_f1=sum(c["f1"] * c["support"] for c in result["per_class"].values()) / n,
         gold_distribution=Counter(row["gold"] for row in rows),
         prediction_distribution=Counter(row["prediction"] for row in rows),
         unknown_rate=len(unknown_rows) / n,
@@ -146,36 +144,27 @@ def metric(rows):
         )
         / n,
         missing_classification_errors=sum(
-            (row["gold"] == "MISSING") != (row["prediction"] == "MISSING")
-            for row in rows
+            (row["gold"] == "MISSING") != (row["prediction"] == "MISSING") for row in rows
         ),
-        missing_prediction_count=sum(
-            row["prediction"] == NO_PREDICTION for row in rows
-        ),
+        missing_prediction_count=sum(row["prediction"] == NO_PREDICTION for row in rows),
         error_slices={
             "gold_satisfied_pred_unknown": sum(
-                row["gold"] == "SATISFIED" and row["prediction"] == "UNKNOWN"
-                for row in rows
+                row["gold"] == "SATISFIED" and row["prediction"] == "UNKNOWN" for row in rows
             ),
             "gold_violated_pred_unknown": sum(
-                row["gold"] == "VIOLATED" and row["prediction"] == "UNKNOWN"
-                for row in rows
+                row["gold"] == "VIOLATED" and row["prediction"] == "UNKNOWN" for row in rows
             ),
             "gold_missing_pred_unknown": sum(
-                row["gold"] == "MISSING" and row["prediction"] == "UNKNOWN"
-                for row in rows
+                row["gold"] == "MISSING" and row["prediction"] == "UNKNOWN" for row in rows
             ),
             "gold_violated_pred_satisfied": sum(
-                row["gold"] == "VIOLATED" and row["prediction"] == "SATISFIED"
-                for row in rows
+                row["gold"] == "VIOLATED" and row["prediction"] == "SATISFIED" for row in rows
             ),
             "gold_satisfied_pred_violated": sum(
-                row["gold"] == "SATISFIED" and row["prediction"] == "VIOLATED"
-                for row in rows
+                row["gold"] == "SATISFIED" and row["prediction"] == "VIOLATED" for row in rows
             ),
             "gold_unknown_pred_satisfied": sum(
-                row["gold"] == "UNKNOWN" and row["prediction"] == "SATISFIED"
-                for row in rows
+                row["gold"] == "UNKNOWN" and row["prediction"] == "SATISFIED" for row in rows
             ),
         },
     )
@@ -260,9 +249,7 @@ def attribution(row):
         causes.append("RC08")
         if result["calls"]:
             causes.append("RC12")
-    if codes & STRUCTURE or any(
-        c.get("done_reason") == "length" for c in result["calls"]
-    ):
+    if codes & STRUCTURE or any(c.get("done_reason") == "length" for c in result["calls"]):
         causes.append("RC07")
     if fdr["targeted"] and not fdr["finalized"]:
         causes.append("RC09")
@@ -335,10 +322,7 @@ def attribution(row):
     elif (
         row["gold"] in {"VIOLATED", "UNKNOWN"}
         and row["prediction"] == "SATISFIED"
-        and (
-            fdr["conclusion"] == "ABSENT"
-            and prompt.startswith("C07_FULL_DOCUMENT_REVIEW")
-        )
+        and (fdr["conclusion"] == "ABSENT" and prompt.startswith("C07_FULL_DOCUMENT_REVIEW"))
     ):
         primary, conf, stage, evidence = (
             "RC09",
@@ -354,10 +338,7 @@ def attribution(row):
         and (
             "requires coverage_complete" in reason
             or "gate not met: coverage_complete" in reason
-            or (
-                row["gold"] == "MISSING"
-                and "Semantic predicate has not been reviewed" in reason
-            )
+            or (row["gold"] == "MISSING" and "Semantic predicate has not been reviewed" in reason)
         )
     ):
         primary, conf, stage, evidence = (
@@ -493,16 +474,8 @@ def read_calls(pilot, arm):
         for event in records(pilot / f"{arm}.log", log=True)
         if event["message"] == "llm_request"
     ]
-    admission = {
-        e["llm"]["x02_call_id"]: e["llm"]
-        for e in runtime
-        if e["llm"].get("x02_call_id")
-    }
-    units = {
-        (r["case_id"], r["work_unit_id"]): r
-        for r in raw
-        if r["event"] == "c07_work_unit"
-    }
+    admission = {e["llm"]["x02_call_id"]: e["llm"] for e in runtime if e["llm"].get("x02_call_id")}
+    units = {(r["case_id"], r["work_unit_id"]): r for r in raw if r["event"] == "c07_work_unit"}
     by_unit = defaultdict(list)
     options = (
         "num_ctx",
@@ -601,17 +574,13 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
         owner = owners.get(rid)
         c06 = retrieved[owner.yeu_cau_ca_id, key] if owner else []
         final = [r for r in c06 if r["giai_doan"] == "FINAL" and r["duoc_chon"]]
-        prediction_label = (
-            result["finding"] if result and not result["excluded"] else NO_PREDICTION
-        )
+        prediction_label = result["finding"] if result and not result["excluded"] else NO_PREDICTION
         inventory = witness_inventory(g["evidence"], prediction["chunks"], c06, result)
         call_list = by_unit[cid, key]
         work = units.get((cid, key))
         record = verified.get(key)
         package = None
-        primary = next(
-            (c for c in call_list if c["prompt_version"] == "C07_SEMANTIC_V16"), None
-        )
+        primary = next((c for c in call_list if c["prompt_version"] == "C07_SEMANTIC_V16"), None)
         if primary and owner:
             data, selected = _package(
                 request,
@@ -627,8 +596,7 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
             reordered_hash = payload_sha256(call_body(data_reordered, primary))
             package = {
                 "rebuilt_byte_hash_matches": request_hash == primary["input_sha256"],
-                "rebuilt_canonical_scores_hash_matches": reordered_hash
-                == primary["input_sha256"],
+                "rebuilt_canonical_scores_hash_matches": reordered_hash == primary["input_sha256"],
                 "rebuilt_request_sha256": request_hash,
                 "rebuilt_scores_ordered_sha256": reordered_hash,
                 "selected_chunk_ids": list(selected),
@@ -649,11 +617,7 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
         ]
         if work and work.get("reason"):
             codes.append(work["reason"])
-        targets = (
-            (owner.assessment_review or {}).get("criterion_targets", {})
-            if owner
-            else {}
-        )
+        targets = (owner.assessment_review or {}).get("criterion_targets", {}) if owner else {}
         initial_record = next((v for v in initial if v.tieu_chi_id == key), None)
         required = CONTENT_BINDINGS.get(key, ())
         branch = (
@@ -666,9 +630,7 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
             else "no_exact_output"
         )
         criterion_meta = catalog.criteria[key]
-        best_rank = min(
-            (w for r in final if (w := r.get("thu_hang")) is not None), default=None
-        )
+        best_rank = min((w for r in final if (w := r.get("thu_hang")) is not None), default=None)
         exception_ids_declared = []
         raw_cond = criterion_meta.get("dieu_kien")
         if isinstance(raw_cond, dict):
@@ -703,12 +665,8 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
                     k for k, v in profile.profile.model_dump().items() if v is not None
                 ),
                 "required_facts": required,
-                "missing_required_facts": [
-                    name for name in required if name not in source_facts
-                ],
-                "extraction_methods": dict(
-                    Counter(f.phuong_phap for f in profile.facts)
-                ),
+                "missing_required_facts": [name for name in required if name not in source_facts],
+                "extraction_methods": dict(Counter(f.phuong_phap for f in profile.facts)),
                 "semantic_extraction_used": any(
                     "SEMANTIC" in (f.phuong_phap or "").upper() for f in profile.facts
                 ),
@@ -743,16 +701,10 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
                 ),
                 "exception_ids_declared": exception_ids_declared,
                 "review_target": targets.get(key),
-                "source_bound_fact_names": sorted(initial_record.facts)
-                if initial_record
-                else None,
-                "local_applicability_rebuilt": record.local_applicability
-                if record
-                else None,
+                "source_bound_fact_names": sorted(initial_record.facts) if initial_record else None,
+                "local_applicability_rebuilt": record.local_applicability if record else None,
                 "facts_verified_rebuilt": record.facts_verified if record else None,
-                "exception_gate_rebuilt": record.gates.exceptions_resolved
-                if record
-                else None,
+                "exception_gate_rebuilt": record.gates.exceptions_resolved if record else None,
             },
             "c06": {
                 "candidate": [
@@ -773,9 +725,7 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
                 "candidate_count": len(c06),
                 "selected_count": len(final),
                 "best_selected_rank": best_rank,
-                "query_hashes": sorted(
-                    {sha_text(r["query_text"]) for r in c06 if r["query_text"]}
-                ),
+                "query_hashes": sorted({sha_text(r["query_text"]) for r in c06 if r["query_text"]}),
                 "selected_chunk_hashes": sorted(
                     sha_text(c.noi_dung)
                     for c in request.payload.chunks
@@ -783,18 +733,15 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
                 ),
                 "final_ids": [r["doan_id"] for r in final],
                 "witnesses": inventory,
-                "source_matched_gold_witnesses": sum(
-                    bool(w["source_chunks"]) for w in inventory
-                ),
-                "selected_gold_witnesses": sum(
-                    bool(w["selected_final"]) for w in inventory
-                ),
+                "source_matched_gold_witnesses": sum(bool(w["source_chunks"]) for w in inventory),
+                "selected_gold_witnesses": sum(bool(w["selected_final"]) for w in inventory),
                 "contradictory_facts_in_c02": sorted(
                     name for name, f in facts.items() if f.trang_thai == "CONFLICT"
                 ),
                 "legal_evidence_ids": result.get("legal_basis_ids", []),
                 "gold_legal_ids": g["legal_article_ids"],
-                "legal_version_aligned": version == result.get("tieu_chi_snapshot_json", {}).get("requirement_version_id"),
+                "legal_version_aligned": version
+                == result.get("tieu_chi_snapshot_json", {}).get("requirement_version_id"),
             },
             "c07": {
                 "calls": call_list,
@@ -812,9 +759,7 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
                 ],
                 "gates": result.get("gates"),
                 "prompt_version": result.get("prompt_version") or "",
-                "criterion_type": result.get("tieu_chi_snapshot_json", {}).get(
-                    "loai_kiem_tra"
-                ),
+                "criterion_type": result.get("tieu_chi_snapshot_json", {}).get("loai_kiem_tra"),
                 "rule_id": result.get("tieu_chi_snapshot_json", {})
                 .get("decision_rule_snapshot_json", {})
                 .get("quy_tac_id"),
@@ -825,8 +770,7 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
                     1 for c in call_list if c.get("attempt_type") == "adverse_recheck"
                 ),
                 "retained_evidence_sha256": sorted(
-                    sha_text(normalized(e["trich_dan"]))
-                    for e in result.get("evidence", [])
+                    sha_text(normalized(e["trich_dan"])) for e in result.get("evidence", [])
                 ),
                 "external_registration_ids": [
                     e["bang_chung_id"] for e in result.get("external_evidence", [])
@@ -835,9 +779,7 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
             "full_review": {
                 "targeted": key in fdr["target_ids"],
                 "finalized": bool(fdr["artifact"]),
-                "conclusion": json.loads(reviewed[key])["assessment"]
-                if key in reviewed
-                else None,
+                "conclusion": json.loads(reviewed[key])["assessment"] if key in reviewed else None,
                 "condition_target": json.loads(reviewed[key]).get("review_target")
                 if key in reviewed
                 else None,
@@ -868,13 +810,9 @@ def diagnosticate(pilot, arm, cid, prediction, gold, prepared, fdr, catalog, tra
             },
             "references": {
                 "prediction": str(case_path(pilot, arm, cid) / "prediction.json"),
-                "gold": str(
-                    pilot / "matched-gold-r14" / "gold-view" / "cases" / f"{cid}.json"
-                ),
+                "gold": str(pilot / "matched-gold-r14" / "gold-view" / "cases" / f"{cid}.json"),
                 "runtime_trace": str(pilot / arm / "requests.jsonl"),
-                "full_review": str(fdr["artifact_path"])
-                if fdr["artifact_path"]
-                else None,
+                "full_review": str(fdr["artifact_path"]) if fdr["artifact_path"] else None,
             },
         }
         row["attribution"] = attribution(row)
@@ -890,8 +828,7 @@ def jsonl(path, rows):
 
 def key(row):
     return tuple(
-        row[k]
-        for k in ("case_id", "requirement_id", "requirement_version_id", "criterion_id")
+        row[k] for k in ("case_id", "requirement_id", "requirement_version_id", "criterion_id")
     )
 
 
@@ -924,9 +861,7 @@ def funnel(rows):
             for e in r["c07"]["calls"]
             if e["prompt_version"] == "C07_SEMANTIC_V16"
         ),
-        "8. Evidence validated": lambda r: bool(
-            r["c07"]["work_unit_event"]["evidence_checked"]
-        ),
+        "8. Evidence validated": lambda r: bool(r["c07"]["work_unit_event"]["evidence_checked"]),
         "9. Observation verified (passed predicate/proposal check)": lambda r: (
             not r["c07"]["diagnostics"]
             and "Semantic predicate has not been reviewed"
@@ -995,9 +930,7 @@ def main():
         for cid in selections:
             name = f"cases/{cid}.json"
             if (gold_view / name).read_bytes() != archive.read(name):
-                raise ValueError(
-                    f"Gold view case differs from the frozen release: {cid}"
-                )
+                raise ValueError(f"Gold view case differs from the frozen release: {cid}")
     cat = knowledge()
     llm_totals = read_json(p / "comparison.json")
     all_rows, reviews, verification = [], [], {}
@@ -1007,8 +940,7 @@ def main():
         manifest = read_json(p / arm / "1-4096" / "prediction-manifest.json")
         for cid, files in manifest["cases"].items():
             if any(
-                sha_file(case_path(p, arm, cid) / name) != digest
-                for name, digest in files.items()
+                sha_file(case_path(p, arm, cid) / name) != digest for name, digest in files.items()
             ):
                 raise ValueError(f"Manifest hash mismatch for {arm}/{cid}")
         if manifest["split"] != "DEV" or set(manifest["cases"]) != set(selections):
@@ -1028,10 +960,7 @@ def main():
             check=True,
         )
         rescored = read_json(scored_path)
-        if (
-            rescored["metrics"] != frozen["metrics"]
-            or rescored["cases"] != frozen["cases"]
-        ):
+        if rescored["metrics"] != frozen["metrics"] or rescored["cases"] != frozen["cases"]:
             raise ValueError(f"Scorer output differs for {arm}")
         traces = read_calls(p, arm)
         for cid, selection in selections.items():
@@ -1048,9 +977,7 @@ def main():
             ):
                 raise ValueError("Pinned DEV PDF/snapshot/C01 mismatch")
             prepared = reconstruct(q, cat, selection["pages"])
-            review = review_state(
-                p, arm, q, prepared, cat, out / "reconstructed-review"
-            )
+            review = review_state(p, arm, q, prepared, cat, out / "reconstructed-review")
             rows = diagnosticate(p, arm, cid, q, gold, prepared, review, cat, traces)
             observed = [(r["criterion_id"], r["gold"], r["prediction"]) for r in rows]
             expected = [
@@ -1060,9 +987,7 @@ def main():
             if observed != expected:
                 raise ValueError("Version-qualified lineage disagrees with R14 scoring")
             all_rows.extend(rows)
-            run = next(
-                item for item in llm_totals[arm] if item["receipt"]["case_id"] == cid
-            )
+            run = next(item for item in llm_totals[arm] if item["receipt"]["case_id"] == cid)
             stage = run["budget"]["stages"]["full_review"]
             reqs = [
                 r
@@ -1082,9 +1007,7 @@ def main():
                     and row["kind"] == "full_review"
                     and row.get("schema_valid")
                 ):
-                    covered.update(
-                        targets[int(alias[1:]) - 1] for alias in row["work_unit_ids"]
-                    )
+                    covered.update(targets[int(alias[1:]) - 1] for alias in row["work_unit_ids"])
             reviewed = review["artifact"] is not None
             reviews.append(
                 {
@@ -1093,9 +1016,7 @@ def main():
                     "source_sha256": gold["source_sha256"],
                     "full_review_budget": stage,
                     "physical_review_requests": len(reqs),
-                    "valid_native_schema_tiles": sum(
-                        r.get("schema_valid") is True for r in reqs
-                    ),
+                    "valid_native_schema_tiles": sum(r.get("schema_valid") is True for r in reqs),
                     "artifact_finalized": reviewed,
                     "artifact_hash_matches_replay": review["rebuilt_hash_matches"],
                     "manifest_verified": reviewed,
@@ -1103,8 +1024,7 @@ def main():
                     "scheduled_chunk_groups": len(groups),
                     "schema_valid_cells_by_criterion": covered,
                     "expected_tiles": len(groups) * ((len(targets) + 11) // 12),
-                    "missing_initial_tiles": stage["batches"]
-                    - stage["completed_tiles"],
+                    "missing_initial_tiles": stage["batches"] - stage["completed_tiles"],
                     "tiles_failing_native_schema": sum(
                         r.get("schema_valid") is not True for r in reqs
                     ),
@@ -1112,9 +1032,7 @@ def main():
                         key(r) for r in rows if r["full_review"]["targeted"]
                     ],
                     "gold_incorrect_on_targets": [
-                        key(r)
-                        for r in rows
-                        if not r["match"] and r["full_review"]["targeted"]
+                        key(r) for r in rows if not r["match"] and r["full_review"]["targeted"]
                     ],
                     "gold_incorrect_explicit_coverage_gate": [
                         key(r)
@@ -1128,9 +1046,7 @@ def main():
             "snapshot": SNAPSHOT,
             "model": MODEL,
             "model_digest": MODEL_DIGEST,
-            "prediction_manifest_sha256": sha_file(
-                p / arm / "1-4096" / "prediction-manifest.json"
-            ),
+            "prediction_manifest_sha256": sha_file(p / arm / "1-4096" / "prediction-manifest.json"),
             "scorer_sha256": sha_file(Path(__file__).with_name("score_benchmark.py")),
             "policy": read_json(p / arm / "orchestration-config.json"),
             "integrity": {c: d["C13_integrity"] for c, d in frozen["cases"].items()},
@@ -1165,11 +1081,7 @@ def main():
         }
     by_arm = {arm: {key(r): r for r in all_rows if r["arm"] == arm} for arm in ARMS}
     a, b = [by_arm[arm] for arm in ARMS]
-    if (
-        len(a) != 208
-        or a.keys() != b.keys()
-        or any(a[k]["gold"] != b[k]["gold"] for k in a)
-    ):
+    if len(a) != 208 or a.keys() != b.keys() or any(a[k]["gold"] != b[k]["gold"] for k in a):
         raise ValueError("A/B denominator, version or Gold label mismatch")
     oracle_results = out / "oracle_evidence_results.json"
     if not oracle_results.exists():
@@ -1180,8 +1092,7 @@ def main():
                 (
                     r
                     for r in b.values()
-                    if r["case_id"] == "CA360_156"
-                    and r["criterion_id"] == trial["criterion_id"]
+                    if r["case_id"] == "CA360_156" and r["criterion_id"] == trial["criterion_id"]
                 ),
                 None,
             )
@@ -1192,9 +1103,7 @@ def main():
                 and trial["E0-frozen"] == trial["E0-replay"]["prediction"]
                 and trial["E1-oracle-evidence"]["prediction"] == trial["gold"]
                 and trial["added_chunks"]
-                and (trial["E0-replay"].get("native_trace") or [{}])[0].get(
-                    "input_sha256"
-                )
+                and (trial["E0-replay"].get("native_trace") or [{}])[0].get("input_sha256")
                 == trial["frozen_input_sha256"]
             ):
                 target["attribution"]["confidence"] = "CONFIRMED"
@@ -1215,9 +1124,7 @@ def main():
                     "gold": x["gold"],
                     "A": x["prediction"],
                     "B": y["prediction"],
-                    "same_selected_chunk_text_multiset": x["c06"][
-                        "selected_chunk_hashes"
-                    ]
+                    "same_selected_chunk_text_multiset": x["c06"]["selected_chunk_hashes"]
                     == y["c06"]["selected_chunk_hashes"],
                     "same_retained_evidence": x["c07"]["retained_evidence_sha256"]
                     == y["c07"]["retained_evidence_sha256"],
@@ -1272,8 +1179,7 @@ def main():
                 "outside_review_scope_total": sum(excluded_counts.values()),
                 "all": metric(rows),
                 "by_pdf": {
-                    cid: metric([r for r in rows if r["case_id"] == cid])
-                    for cid in selections
+                    cid: metric([r for r in rows if r["case_id"] == cid]) for cid in selections
                 },
             },
         )
@@ -1296,12 +1202,7 @@ def main():
                 if not r["match"]
             ],
             "incorrect_unknown_gate_counts": dict(
-                Counter(
-                    g
-                    for r in unknown
-                    if not r["match"]
-                    for g in r["c07"]["failed_gates"]
-                )
+                Counter(g for r in unknown if not r["match"] for g in r["c07"]["failed_gates"])
             ),
             "semantic_path_funnel": funnel(rows),
         }
@@ -1318,27 +1219,18 @@ def main():
             "mismatched": len(failures),
             "primary_by_confidence": by_cause,
             "affected_classes_by_root_cause": affected_classes,
-            "contributing": Counter(
-                k for r in failures for k in r["attribution"]["contributing"]
-            ),
+            "contributing": Counter(k for r in failures for k in r["attribution"]["contributing"]),
             "recorded_validation_rejections": Counter(
                 c for r in rows for c in r["c07"]["diagnostics"] if c in EVIDENCE
             ),
             "exactly_reconstructed_semantic_packages": sum(
-                bool((r["c07"]["packaging"] or {}).get("rebuilt_byte_hash_matches"))
-                for r in rows
+                bool((r["c07"]["packaging"] or {}).get("rebuilt_byte_hash_matches")) for r in rows
             ),
             "canonical_scores_reconstructed_semantic_packages": sum(
-                bool(
-                    (r["c07"]["packaging"] or {}).get(
-                        "rebuilt_canonical_scores_hash_matches"
-                    )
-                )
+                bool((r["c07"]["packaging"] or {}).get("rebuilt_canonical_scores_hash_matches"))
                 for r in rows
             ),
-            "semantic_packages_attempted": sum(
-                r["c07"]["packaging"] is not None for r in rows
-            ),
+            "semantic_packages_attempted": sum(r["c07"]["packaging"] is not None for r in rows),
             "breakdowns": {
                 label: dict(Counter(field(r) for r in failures))
                 for label, field in {
@@ -1349,9 +1241,7 @@ def main():
                     "earliest_stage": lambda r: (
                         r["attribution"]["earliest_failing_stage"] or "UNRESOLVED"
                     ),
-                    "criterion_type": lambda r: (
-                        r["c07"]["criterion_type"] or "UNRECORDED"
-                    ),
+                    "criterion_type": lambda r: r["c07"]["criterion_type"] or "UNRECORDED",
                     "requirement_family": lambda r: r["requirement_id"],
                     "call_kind": lambda r: (
                         r["c07"]["calls"][0]["attempt_type"]

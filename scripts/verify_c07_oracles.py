@@ -81,32 +81,24 @@ def e2(prediction, gold, prepared, catalog, baseline):
     owner = next(r for r in request.payload.requirements if r.requirement_id == FAMILY)
     checks = []
     for field in ("ben_ban_la_chu_dau_tu", "ben_mua_la_ca_nhan"):
-        fact = next(
-            f for f in gold["facts"] if f["field"] == field and f["status"] == "KNOWN"
-        )
+        fact = next(f for f in gold["facts"] if f["field"] == field and f["status"] == "KNOWN")
         runtime_facts = [f for f in profile.facts if f.ten_truong == f"profile.{field}"]
         evidence_ids = {i for f in runtime_facts for i in f.evidence_ids}
-        profile_sources = [
-            e for e in profile.evidence if e.bang_chung_id in evidence_ids
-        ]
+        profile_sources = [e for e in profile.evidence if e.bang_chung_id in evidence_ids]
         chunks = {c.doan_id: c.noi_dung for c in request.payload.chunks}
         exact = [
             e
             for e in profile_sources
             if chunks[e.doan_id][e.ky_tu_bat_dau : e.ky_tu_ket_thuc] == e.trich_dan
         ]
-        gold_evidence = witness_inventory(
-            fact["evidence"], prediction["chunks"], [], {}
-        )
+        gold_evidence = witness_inventory(fact["evidence"], prediction["chunks"], [], {})
         if (
             not exact
             or fact["value"] is not True
             or getattr(profile.profile, field) is not True
             or not any(w["source_chunks"] for w in gold_evidence)
         ):
-            raise ValueError(
-                "Party-capacity counterfactual lacks independent PDF support"
-            )
+            raise ValueError("Party-capacity counterfactual lacks independent PDF support")
         checks.append({"field": field, "op": "EQ", "value": "CO"})
     case = AssessmentCase.model_validate(prediction["case"])
     candidates = {}
@@ -121,17 +113,14 @@ def e2(prediction, gold, prepared, catalog, baseline):
         scope = CatalogScopeResolver(party_capacity_checks=policy).resolve(
             context, profile, catalog
         )
-        requirements = CatalogTemporalResolver(case=case).resolve(
-            context, profile, scope, catalog
-        )
+        requirements = CatalogTemporalResolver(case=case).resolve(context, profile, scope, catalog)
         requirements = apply_review_scope(case, context, requirements, catalog)
         variant = next(r for r in requirements if r.requirement_id == FAMILY)
         if variant.requirement_version_id != owner.requirement_version_id:
             raise ValueError("E2 scope experiment unexpectedly changed version")
         clone = request.model_copy(deep=True)
         clone.payload.requirements = [
-            variant if r.requirement_id == FAMILY else r
-            for r in request.payload.requirements
+            variant if r.requirement_id == FAMILY else r for r in request.payload.requirements
         ]
         candidates[arm] = {
             "scope": variant.scope_status,
@@ -156,18 +145,14 @@ def e2(prediction, gold, prepared, catalog, baseline):
             if r["requirement_id"] != FAMILY:
                 continue
             cid = r["criterion_id"]
-            selected = next(
-                (v for v in verified.values() if v.tieu_chi_id == cid), None
-            )
+            selected = next((v for v in verified.values() if v.tieu_chi_id == cid), None)
             result = result_for(clone, catalog, cid)
             candidates[arm]["criteria"][cid] = {
                 "gold": r["gold"],
                 "frozen_baseline": r["prediction"],
                 "fixed_observation_input": "NONE",
                 "prediction": result.finding,
-                "local_applicability": selected.local_applicability
-                if selected
-                else None,
+                "local_applicability": selected.local_applicability if selected else None,
                 "fdr_required_by_verification": bool(
                     selected and selected.facts.get("full_document_review_required")
                 ),
@@ -203,9 +188,7 @@ def exact_proposal(
                 )
                 break
         else:
-            raise ValueError(
-                f"Source review span {span['ref']} has no exact selected binding"
-            )
+            raise ValueError(f"Source review span {span['ref']} has no exact selected binding")
     return SemanticProposal(
         tieu_chi_id=cid,
         proposed_finding=proposed_finding,
@@ -234,20 +217,12 @@ def e2a_conflict_propagation(pilot, selection, catalog):
     results = []
     for cid in ("CA360_156", "CA360_212"):
         pred = read_json(case_path(pilot, "B-workload", cid) / "prediction.json")
-        gold = read_json(
-            pilot / "matched-gold-r14" / "gold-view" / "cases" / f"{cid}.json"
-        )
-        _ctx, profile, req, _, verified = reconstruct(
-            pred, catalog, selection[cid]["pages"]
-        )
+        gold = read_json(pilot / "matched-gold-r14" / "gold-view" / "cases" / f"{cid}.json")
+        _ctx, profile, req, _, verified = reconstruct(pred, catalog, selection[cid]["pages"])
         verifications = {v.tieu_chi_id: v for v in verified}
-        owner = next(
-            r for r in req.payload.requirements if r.requirement_id == "FAM_PRICE__KDBDS"
-        )
+        owner = next(r for r in req.payload.requirements if r.requirement_id == "FAM_PRICE__KDBDS")
         key = "TC_PV_HYC020_01"
-        c02_conflict_facts = [
-            f.ten_truong for f in profile.facts if f.trang_thai == "CONFLICT"
-        ]
+        c02_conflict_facts = [f.ten_truong for f in profile.facts if f.trang_thai == "CONFLICT"]
         _, selected = _package(
             req, catalog, owner, catalog.criteria[key], profile, verifications[key]
         )
@@ -255,7 +230,11 @@ def e2a_conflict_propagation(pilot, selection, catalog):
         span = next(
             s
             for s in annotation["evidence"]
-            if any(c.page_start <= s["page"] <= c.page_end and _whitespace_quote(c.noi_dung, s["quote"].strip()) is not None for c in selected.values())
+            if any(
+                c.page_start <= s["page"] <= c.page_end
+                and _whitespace_quote(c.noi_dung, s["quote"].strip()) is not None
+                for c in selected.values()
+            )
         )
         proposal = exact_proposal(
             key,
@@ -328,9 +307,7 @@ def e2c_local_applicability(pilot, selection, catalog, scratch):
     cid = "CA360_212"
     key = "TC_PV_DS442_02"
     pred = read_json(case_path(pilot, "B-workload", cid) / "prediction.json")
-    gold = read_json(
-        pilot / "matched-gold-r14" / "gold-view" / "cases" / f"{cid}.json"
-    )
+    gold = read_json(pilot / "matched-gold-r14" / "gold-view" / "cases" / f"{cid}.json")
     prep = reconstruct(pred, catalog, selection[cid]["pages"])
     _ctx, profile, req, _, initial = prep
     rev = review_state(pilot, "B-workload", pred, prep, catalog, scratch)
@@ -339,9 +316,7 @@ def e2c_local_applicability(pilot, selection, catalog, scratch):
         req.payload.external_evidence_registry = rev["bundle"].registrations
         verifications.update({r.tieu_chi_id: r for r in rev["bundle"].verifications})
     owner = next(r for r in req.payload.requirements if r.requirement_id == "FAM_DS442")
-    _, selected = _package(
-        req, catalog, owner, catalog.criteria[key], profile, verifications[key]
-    )
+    _, selected = _package(req, catalog, owner, catalog.criteria[key], profile, verifications[key])
     annotation = next(g for g in gold["criteria"] if g["criterion_id"] == key)
     # Use a real selected chunk quote to isolate local_applicability from quote binding
     first_chunk = next(iter(selected.values()))
@@ -405,9 +380,7 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
     for cid, (refs, explanation) in OBSERVATIONS.items():
         row = by_key[cid]
         owner = next(
-            r
-            for r in req.payload.requirements
-            if r.requirement_id == row["requirement_id"]
+            r for r in req.payload.requirements if r.requirement_id == row["requirement_id"]
         )
         oracle, added = select_evidence(req, ctx, owner, row, catalog)
         _, selected = _package(
@@ -418,12 +391,8 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
         if len(spans) != len(refs):
             raise ValueError("Source-reviewed spans must remain present")
         proposal = exact_proposal(cid, spans, explanation, oracle, selected)
-        observation = _proposal_observation(
-            proposal, selected, oracle, "RCA_DEV_SOURCE_REVIEW"
-        )
-        review = automatic_review(
-            observation, oracle, catalog, verification=verifications[cid]
-        )
+        observation = _proposal_observation(proposal, selected, oracle, "RCA_DEV_SOURCE_REVIEW")
+        review = automatic_review(observation, oracle, catalog, verification=verifications[cid])
         checked = build_verified_observation(observation, review, oracle, catalog)
         result = result_for(oracle, catalog, cid, checked)
         rows.append(
@@ -436,9 +405,7 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
                 "added_retrieval_chunks": added,
                 "proposal": proposal.proposed_finding,
                 "source_basis": explanation,
-                "evidence_sha256": [
-                    sha_text(e.trich_dan) for e in observation.evidence
-                ],
+                "evidence_sha256": [sha_text(e.trich_dan) for e in observation.evidence],
                 "predicate_verified": review.predicate_verified,
                 "verified_observation": checked.proposed_finding,
                 "final": result.finding,
@@ -448,11 +415,36 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
         )
     # Extended E3: test VIOLATED, MISSING, and UNKNOWN classes through real validators and reason()
     violated_specs = [
-        ("CA360_056", "TC_PV_HYC004_01", ("P026B016",), "Điều 5.2h kết hợp Điều 17.1 mặc nhiên coi bên mua tự làm GCN sau 30 ngày và buộc trả nốt 5% trước khi được cấp GCN."),
-        ("CA360_056", "TC_PV_HYC006_02", ("P045B003",), "Nội quy Điều 16.4 ràng buộc tuân thủ Sổ Tay Cư Dân do Chủ Đầu Tư tự ban hành và điều chỉnh."),
-        ("CA360_056", "TC_PV_HYC011_01", ("P016B007",), "Điều 8.1a buộc bên mua đóng trước 03 tháng phí quản lý vận hành mới được bàn giao căn hộ."),
-        ("CA360_156", "TC_PV_HYC037_02", ("P012B011",), "Điều 5 buộc bên mua thanh toán 100% trước khi cấp GCN."),
-        ("CA360_156", "TC_MODEL01_2022_12", ("P021B007",), "Điều khoản áp đặt hạn chế bất lợi cho bên mua trái mẫu quy định."),
+        (
+            "CA360_056",
+            "TC_PV_HYC004_01",
+            ("P026B016",),
+            "Điều 5.2h kết hợp Điều 17.1 mặc nhiên coi bên mua tự làm GCN sau 30 ngày và buộc trả nốt 5% trước khi được cấp GCN.",
+        ),
+        (
+            "CA360_056",
+            "TC_PV_HYC006_02",
+            ("P045B003",),
+            "Nội quy Điều 16.4 ràng buộc tuân thủ Sổ Tay Cư Dân do Chủ Đầu Tư tự ban hành và điều chỉnh.",
+        ),
+        (
+            "CA360_056",
+            "TC_PV_HYC011_01",
+            ("P016B007",),
+            "Điều 8.1a buộc bên mua đóng trước 03 tháng phí quản lý vận hành mới được bàn giao căn hộ.",
+        ),
+        (
+            "CA360_156",
+            "TC_PV_HYC037_02",
+            ("P012B011",),
+            "Điều 5 buộc bên mua thanh toán 100% trước khi cấp GCN.",
+        ),
+        (
+            "CA360_156",
+            "TC_MODEL01_2022_12",
+            ("P021B007",),
+            "Điều khoản áp đặt hạn chế bất lợi cho bên mua trái mẫu quy định.",
+        ),
     ]
     violated_rows = []
     missing_rows = []
@@ -461,9 +453,7 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
     case_cache = {}
     for cid_case in ("CA360_056", "CA360_156"):
         pred_c = read_json(case_path(pilot, "B-workload", cid_case) / "prediction.json")
-        gold_c = read_json(
-            pilot / "matched-gold-r14" / "gold-view" / "cases" / f"{cid_case}.json"
-        )
+        gold_c = read_json(pilot / "matched-gold-r14" / "gold-view" / "cases" / f"{cid_case}.json")
         prep_c = reconstruct(pred_c, catalog, selection[cid_case]["pages"])
         case_cache[cid_case] = (pred_c, gold_c, prep_c)
 
@@ -484,7 +474,11 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
             req_c,
             ctx_c,
             owner,
-            {"criterion_id": key, "source_sha256": gold_c["source_sha256"], "c06": {"witnesses": [{"source_chunks": chunk_hits}], "final_ids": []}},
+            {
+                "criterion_id": key,
+                "source_sha256": gold_c["source_sha256"],
+                "c06": {"witnesses": [{"source_chunks": chunk_hits}], "final_ids": []},
+            },
             catalog,
         )
         _, selected = _package(
@@ -511,8 +505,18 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
         )
 
     missing_specs = [
-        ("CA360_156", "TC_MODEL01_2022_11", ("P019B011",), "Ô ngày/nội dung bàn giao chậm để trống chưa điền."),
-        ("CA360_156", "TC_PV_HYC029_01", ("P025B013",), "Điều 19.1 để trống ngày hiệu lực hợp đồng."),
+        (
+            "CA360_156",
+            "TC_MODEL01_2022_11",
+            ("P019B011",),
+            "Ô ngày/nội dung bàn giao chậm để trống chưa điền.",
+        ),
+        (
+            "CA360_156",
+            "TC_PV_HYC029_01",
+            ("P025B013",),
+            "Điều 19.1 để trống ngày hiệu lực hợp đồng.",
+        ),
     ]
     for cid_case, key, refs, explanation in missing_specs:
         pred_c, gold_c, prep_c = case_cache[cid_case]
@@ -531,7 +535,11 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
             req_c,
             ctx_c,
             owner,
-            {"criterion_id": key, "source_sha256": gold_c["source_sha256"], "c06": {"witnesses": [{"source_chunks": chunk_hits}], "final_ids": []}},
+            {
+                "criterion_id": key,
+                "source_sha256": gold_c["source_sha256"],
+                "c06": {"witnesses": [{"source_chunks": chunk_hits}], "final_ids": []},
+            },
             catalog,
         )
         _, selected = _package(
@@ -544,7 +552,10 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
         # 1) Frozen verification (coverage_complete=False, absence_verified=False)
         rev_frozen = automatic_review(obs, oracle_req, catalog, verification=ver_map[key])
         res_frozen = result_for(
-            oracle_req, catalog, key, build_verified_observation(obs, rev_frozen, oracle_req, catalog)
+            oracle_req,
+            catalog,
+            key,
+            build_verified_observation(obs, rev_frozen, oracle_req, catalog),
         )
         # 2) Complete absence verification (simulating finalized FDR)
         ver_abs = ver_map[key].model_copy(deep=True)
@@ -572,8 +583,12 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
     ctx156, prof156, req156, _, ver156 = prep156
     ver_map156 = {r.tieu_chi_id: r for r in ver156}
     key_u = "TC_PV_HYC001_01"
-    owner_u = next(r for r in req156.payload.requirements if r.requirement_id == "FAM_CONTRACT_CLARITY")
-    _, sel_u = _package(req156, catalog, owner_u, catalog.criteria[key_u], prof156, ver_map156[key_u])
+    owner_u = next(
+        r for r in req156.payload.requirements if r.requirement_id == "FAM_CONTRACT_CLARITY"
+    )
+    _, sel_u = _package(
+        req156, catalog, owner_u, catalog.criteria[key_u], prof156, ver_map156[key_u]
+    )
     first_u = next(iter(sel_u.values()))
     line_u = next(line for line in first_u.noi_dung.splitlines() if len(line.strip()) >= 12)
     prop_u = SemanticProposal(
@@ -594,8 +609,12 @@ def e3(pilot, selection, gold, prepared, catalog, baseline):
         candidate_facts=[],
     )
     obs_u = _proposal_observation(prop_u, sel_u, req156, "RCA_E3_UNKNOWN")
-    rev_u = automatic_review(obs_u, req156, catalog, verification=ver_map156[key_u], unresolved_provider_conditions=True)
-    res_u = result_for(req156, catalog, key_u, build_verified_observation(obs_u, rev_u, req156, catalog))
+    rev_u = automatic_review(
+        obs_u, req156, catalog, verification=ver_map156[key_u], unresolved_provider_conditions=True
+    )
+    res_u = result_for(
+        req156, catalog, key_u, build_verified_observation(obs_u, rev_u, req156, catalog)
+    )
     unknown_rows.append(
         {
             "case_id": "CA360_156",
@@ -700,17 +719,13 @@ def echo_check(prepared, catalog, baseline):
                     candidate_facts=[],
                 )
                 try:
-                    obs = _proposal_observation(
-                        proposal, selected, request, "RCA_ALIAS_ECHO"
-                    )
+                    obs = _proposal_observation(proposal, selected, request, "RCA_ALIAS_ECHO")
                     quote = expected[alias]
                     end = quote["ky_tu_bat_dau"] + len(quote["trich_dan"])
                     if obs.evidence[0].model_dump() != {**quote, "ky_tu_ket_thuc": end}:
                         raise ValueError("Alias span differs from backend catalog")
                 except (ProposalValidationError, ValueError, KeyError) as err:
-                    failures.append(
-                        {"criterion_id": cid, "alias": alias, "error": str(err)}
-                    )
+                    failures.append({"criterion_id": cid, "alias": alias, "error": str(err)})
     return {"aliases_tested": tested, "failures": failures}
 
 
@@ -764,23 +779,15 @@ def main():
     args = parser.parse_args()
     selection = {r["case_id"]: r for r in read_json(args.selection)["selected"]}
     all_rows = [
-        r
-        for r in records(args.output / "criterion_diagnostics.jsonl")
-        if r["arm"] == "B-workload"
+        r for r in records(args.output / "criterion_diagnostics.jsonl") if r["arm"] == "B-workload"
     ]
     baseline = [r for r in all_rows if r["case_id"] == CASE]
-    prediction = read_json(
-        case_path(args.pilot, "B-workload", CASE) / "prediction.json"
-    )
-    gold = read_json(
-        args.pilot / "matched-gold-r14" / "gold-view" / "cases" / f"{CASE}.json"
-    )
+    prediction = read_json(case_path(args.pilot, "B-workload", CASE) / "prediction.json")
+    gold = read_json(args.pilot / "matched-gold-r14" / "gold-view" / "cases" / f"{CASE}.json")
     catalog = knowledge()
     prepared = reconstruct(prediction, catalog, selection[CASE]["pages"])
     e2_payload = {
-        "E2a_conflict_propagation": e2a_conflict_propagation(
-            args.pilot, selection, catalog
-        ),
+        "E2a_conflict_propagation": e2a_conflict_propagation(args.pilot, selection, catalog),
         "E2b_party_capacity": e2(prediction, gold, prepared, catalog, baseline),
         "E2c_local_applicability": e2c_local_applicability(
             args.pilot,

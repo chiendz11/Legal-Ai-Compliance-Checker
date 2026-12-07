@@ -5,7 +5,6 @@ from dataclasses import replace
 
 import httpx
 import pytest
-
 from legal_checker.api.dependencies import llm_client_factory
 from legal_checker.core.config import Settings
 from legal_checker.shared.contracts.common import Context
@@ -18,6 +17,7 @@ from legal_checker.shared.llm.types import LlmClientError, LlmResponse
 class _NullAuditSink:
     def append(self, event):
         return None
+
 
 CONTEXT = Context(
     ca_id="CA_FB_1",
@@ -440,11 +440,7 @@ def test_gemma4_thought_stripping_and_lower_tier_model_settings(monkeypatch, tmp
         json={
             "model": "gemma-4-26b-a4b-it",
             "choices": [
-                {
-                    "message": {
-                        "content": '<thought>checking</thought>\n```json\n{"ok": true}\n```'
-                    }
-                }
+                {"message": {"content": '<thought>checking</thought>\n```json\n{"ok": true}\n```'}}
             ],
             "usage": {"prompt_tokens": 19, "completion_tokens": 18},
         },
@@ -469,13 +465,21 @@ def test_gemma4_thought_stripping_and_lower_tier_model_settings(monkeypatch, tmp
     monkeypatch.setenv("GEMINI_API_KEY_FILE", str(gem_file))
     monkeypatch.setenv("GROQ_API_KEY_FILE", str(groq_file))
 
-    for escalation in (False, True):
-        hybrid_cfg = HybridCloudFallbackSettings.from_env(escalation=escalation)
-        by_model = {s.model: s for s in hybrid_cfg.model_settings}
-        assert by_model["gemini-4-hydrogen"].reasoning_effort == "low"
-        assert by_model["gemma-4-31b-it"].reasoning_effort is None
-        assert by_model["gemma-4-26b-a4b-it"].reasoning_effort is None
-        assert hybrid_cfg.rotate_providers is True
+    tier1_cfg = HybridCloudFallbackSettings.from_env(escalation=False)
+    tier1_by_model = {s.model: s for s in tier1_cfg.model_settings}
+    assert tier1_by_model["gemini-4-hydrogen"].reasoning_effort == "low"
+    assert tier1_by_model["gemma-4-31b-it"].reasoning_effort is None
+    assert tier1_by_model["gemma-4-26b-a4b-it"].reasoning_effort is None
+    assert tier1_cfg.rotate_providers is True
+
+    # Escalation tier keeps reliable JSON-compliant Flash + Flash-Lite fallbacks and omits
+    # non-JSON Gemma / empty-output Hydrogen fallbacks.
+    esc_cfg = HybridCloudFallbackSettings.from_env(escalation=True)
+    esc_by_model = {s.model: s for s in esc_cfg.model_settings}
+    assert esc_by_model["gemini-3.5-flash-lite"].reasoning_effort == "medium"
+    assert "gemma-4-26b-a4b-it" not in esc_by_model
+    assert "gemini-4-hydrogen" not in esc_by_model
+    assert esc_cfg.rotate_providers is True
 
 
 def test_hybrid_provider_round_robin_alternates_groq_and_gemini():
@@ -571,4 +575,3 @@ def test_multi_key_gemini_plus_groq_rotates_independently_with_per_key_cooldowns
     # Call 4 -> GEMINI#k1 still cooling, GEMINI#k2 serves cleanly
     r4 = router.complete(CONTEXT, **_fake_call_kwargs())
     assert r4.request_id == "req_g2_b"
-

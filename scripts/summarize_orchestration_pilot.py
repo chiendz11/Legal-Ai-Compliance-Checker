@@ -73,8 +73,7 @@ def c13_integrity(folder, receipt):
     initial = [
         row
         for row in reports
-        if row["review_revision"] == "none"
-        and row["report"]["phien_ban_bao_cao"] == "draft-v1"
+        if row["review_revision"] == "none" and row["report"]["phien_ban_bao_cao"] == "draft-v1"
     ]
     if len(initial) != 1:
         return {"verified": False, "initial_reports": len(initial)}
@@ -121,9 +120,7 @@ def summarize(db, root, arm, gpu):
         calls = requests[event["run_id"]]
         admitted = [row for row in calls if row["admitted"]]
         live = [
-            row
-            for row in raw[cid]
-            if row["event"] == "llm_request" and row["transport_attempt"]
+            row for row in raw[cid] if row["event"] == "llm_request" and row["transport_attempt"]
         ]
         end = datetime.fromisoformat(event["timestamp"])
         start = end - timedelta(seconds=budget["elapsed_seconds"])
@@ -147,9 +144,7 @@ def summarize(db, root, arm, gpu):
                 "raw_chat": chat_summary(live),
                 "input_tokens": sum(row.get("prompt_eval_count") or 0 for row in live),
                 "output_tokens": sum(row.get("eval_count") or 0 for row in live),
-                "prompt_tokens_per_second": rate(
-                    live, "prompt_eval_count", "prompt_eval_duration"
-                ),
+                "prompt_tokens_per_second": rate(live, "prompt_eval_count", "prompt_eval_duration"),
                 "output_tokens_per_second": rate(live, "eval_count", "eval_duration"),
                 "peak_gpu_used_mib": max(gpu_used, default=None),
                 "gpu_sample_count": len(gpu_used),
@@ -165,28 +160,20 @@ def summarize(db, root, arm, gpu):
                 else None,
                 "request_outcomes_by_kind": {
                     kind: {
-                        "failures": Counter(
-                            row["failure"] for row in subset if row.get("failure")
-                        ),
+                        "failures": Counter(row["failure"] for row in subset if row.get("failure")),
                         "input_residual": distribution(
                             row.get("input_residual_tokens") for row in subset
                         ),
                         "request_latency_seconds": distribution(
                             row.get("latency_s") for row in subset
                         ),
-                        "json_valid": sum(
-                            row.get("json_valid") is True for row in subset
-                        ),
-                        "schema_valid": sum(
-                            row.get("schema_valid") is True for row in subset
-                        ),
+                        "json_valid": sum(row.get("json_valid") is True for row in subset),
+                        "schema_valid": sum(row.get("schema_valid") is True for row in subset),
                     }
                     for kind, subset in stages.items()
                 },
                 "work_unit_reasons": Counter(
-                    f"{row['stage']}/{row['reason']}"
-                    for row in raw[cid]
-                    if row.get("reason")
+                    f"{row['stage']}/{row['reason']}" for row in raw[cid] if row.get("reason")
                 ),
             }
         )
@@ -203,10 +190,7 @@ def main():
         row["utc"] = datetime.fromisoformat(row["utc"])
     with connect_postgres(Settings.from_env().database_url) as db:
         db.execute("SET TRANSACTION READ ONLY")
-        result = {
-            arm: summarize(db, args.pilot, arm, gpu)
-            for arm in ("A-static", "B-workload")
-        }
+        result = {arm: summarize(db, args.pilot, arm, gpu) for arm in ("A-static", "B-workload")}
     write_json(args.output, result)
 
 

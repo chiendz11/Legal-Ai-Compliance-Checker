@@ -164,16 +164,10 @@ class FullDocumentReviewer:
             raise ValueError("prohibited_max_criteria must be between 1 and 32")
         pool_settings = getattr(client, "_model_settings", None)
         if pool_settings:
-            output_tokens = max(
-                getattr(s, "max_output_tokens", 6000) for s in pool_settings
-            )
+            output_tokens = max(getattr(s, "max_output_tokens", 6000) for s in pool_settings)
         else:
-            output_tokens = getattr(
-                getattr(client, "settings", None), "max_output_tokens", 6000
-            )
-        self.max_criteria_per_call = min(
-            max_criteria_per_call, max(1, output_tokens // 180)
-        )
+            output_tokens = getattr(getattr(client, "settings", None), "max_output_tokens", 6000)
+        self.max_criteria_per_call = min(max_criteria_per_call, max(1, output_tokens // 180))
         self.prohibited_max_criteria = (
             min(prohibited_max_criteria, self.max_criteria_per_call)
             if prohibited_max_criteria is not None
@@ -503,9 +497,7 @@ class FullDocumentReviewer:
                             if len(read) != len(set(read)) or set(read) != set(chunk_aliases):
                                 raise ValueError("Incomplete read manifest")
                             returned = [v["criterion_alias"] for v in checks]
-                            if len(returned) != len(set(returned)) or set(returned) != set(
-                                aliases
-                            ):
+                            if len(returned) != len(set(returned)) or set(returned) != set(aliases):
                                 raise ValueError("Incomplete criterion matrix")
                             part = DocumentReviewPart(
                                 batch_id=f"B{index}",
@@ -525,8 +517,7 @@ class FullDocumentReviewer:
                             )
                             for check in part.checks:
                                 if (
-                                    check.assessment == "PRESENT"
-                                    and not check.candidate_chunk_ids
+                                    check.assessment == "PRESENT" and not check.candidate_chunk_ids
                                 ) or (check.assessment == "ABSENT" and check.candidate_chunk_ids):
                                     raise ValueError("Invalid evidence disposition")
                                 # A description of apartment/common areas cannot stand in
@@ -715,9 +706,7 @@ class FullDocumentReviewer:
         decisions = {}
         candidates = {}
         for key, owner in targets.items():
-            status, absent, uncertain, positives, ids, explanations, invalid_subject = resolved[
-                key
-            ]
+            status, absent, uncertain, positives, ids, explanations, invalid_subject = resolved[key]
             candidates[(owner.yeu_cau_ca_id, key)] = ids
             record = records[key].model_copy(deep=True)
             record.gates.coverage_complete = True

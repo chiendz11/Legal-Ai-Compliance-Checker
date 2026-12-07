@@ -45,9 +45,7 @@ def anchored_chunks(query, chunks, limit=3):
             r"^\d+\.\s*nghia vu cua ben mua"
         )
     if re.search(r"mau hop dong|hop dong theo mau|dang ky.*mau|so tay cu dan|noi quy", query):
-        rules.append(
-            r"hop dong theo mau|dieu kien giao dich chung|so tay cu dan|noi quy quan ly"
-        )
+        rules.append(r"hop dong theo mau|dieu kien giao dich chung|so tay cu dan|noi quy quan ly")
     if re.search(r"so huu chung|so huu rieng|ban ve|mat bang", query):
         rules.append(
             r"phan dien tich.*so huu chung|phan so huu rieng|ban ve mat bang|phu luc.*ban ve"

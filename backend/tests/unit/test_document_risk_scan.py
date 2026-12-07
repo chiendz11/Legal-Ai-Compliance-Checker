@@ -377,8 +377,7 @@ def test_risk_routing_blocks_other_risk_broadcast_and_disjoint_subtopics(tmp_pat
                             {
                                 "chunk_alias": "D2",
                                 "summary": (
-                                    "Quy định riêng về lưu trữ bản chính hồ sơ thiết kế "
-                                    "nội thất."
+                                    "Quy định riêng về lưu trữ bản chính hồ sơ thiết kế nội thất."
                                 ),
                                 "topic": "OTHER_RISK",
                                 "risk_kind": "INCOMPLETE_OR_BLANK",
@@ -451,4 +450,3 @@ def test_risk_routing_blocks_other_risk_broadcast_and_disjoint_subtopics(tmp_pat
     assert "TC_NOI_THAT" in sigs
     assert any(s["topic"] == "OTHER_RISK" for s in sigs["TC_NOI_THAT"])
     assert all(s["topic"] != "OTHER_RISK" for s in sigs["TC_BAO_TRI"])
-

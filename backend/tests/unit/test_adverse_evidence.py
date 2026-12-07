@@ -1,11 +1,10 @@
 """An adverse opinion without supporting quotes must not become a legal risk."""
 
 import pytest
-from test_criterion_reasoner import reasoning_case as reasoning_case
-from test_llm_observations import FakeClient, semantic
-
 from legal_checker.modules.compliance.llm_observations import LLMObservationProvider
 from legal_checker.shared.contracts.reasoning import ReasoningRequest
+from test_criterion_reasoner import reasoning_case as reasoning_case
+from test_llm_observations import FakeClient, semantic
 
 
 @pytest.mark.parametrize("verdict", ["UNSUPPORTED", "UNCERTAIN"])

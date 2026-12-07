@@ -185,9 +185,7 @@ _VIOLATED_PREDICATE_PREFIX_RE = re.compile(
     r"không\s+đáp\s+ứng\s+khi\s+|trái\s+quy\s+định\s+khi\s+)",
     flags=re.I,
 )
-_EXCEPTION_CUES = (
-    "ngoại lệ miễn trừ giới hạn trách nhiệm chấm dứt phạt vi phạm thay thế"
-)
+_EXCEPTION_CUES = "ngoại lệ miễn trừ giới hạn trách nhiệm chấm dứt phạt vi phạm thay thế"
 _ADVERSE_FACET_TYPES = frozenset(
     {
         "PROHIBITED_CLAUSE",
@@ -417,9 +415,10 @@ class HybridRetrievalService:
                         (scores[d].get("rrf") or 0.0) / max_rrf
                     )
                     scores[d]["blended"] = round(blended, 6)
-                order = sorted(head, key=lambda d: (-(scores[d].get("blended") or 0.0), d)) + order[
-                    self.rerank_k :
-                ]
+                order = (
+                    sorted(head, key=lambda d: (-(scores[d].get("blended") or 0.0), d))
+                    + order[self.rerank_k :]
+                )
             else:
                 order = [hit.doan_id for hit in reranked] + order[self.rerank_k :]
         return [(doan_id, scores[doan_id]) for doan_id in order[:limit]]
@@ -648,9 +647,7 @@ class HybridRetrievalService:
                         if parent_items:
                             p_item = parent_items[0]
                             rows = (
-                                rows[:6]
-                                + [p_item]
-                                + [r for r in rows[6:] if r[0] != p_item[0]]
+                                rows[:6] + [p_item] + [r for r in rows[6:] if r[0] != p_item[0]]
                             )[:effective_top_k]
                     rows = self._inject_adverse_facet(
                         hop_dong_id, index_version, rows, criterion, knowledge, effective_top_k

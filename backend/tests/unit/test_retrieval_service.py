@@ -2,7 +2,6 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
-
 from legal_checker.modules.retrieval.fact_evidence import FactEvidence, matching_chunks
 from legal_checker.modules.retrieval.indexer import BM25Index, tokenize
 from legal_checker.modules.retrieval.retriever import SearchCandidate
@@ -811,7 +810,6 @@ def test_hybrid_retrieval_rerank_criterion_ids_filter():
 
 def test_embedding_index_prewarm_queries_batches_once_and_caches(monkeypatch, tmp_path):
     import numpy as np
-
     from legal_checker.modules.retrieval import embedding as emb_mod
 
     idx = emb_mod.EmbeddingIndex(model_name="fake/bge-m3", cache_dir=tmp_path)
@@ -845,7 +843,6 @@ def test_embedding_index_prewarm_queries_batches_once_and_caches(monkeypatch, tm
 
 def test_embedding_index_reuses_content_cache_across_contract_ids(monkeypatch, tmp_path):
     import numpy as np
-
     from legal_checker.modules.retrieval import embedding as emb_mod
     from legal_checker.shared.contracts.document_intelligence import Chunk
 
@@ -946,9 +943,7 @@ def test_adverse_facet_query_and_slot6_injection_preserve_top5():
     knowledge = SimpleNamespace(
         versions={"PV_BH": {"requirement_id": "REQ_BH"}},
         tables={
-            "yeu_cau_phap_ly": [
-                {"requirement_id": "REQ_BH", "ten_nhom_yeu_cau": "Bảo hành nhà ở"}
-            ],
+            "yeu_cau_phap_ly": [{"requirement_id": "REQ_BH", "ten_nhom_yeu_cau": "Bảo hành nhà ở"}],
             "quy_tac_quyet_dinh": [
                 {
                     "tieu_chi_id": "TC_BH",
@@ -1008,7 +1003,3 @@ def test_adverse_facet_query_and_slot6_injection_preserve_top5():
     assert trap_row.thu_hang == 6
     assert trap_row.duoc_chon is True
     assert "adverse_facet" in trap_row.scores
-
-
-
-

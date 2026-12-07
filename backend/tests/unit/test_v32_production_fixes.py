@@ -7,6 +7,12 @@ import unicodedata
 from types import SimpleNamespace
 
 import pytest
+from legal_checker.modules.compliance.document_risk_scan import DocumentRiskMap, FlaggedClause
+from legal_checker.modules.compliance.llm_contracts import SemanticProposal
+from legal_checker.modules.compliance.llm_observations import _numeric_proposal, _whitespace_quote
+from legal_checker.modules.documents.chunker import ChunkRecord
+from legal_checker.modules.documents.profile_extractor import extract_profile
+
 from scripts.rebalance_c07_sft_dataset import (
     EVIDENCE_FIRST_SEMANTIC_KEYS,
     HOLDOUT_CASE_IDS,
@@ -15,12 +21,6 @@ from scripts.rebalance_c07_sft_dataset import (
     rebalance_from_raw_cases,
     to_evidence_first_record,
 )
-
-from legal_checker.modules.compliance.document_risk_scan import DocumentRiskMap, FlaggedClause
-from legal_checker.modules.compliance.llm_contracts import SemanticProposal
-from legal_checker.modules.compliance.llm_observations import _numeric_proposal, _whitespace_quote
-from legal_checker.modules.documents.chunker import ChunkRecord
-from legal_checker.modules.documents.profile_extractor import extract_profile
 
 
 def _mock_numeric_inputs():

@@ -73,9 +73,7 @@ def select_evidence(request, context, owner, row, catalog):
     return updated, new_ids
 
 
-def observe(
-    context, profile, request, catalog, verifications, client, criterion, policy
-):
+def observe(context, profile, request, catalog, verifications, client, criterion, policy):
     provider = LLMObservationProvider(
         client,
         automatic_draft_review=True,
@@ -86,9 +84,7 @@ def observe(
         batch_size=1,
         max_context_chars=55000,
     )
-    with orchestration.run_scope(
-        policy, context, request.payload.hop_dong_id
-    ) as budget:
+    with orchestration.run_scope(policy, context, request.payload.hop_dong_id) as budget:
         result = run_assessment(request, catalog, provider=provider, profile=profile)
     a = next(row for row in result.batch.analyses if row.tieu_chi_id == criterion)
     r = next(row for row in result.results if row.tieu_chi_id == criterion)
@@ -96,8 +92,7 @@ def observe(
         "prediction": r.finding if not r.excluded else "NO_PREDICTION",
         "parsed_proposal": a.proposal.proposed_finding if a.proposal else None,
         "proposal_sha256": payload_sha256(a.proposal) if a.proposal else None,
-        "candidate_verified": a.observation_proposal is not None
-        and a.error_code is None,
+        "candidate_verified": a.observation_proposal is not None and a.error_code is None,
         "verified_observation": a.observation.proposed_finding,
         "error": a.error_code,
         "reason": r.uncertainty_reason,
@@ -116,41 +111,29 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
-    selection = next(
-        row for row in read_json(args.selection)["selected"] if row["case_id"] == CASE
-    )
-    prediction = read_json(
-        case_path(args.pilot, "B-workload", CASE) / "prediction.json"
-    )
+    selection = next(row for row in read_json(args.selection)["selected"] if row["case_id"] == CASE)
+    prediction = read_json(case_path(args.pilot, "B-workload", CASE) / "prediction.json")
     if any(prediction["case"][k] != v for k, v in selection["gold_intake"].items()):
         raise ValueError("Counterfactual does not match the Gold C01")
     cat = knowledge()
-    context, profile, request, _, verifications = reconstruct(
-        prediction, cat, selection["pages"]
-    )
+    context, profile, request, _, verifications = reconstruct(prediction, cat, selection["pages"])
     request = restore_scores_order(request)
     if request.payload.external_evidence_registry or any(
         d["code"] == "FULL_DOCUMENT_REVIEW_COMPLETED"
         for d in prediction["evaluation"]["payload"]["diagnostics"]
     ):
-        raise ValueError(
-            "E1 requires a checkpoint without a finalized full-review registry"
-        )
+        raise ValueError("E1 requires a checkpoint without a finalized full-review registry")
     verification = {row.tieu_chi_id: row for row in verifications}
     owner = {row.requirement_id: row for row in request.payload.requirements}
     selected = {
         row["criterion_id"]: row
         for row in records(args.diagnostics)
-        if row["arm"] == "B-workload"
-        and row["case_id"] == CASE
-        and row["criterion_id"] in SUBSET
+        if row["arm"] == "B-workload" and row["case_id"] == CASE and row["criterion_id"] in SUBSET
     }
     if selected.keys() != SUBSET.keys():
         raise ValueError("E1 selection differs from planned subset")
     policy = orchestration.Policy.load(args.policy)
-    trace = Trace(
-        args.output / "requests.jsonl", max_per_kind=30, token_cap=400000, deadline=600
-    )
+    trace = Trace(args.output / "requests.jsonl", max_per_kind=30, token_cap=400000, deadline=600)
     trace.install()
     client = OllamaComplianceClient(
         OllamaComplianceSettings(
@@ -168,9 +151,7 @@ def main():
     for index, (cid, reason) in enumerate(SUBSET.items()):
         row = selected[cid]
         r = owner[row["requirement_id"]]
-        first = next(
-            c for c in row["c07"]["calls"] if c["prompt_version"] == "C07_SEMANTIC_V16"
-        )
+        first = next(c for c in row["c07"]["calls"] if c["prompt_version"] == "C07_SEMANTIC_V16")
         payload, _ = _package(
             request,
             cat,
@@ -219,12 +200,9 @@ def main():
         for arm in ("E0-replay", "E1-oracle-evidence"):
             traced = trace_by_cell[cid, arm]
             if arm == "E0-replay" and (
-                len(traced) == 0
-                or traced[0]["input_sha256"] != result["frozen_input_sha256"]
+                len(traced) == 0 or traced[0]["input_sha256"] != result["frozen_input_sha256"]
             ):
-                raise ValueError(
-                    "Executed E0 primary does not match its frozen X02 payload"
-                )
+                raise ValueError("Executed E0 primary does not match its frozen X02 payload")
             result[arm]["native_trace"] = traced
     write_json(args.output / "oracle_evidence_results.json", results)
     cohorts = {
@@ -239,9 +217,7 @@ def main():
             scores = [
                 {
                     "gold": r["gold"],
-                    "prediction": r[arm]
-                    if arm == "E0-frozen"
-                    else r[arm]["prediction"],
+                    "prediction": r[arm] if arm == "E0-frozen" else r[arm]["prediction"],
                 }
                 for r in rows
             ]

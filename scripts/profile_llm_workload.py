@@ -59,9 +59,7 @@ def recover_run(client, row, folder, trace):
             if event["event"] == "c07_work_unit":
                 trace.inventory[event["work_unit_id"]] = {}
     started = min(
-        datetime.fromisoformat(s["started_at"])
-        for s in status["stages"]
-        if s["started_at"]
+        datetime.fromisoformat(s["started_at"]) for s in status["stages"] if s["started_at"]
     )
     elapsed = datetime.fromisoformat(status["updated_at"]) - started
     return {
@@ -93,16 +91,13 @@ def intake(db, case, review_mode, snapshot_sha256=SNAPSHOT):
     source = case.get("gold_intake") or {
         "assessment_context": {
             "ngay_danh_gia": row["ngay_danh_gia"].isoformat(),
-            "moc_ap_dung": row["moc_ap_dung"].isoformat()
-            if row["moc_ap_dung"]
-            else None,
+            "moc_ap_dung": row["moc_ap_dung"].isoformat() if row["moc_ap_dung"] else None,
             "loai_moc_ap_dung": row["loai_moc_ap_dung"],
             "review_mode": review_mode,
             "document_set_complete": True,
         },
         "deployment": {
-            key: row[key]
-            for key in ("phien_ban_id", "rule_version", "legal_knowledge_version")
+            key: row[key] for key in ("phien_ban_id", "rule_version", "legal_knowledge_version")
         },
     }
     return {"case": source, "context": {"knowledge_snapshot_sha256": snapshot_sha256}}
@@ -118,11 +113,7 @@ def summarize(folder, receipt, trace):
         stage: Counter(
             e["code"]
             for e in evaluation["diagnostics"]
-            if (
-                e.get("module") == stage
-                or stage == "C11"
-                and e.get("code", "").startswith("C11_")
-            )
+            if (e.get("module") == stage or stage == "C11" and e.get("code", "").startswith("C11_"))
         )
         for stage in ("C02", "C07", "C11")
     }
@@ -147,9 +138,7 @@ def summarize(folder, receipt, trace):
         "physical_chat_attempts_by_kind": {
             "/".join(key): value for key, value in trace.calls.items()
         },
-        "c07_findings": Counter(
-            row["finding"] for row in evaluation["criterion_results"]
-        ),
+        "c07_findings": Counter(row["finding"] for row in evaluation["criterion_results"]),
         "c11_outcomes": c11,
         "c02_retained_qwen_fields": sum(
             fact["phuong_phap"].startswith("LOCAL_LLM_EXACT_QUOTE_V1@")
@@ -169,9 +158,7 @@ def main():
     )
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--case", nargs="+")
-    parser.add_argument(
-        "--variant", nargs="+", default=["2:4096"], help="C07 batch:output pairs"
-    )
+    parser.add_argument("--variant", nargs="+", default=["2:4096"], help="C07 batch:output pairs")
     parser.add_argument("--context", type=int, choices=[16384, 32768], default=32768)
     parser.add_argument("--max-context-chars", type=int, default=55000)
     parser.add_argument("--c07-criterion-cap", type=int, default=160)
@@ -190,21 +177,16 @@ def main():
         default="http://127.0.0.1:11434",
     )
     args = parser.parse_args()
-    policy = (
-        Policy.load(args.orchestration_config) if args.orchestration_config else None
-    )
+    policy = Policy.load(args.orchestration_config) if args.orchestration_config else None
     if (
         not 1 <= args.max_http_per_stage_kind <= 4
         or not 1 <= args.token_cap <= 800000
         or not 1 <= args.deadline <= 1200
     ):
         parser.error("Invalid measurement guard limits")
-    variants = [
-        (name, *(int(value) for value in name.split(":"))) for name in args.variant
-    ]
+    variants = [(name, *(int(value) for value in name.split(":"))) for name in args.variant]
     if len(set(args.variant)) != len(args.variant) or any(
-        batch not in (1, 2, 3, 4, 8) or cap not in (2048, 4096, 8192)
-        for _, batch, cap in variants
+        batch not in (1, 2, 3, 4, 8) or cap not in (2048, 4096, 8192) for _, batch, cap in variants
     ):
         parser.error("Invalid or repeated batch:output pair")
     selection_payload = read_json(args.selection)
@@ -245,9 +227,7 @@ def main():
     summary_path = args.output / "workload-summary.json"
     results = read_json(summary_path) if args.resume and summary_path.exists() else []
     active_model = DEPLOYMENTS[policy.deployment].model if policy else MODEL
-    escalation_model = (
-        DEPLOYMENTS[policy.deployment].escalation_model if policy else None
-    )
+    escalation_model = DEPLOYMENTS[policy.deployment].escalation_model if policy else None
     for variant, batch, cap in variants:
         settings = replace(
             current,
@@ -286,19 +266,13 @@ def main():
             assessment_full_document_review=True,
             c11_llm_output_tokens=args.c11_output,
             c11_llm_max_calls=16,
-            run_lease_seconds=max(
-                current.run_lease_seconds, ceil(policy.run.seconds + 900)
-            )
+            run_lease_seconds=max(current.run_lease_seconds, ceil(policy.run.seconds + 900))
             if policy
             else current.run_lease_seconds,
-            source_cache_dir=args.output.resolve()
-            / variant.replace(":", "-")
-            / "cache",
+            source_cache_dir=args.output.resolve() / variant.replace(":", "-") / "cache",
             upload_dir=args.output.resolve() / "uploads",
         )
-        with TestClient(
-            create_app(settings=settings), raise_server_exceptions=False
-        ) as client:
+        with TestClient(create_app(settings=settings), raise_server_exceptions=False) as client:
             knowledge = client.get("/api/v1/knowledge").raise_for_status().json()
             if knowledge["knowledge_snapshot_sha256"] != active_snapshot:
                 raise ValueError("Unexpected live API snapshot")
@@ -310,10 +284,7 @@ def main():
                 ):
                     continue
                 with pdf.open("rb") as stream:
-                    if (
-                        file_digest(stream, "sha256").hexdigest()
-                        != case["source_sha256"]
-                    ):
+                    if file_digest(stream, "sha256").hexdigest() != case["source_sha256"]:
                         raise ValueError(f"Changed DEV PDF: {cid}")
                 folder = args.output / variant.replace(":", "-") / cid
                 folder.mkdir(parents=True, exist_ok=args.resume)
@@ -350,9 +321,7 @@ def main():
                     if (folder / "accepted.json").is_file():
                         receipt = recover_run(client, row, folder, trace)
                 write_json(folder / "receipt.json", receipt)
-                results.append(
-                    {"variant": variant, **summarize(folder, receipt, trace)}
-                )
+                results.append({"variant": variant, **summarize(folder, receipt, trace)})
                 write_json(summary_path, results)
                 print(
                     cid,

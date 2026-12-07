@@ -45,9 +45,7 @@ def case_path(root, arm, cid):
 
 def diagnostics(prediction, code):
     return [
-        row
-        for row in prediction["evaluation"]["payload"]["diagnostics"]
-        if row["code"] == code
+        row for row in prediction["evaluation"]["payload"]["diagnostics"] if row["code"] == code
     ]
 
 
@@ -102,9 +100,7 @@ class ReviewFixture:
         self.tiles = []
 
     def complete(self, context, *, payload, **_):
-        self.tiles.append(
-            tuple(item["criterion_alias"] for item in payload["criteria"])
-        )
+        self.tiles.append(tuple(item["criterion_alias"] for item in payload["criteria"]))
         if not self.parts:
             raise CapturedFirstTile
         from types import SimpleNamespace
@@ -113,9 +109,7 @@ class ReviewFixture:
             chunk.doan_id: f"D{i}"
             for i, chunk in enumerate(self.groups[int(payload["batch_id"][1:]) - 1], 1)
         }
-        rows = {
-            row["tieu_chi_id"]: row for row in self.parts[payload["batch_id"]]["checks"]
-        }
+        rows = {row["tieu_chi_id"]: row for row in self.parts[payload["batch_id"]]["checks"]}
         checks = []
         for alias in self.tiles[-1]:
             row = rows[self.targets[int(alias[1:]) - 1]]
@@ -130,9 +124,7 @@ class ReviewFixture:
                 }
             )
         return SimpleNamespace(
-            content=json.dumps(
-                {"reviewed_chunks": list(chunk_aliases.values()), "checks": checks}
-            ),
+            content=json.dumps({"reviewed_chunks": list(chunk_aliases.values()), "checks": checks}),
             model_version=self.model,
         )
 
@@ -157,10 +149,7 @@ def review_state(root, arm, prediction, prepared, catalog, scratch):
         ):
             raise ValueError("Full-review source or chunk manifest mismatch")
     exact = set().union(
-        *(
-            row["criterion_ids"]
-            for row in diagnostics(prediction, "EXACT_CONTENT_VERIFIED")
-        )
+        *(row["criterion_ids"] for row in diagnostics(prediction, "EXACT_CONTENT_VERIFIED"))
     )
     groups = list(document_review._groups(request.payload.chunks, 8000))
     targets = []
@@ -197,9 +186,7 @@ def review_state(root, arm, prediction, prepared, catalog, scratch):
         "artifact": artifact,
         "artifact_path": artifact_path,
         "bundle": bundle,
-        "rebuilt_hash_matches": bool(
-            bundle and bundle.diagnostic["artifact_sha256"] == digest
-        ),
+        "rebuilt_hash_matches": bool(bundle and bundle.diagnostic["artifact_sha256"] == digest),
     }
 
 

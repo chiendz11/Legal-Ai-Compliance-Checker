@@ -27,9 +27,7 @@ from legal_checker.modules.legal_knowledge.catalog_r15_revision import (
 from legal_checker.modules.legal_knowledge.repository import Knowledge, canonical
 
 R14_ZIP = Path("data/private/llm_workload_profile/GOLD_MASTER_EVALUATOR_360_OF_360.zip")
-R15_ZIP = Path(
-    "data/private/llm_workload_profile/GOLD_MASTER_EVALUATOR_360_OF_360_R15.zip"
-)
+R15_ZIP = Path("data/private/llm_workload_profile/GOLD_MASTER_EVALUATOR_360_OF_360_R15.zip")
 R14_SELECTION = Path("data/private/llm_orchestration/pilot-selection.json")
 R15_SELECTION = Path("data/private/llm_orchestration/pilot-selection-r15-4pdf.json")
 SELECTED_4PDF = ("CA360_056", "CA360_212", "CA360_156", "CA360_353")
@@ -81,16 +79,12 @@ def _align_c05_row(row: dict, multi_bounds: dict[str, tuple[date, list[dict]]]) 
     ):
         return False
     candidates = row.get("candidates") or []
-    marker_dates = [
-        date.fromisoformat(str(c["date"])[:10]) for c in candidates if c.get("date")
-    ]
+    marker_dates = [date.fromisoformat(str(c["date"])[:10]) for c in candidates if c.get("date")]
     min_start, sorted_vs = multi_bounds[rid]
     if not marker_dates or any(d >= min_start for d in marker_dates):
         return False
     candidate_ids = {c.get("requirement_version_id") for c in candidates}
-    preferred = [
-        v for v in sorted_vs if v["requirement_version_id"] in candidate_ids
-    ] or sorted_vs
+    preferred = [v for v in sorted_vs if v["requirement_version_id"] in candidate_ids] or sorted_vs
     row["applicability_status"] = "UNKNOWN"
     row["requirement_version_id"] = preferred[-1]["requirement_version_id"]
     row["reason_code"] = "BEFORE_CATALOG_COVERAGE"
@@ -104,13 +98,9 @@ def build_r15() -> None:
     knowledge = Knowledge(dsn, snapshot_sha256=new_sha)
     multi_bounds = _multi_version_bounds(knowledge)
     raw_snapshot_obj = json.loads(
-        canonical(
-            {"schema_version": knowledge.schema_version, "tables": knowledge.tables}
-        )
+        canonical({"schema_version": knowledge.schema_version, "tables": knowledge.tables})
     )
-    formatted_snapshot = json.dumps(
-        raw_snapshot_obj, ensure_ascii=False, indent=2
-    ).encode("utf-8")
+    formatted_snapshot = json.dumps(raw_snapshot_obj, ensure_ascii=False, indent=2).encode("utf-8")
 
     aligned_reqs = 0
     migrated_cases = 0
@@ -129,10 +119,7 @@ def build_r15() -> None:
             for answer_id, payload_json in c05_rows:
                 payload = json.loads(payload_json)
                 changed = _align_c05_row(payload, multi_bounds)
-                if (
-                    "knowledge_snapshot_sha256" in payload
-                    or "knowledge_sha256" in payload
-                ):
+                if "knowledge_snapshot_sha256" in payload or "knowledge_sha256" in payload:
                     _update_sha_fields(payload, new_sha)
                     changed = True
                 if changed:
@@ -160,9 +147,7 @@ def build_r15() -> None:
                     cov["format"] = "GOLD_MASTER_V2_R15"
                     cov["base_r14_knowledge_sha256"] = BASE_R14_SHA
                     cov["knowledge_snapshot_sha256"] = new_sha
-                    data = (
-                        json.dumps(cov, ensure_ascii=False, indent=2) + "\n"
-                    ).encode("utf-8")
+                    data = (json.dumps(cov, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
                 elif name == "answers.jsonl":
                     out_lines = []
                     for line in zin.read(name).decode("utf-8").splitlines():
@@ -186,17 +171,17 @@ def build_r15() -> None:
                     for req in case_obj.get("requirements", []):
                         if _align_c05_row(req, multi_bounds):
                             aligned_reqs += 1
-                    data = (
-                        json.dumps(case_obj, ensure_ascii=False, indent=2) + "\n"
-                    ).encode("utf-8")
+                    data = (json.dumps(case_obj, ensure_ascii=False, indent=2) + "\n").encode(
+                        "utf-8"
+                    )
                 else:
                     raw = zin.read(name)
                     if name.endswith(".json") and BASE_R14_SHA.encode("utf-8") in raw:
                         obj = json.loads(raw)
                         _update_sha_fields(obj, new_sha)
-                        data = (
-                            json.dumps(obj, ensure_ascii=False, indent=2) + "\n"
-                        ).encode("utf-8")
+                        data = (json.dumps(obj, ensure_ascii=False, indent=2) + "\n").encode(
+                            "utf-8"
+                        )
                     else:
                         data = raw
                 zout.writestr(name, data)
@@ -213,9 +198,7 @@ def build_r15() -> None:
     sel = json.loads(R14_SELECTION.read_text(encoding="utf-8"))
     by_case = {r["case_id"]: r for r in sel["cohort"]}
     with ZipFile(R14_ZIP, "r") as z14:
-        source_index = {
-            r["case_id"]: r for r in json.loads(z14.read("SOURCE_INDEX.json"))
-        }
+        source_index = {r["case_id"]: r for r in json.loads(z14.read("SOURCE_INDEX.json"))}
         intake_353 = json.loads(z14.read(source_index["CA360_353"]["intake_path"]))
 
     existing_sel = {r["case_id"]: r for r in sel["selected"]}
@@ -229,8 +212,7 @@ def build_r15() -> None:
             entry = {
                 **meta,
                 "pdf": str(
-                    Path("data/private/v750_pdf360_v4r2_runtime_20261110")
-                    / idx_row["pdf_path"]
+                    Path("data/private/v750_pdf360_v4r2_runtime_20261110") / idx_row["pdf_path"]
                 ),
                 "pages": idx_row["page_count"],
                 "source_sha256": idx_row["source_sha256"],
@@ -247,9 +229,7 @@ def build_r15() -> None:
     sel["selected"] = selected_4
     sel["gold_archive_sha256"] = r15_zip_sha
     sel["knowledge_snapshot_sha256"] = new_sha
-    R15_SELECTION.write_text(
-        json.dumps(sel, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    R15_SELECTION.write_text(json.dumps(sel, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(
         f"Built Gold R15 ({migrated_cases}/360 cases migrated, {aligned_reqs} pre-catalog C05 alignments): "
         f"zip={R15_ZIP}, zip_sha256={r15_zip_sha}, knowledge_sha256={new_sha}"

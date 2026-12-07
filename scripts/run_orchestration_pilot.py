@@ -60,9 +60,7 @@ def main():
         getattr(static, key) != getattr(workload, key)
         for key in ("run", "limits", "margin", "deployment", "optional_c11_borrow")
     ):
-        parser.error(
-            "Pilot arms must share deployment, output options and finite hard budgets"
-        )
+        parser.error("Pilot arms must share deployment, output options and finite hard budgets")
     if read_json(args.static).get("tokenizer_sha256") != read_json(args.workload).get(
         "tokenizer_sha256"
     ):
@@ -71,14 +69,10 @@ def main():
     if selection["provenance"] != "GOLD_R14_DEV_INPUT_BINDING":
         parser.error("Pilot requires C01 bindings from Gold DEV")
     pinned = DEPLOYMENTS[static.deployment]
-    with httpx.Client(
-        base_url="http://127.0.0.1:11434", trust_env=False, timeout=10
-    ) as api:
+    with httpx.Client(base_url="http://127.0.0.1:11434", trust_env=False, timeout=10) as api:
         version = api.get("/api/version").raise_for_status().json()["version"]
         tags = api.get("/api/tags").raise_for_status().json()["models"]
-        if not any(
-            m["name"] == pinned.model and m["digest"] == pinned.digest for m in tags
-        ):
+        if not any(m["name"] == pinned.model and m["digest"] == pinned.digest for m in tags):
             parser.error("Ollama model digest does not match the deployment profile")
     args.output.mkdir(parents=True, exist_ok=args.resume)
     path = args.output / "plan.json"
@@ -97,14 +91,10 @@ def main():
         and path.is_file()
         and any(plan.get(key) != value for key, value in read_json(path).items())
     ):
-        parser.error(
-            "Pilot selection, policy or runtime pin changed since the original run"
-        )
+        parser.error("Pilot selection, policy or runtime pin changed since the original run")
     write_json(path, plan)
     stop = Event()
-    sampler = Thread(
-        target=gpu_monitor, args=(args.output / "gpu.jsonl", stop), daemon=True
-    )
+    sampler = Thread(target=gpu_monitor, args=(args.output / "gpu.jsonl", stop), daemon=True)
     sampler.start()
     try:
         for case in selection["selected"]:

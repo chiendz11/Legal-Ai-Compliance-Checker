@@ -4,7 +4,6 @@ import hashlib
 from dataclasses import replace
 
 import pytest
-
 from legal_checker.modules.documents.chunker import ChunkRecord, chunk_document, join_pages
 from legal_checker.modules.documents.citation_extractor import extract_citations
 from legal_checker.modules.documents.parser import DocumentPage, DocumentText
@@ -187,9 +186,8 @@ def test_generic_applicable_law_terms_are_not_statute_titles():
 
 
 def test_view_workbook_escapes_xml_controls_without_turning_source_text_into_formula(tmp_path):
-    from openpyxl import load_workbook
-
     from devtools.document_methods_eval import _xlsx
+    from openpyxl import load_workbook
 
     path = tmp_path / "inspection.xlsx"
     row = dict(

@@ -342,9 +342,7 @@ def test_full_header_seller_name_overrides_abbreviated_appendix_label():
     )
     diff_chunks = chunk_document(different_doc, hop_dong_id=HD, version="v")
     diff_profile = extract_profile(diff_chunks, hop_dong_id=HD, version="v")
-    assert (
-        _facts(diff_profile)["ten_ben_ban"].gia_tri_chuan_json == "CÔNG TY TNHH ABC KHÁC"
-    )
+    assert _facts(diff_profile)["ten_ben_ban"].gia_tri_chuan_json == "CÔNG TY TNHH ABC KHÁC"
 
 
 def test_complete_draft_court_only_clause_covers_court_dispatch_variants():

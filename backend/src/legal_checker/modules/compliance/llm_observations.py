@@ -409,16 +409,12 @@ def _compact_source_view(payload, selected):
     ar = compact.get("applicable_requirement")
     if isinstance(ar, dict):
         compact["applicable_requirement"] = {
-            k: ar[k]
-            for k in ("requirement_id", "moc_ap_dung")
-            if ar.get(k) not in (None, "")
+            k: ar[k] for k in ("requirement_id", "moc_ap_dung") if ar.get(k) not in (None, "")
         }
     rv = compact.get("requirement_version")
     if isinstance(rv, dict):
         compact["requirement_version"] = {
-            k: rv[k]
-            for k in ("ten_yeu_cau", "noi_dung")
-            if rv.get(k) not in (None, "")
+            k: rv[k] for k in ("ten_yeu_cau", "noi_dung") if rv.get(k) not in (None, "")
         }
     compact["quote_catalog"] = groups
     compact["source_text_representation"] = "ORDERED_QUOTE_LINES_V1"

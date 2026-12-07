@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 import pytest
-
 from legal_checker.modules.applicable_law.scope_resolver import CatalogScopeResolver
 from legal_checker.shared.contracts.common import Context
 from legal_checker.shared.contracts.document_intelligence import (

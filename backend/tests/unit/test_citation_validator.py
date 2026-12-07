@@ -2,7 +2,6 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
-
 from legal_checker.modules.citation_validation.normalizer import number_key
 from legal_checker.modules.citation_validation.service import CatalogCitationValidator
 from legal_checker.shared.contracts.citation import (

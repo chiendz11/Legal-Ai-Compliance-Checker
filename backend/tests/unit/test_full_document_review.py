@@ -4,9 +4,6 @@ import hashlib
 import json
 
 import pytest
-from test_criterion_reasoner import reasoning_case as reasoning_case
-from test_source_verifier import inputs, scenario
-
 from legal_checker.modules.compliance.criterion_reasoner import reason
 from legal_checker.modules.compliance.document_review import FullDocumentReviewer
 from legal_checker.modules.compliance.llm_observations import LLMObservationProvider
@@ -15,6 +12,8 @@ from legal_checker.modules.retrieval.coverage import add_review_candidates
 from legal_checker.shared.contracts.document_review import DocumentReviewArtifact
 from legal_checker.shared.llm.types import LlmClientError, LlmResponse
 from legal_checker.shared.storage.artifacts import store_bytes
+from test_criterion_reasoner import reasoning_case as reasoning_case
+from test_source_verifier import inputs, scenario
 
 
 class MatrixClient:
@@ -628,9 +627,9 @@ def test_local_condition_ds418_recovers_from_false_fdr_absent_when_penalty_claus
         },
         deep=True,
     )
-    request.payload.chunks[0].noi_dung = (
-        "Điều 7. Bên Bán có quyền yêu cầu Bên Mua nộp phạt vi phạm Hợp Đồng."
-    )
+    request.payload.chunks[
+        0
+    ].noi_dung = "Điều 7. Bên Bán có quyền yêu cầu Bên Mua nộp phạt vi phạm Hợp Đồng."
     bundle = FullDocumentReviewer(MatrixClient("ABSENT"), tmp_path / "artifacts").review(
         ctx,
         profile,
@@ -720,4 +719,3 @@ def test_full_document_review_isolates_single_stubborn_criterion_without_abortin
     by_tc = {v.tieu_chi_id: v for v in bundle.verifications}
     assert by_tc["CRITERION_1"].gates.absence_verified is True
     assert by_tc["CRITERION_2"].gates.absence_verified is False
-

@@ -133,25 +133,16 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
-    with httpx.Client(
-        base_url="http://127.0.0.1:11434", timeout=150, trust_env=False
-    ) as api:
+    with httpx.Client(base_url="http://127.0.0.1:11434", timeout=150, trust_env=False) as api:
         models = {
-            m["name"]: m["digest"]
-            for m in api.get("/api/tags").raise_for_status().json()["models"]
+            m["name"]: m["digest"] for m in api.get("/api/tags").raise_for_status().json()["models"]
         }
         if models.get(MODEL) != MODEL_DIGEST or STRONGER not in models:
             raise ValueError("Both local model manifests are required")
         cat = knowledge()
-        selection = next(
-            r for r in read_json(args.selection)["selected"] if r["case_id"] == CASE
-        )
-        baseline = read_json(
-            case_path(args.pilot, "B-workload", CASE) / "prediction.json"
-        )
-        ctx, profile, request, _, verified = reconstruct(
-            baseline, cat, selection["pages"]
-        )
+        selection = next(r for r in read_json(args.selection)["selected"] if r["case_id"] == CASE)
+        baseline = read_json(case_path(args.pilot, "B-workload", CASE) / "prediction.json")
+        ctx, profile, request, _, verified = reconstruct(baseline, cat, selection["pages"])
         diagnostics = {
             r["criterion_id"]: r
             for r in records(args.diagnostics)
@@ -168,9 +159,7 @@ def main():
         sink = JsonlAuditSink(args.output / "x02.jsonl")
         verifications = {v.tieu_chi_id: v for v in verified}
         stop = Event()
-        sampler = Thread(
-            target=gpu_monitor, args=(args.output / "gpu.jsonl", stop), daemon=True
-        )
+        sampler = Thread(target=gpu_monitor, args=(args.output / "gpu.jsonl", stop), daemon=True)
         sampler.start()
         arms = {}
         try:
@@ -215,12 +204,8 @@ def main():
                     del body["model"]
                     neutral_hash = payload_sha256(body)
                     body["model"] = model
-                    trace.begin(
-                        CASE, Path(selection["pdf"]).name, model, {"criterion": cid}
-                    )
-                    result = observe(
-                        ctx, profile, candidate, cat, verified, client, cid, None
-                    )
+                    trace.begin(CASE, Path(selection["pdf"]).name, model, {"criterion": cid})
+                    result = observe(ctx, profile, candidate, cat, verified, client, cid, None)
                     runs.append(
                         {
                             "criterion_id": cid,
@@ -244,31 +229,22 @@ def main():
         else []
     )
     for model, row in arms.items():
-        calls = [
-            r for r in traces if r["event"] == "llm_request" and r["variant"] == model
-        ]
+        calls = [r for r in traces if r["event"] == "llm_request" and r["variant"] == model]
         row["calls"] = calls
         if row["results"]:
             for result in row["results"]:
                 (primary,) = [
                     c
                     for c in calls
-                    if c["criterion"] == result["criterion_id"]
-                    and c["attempt_type"] == "primary"
+                    if c["criterion"] == result["criterion_id"] and c["attempt_type"] == "primary"
                 ]
                 if primary["input_sha256"] != result["expected_native_input_sha256"]:
-                    raise ValueError(
-                        "Live model comparison did not preserve the matched payload"
-                    )
+                    raise ValueError("Live model comparison did not preserve the matched payload")
             row["metrics"] = metric(row["results"])
         start = row["probe"].get("started_at")
         end = calls[-1]["time_utc"] if calls else row["probe"].get("ended_at")
         row["peak_vram_mib"] = max(
-            (
-                r["used_mib"]
-                for r in samples
-                if start and end and start <= r["utc"] <= end
-            ),
+            (r["used_mib"] for r in samples if start and end and start <= r["utc"] <= end),
             default=None,
         )
     write_json(args.output / "model_comparison_results.json", arms)

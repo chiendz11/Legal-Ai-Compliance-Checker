@@ -96,9 +96,7 @@ def dump_safe_jsonl_line(obj: dict[str, Any]) -> str:
 def load_jsonl_lines(path: pathlib.Path) -> list[dict[str, Any]]:
     """Load JSONL strictly splitting on LF so embedded U+2028/U+2029 never break strings."""
     return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").split("\n")
-        if line.strip()
+        json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()
     ]
 
 
@@ -214,15 +212,9 @@ def to_evidence_first_record(rec: dict[str, Any]) -> dict[str, Any]:
             except json.JSONDecodeError:
                 new_msgs.append(msg)
                 continue
-            if (
-                isinstance(parsed, dict)
-                and "proposed_finding" in parsed
-                and "evidence" in parsed
-            ):
+            if isinstance(parsed, dict) and "proposed_finding" in parsed and "evidence" in parsed:
                 reordered = _reorder_dict_keys(parsed, EVIDENCE_FIRST_SEMANTIC_KEYS)
-                new_msgs.append(
-                    {**msg, "content": json.dumps(reordered, ensure_ascii=False)}
-                )
+                new_msgs.append({**msg, "content": json.dumps(reordered, ensure_ascii=False)})
             else:
                 new_msgs.append(msg)
         else:
@@ -364,7 +356,9 @@ def rebalance_from_raw_cases(
             cid = meta.get("case_id")
             gid = meta.get("group_id")
             if cid in holdout_cases or gid in holdout_groups:
-                raise ValueError(f"Leakage error: holdout record found ({cid}, {gid}) in {path.name}")
+                raise ValueError(
+                    f"Leakage error: holdout record found ({cid}, {gid}) in {path.name}"
+                )
             if evidence_first:
                 rec = to_evidence_first_record(rec)
             if gid in eval_groups:
@@ -373,7 +367,9 @@ def rebalance_from_raw_cases(
                 train_raw.append(rec)
 
     if not train_raw or not eval_raw:
-        raise ValueError(f"Unexpected empty split: train_raw={len(train_raw)}, eval_raw={len(eval_raw)}")
+        raise ValueError(
+            f"Unexpected empty split: train_raw={len(train_raw)}, eval_raw={len(eval_raw)}"
+        )
 
     probe_text = render_fn(train_raw[0]["messages"])
     response_part = (

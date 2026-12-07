@@ -4,7 +4,6 @@ import json
 from copy import deepcopy
 
 import pytest
-
 from legal_checker.modules.compliance.batching import (
     complete_batch,
     pack_batches,

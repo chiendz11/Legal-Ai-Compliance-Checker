@@ -277,11 +277,7 @@ def _content_tokens(text: str) -> set[str]:
 
 
 def _content_bigrams(text: str) -> set[str]:
-    words = [
-        tok
-        for tok in re.findall(r"[a-z0-9%]{2,}", fold(text))
-        if not tok.isdigit()
-    ]
+    words = [tok for tok in re.findall(r"[a-z0-9%]{2,}", fold(text)) if not tok.isdigit()]
     return {
         f"{a}_{b}"
         for a, b in zip(words, words[1:], strict=False)
@@ -294,18 +290,14 @@ def _explicit_criterion_topics(
 ) -> tuple[set[RiskTopic], bool]:
     haystack = fold(f"{topic_name} {criterion.get('noi_dung') or ''}")
     topics: set[RiskTopic] = {
-        topic
-        for topic, keywords in _TOPIC_KEYWORDS
-        if any(kw in haystack for kw in keywords)
+        topic for topic, keywords in _TOPIC_KEYWORDS if any(kw in haystack for kw in keywords)
     }
     if topics:
         return topics, True
     return {"LIABILITY_AND_EXEMPTION", "CONTRACT_MODIFICATION_AND_ANNEX"}, False
 
 
-def infer_criterion_topics(
-    criterion: dict[str, Any], topic_name: str = ""
-) -> set[RiskTopic]:
+def infer_criterion_topics(criterion: dict[str, Any], topic_name: str = "") -> set[RiskTopic]:
     """Infer universal legal topics from criterion wording and parent requirement name."""
     topics, _ = _explicit_criterion_topics(criterion, topic_name)
     return topics
@@ -326,9 +318,7 @@ def _violated_predicates(knowledge: Any) -> dict[str, str]:
     return out
 
 
-def _has_disjoint_subtopic_mismatch(
-    topic: RiskTopic, clause_folded: str, crit_folded: str
-) -> bool:
+def _has_disjoint_subtopic_mismatch(topic: RiskTopic, clause_folded: str, crit_folded: str) -> bool:
     for bucket, phrases in _DISJOINT_SUBTOPICS:
         if bucket != topic:
             continue
@@ -411,11 +401,12 @@ class DocumentRiskMap:
                         # topic-matched PROHIBITED_OR_UNFAIR / EXEMPTION_OR_LIMITATION signals
                         # through after disjoint-subtopic filtering; keep strict lexical overlap
                         # for CONFLICT_OR_OVERRIDE, INCOMPLETE_OR_BLANK, and other criteria.
-                        is_prohibited_topic_risk = (
-                            crit.get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
-                            and item.risk_kind
-                            in {"PROHIBITED_OR_UNFAIR", "EXEMPTION_OR_LIMITATION"}
-                        )
+                        is_prohibited_topic_risk = crit.get(
+                            "loai_kiem_tra"
+                        ) == "PROHIBITED_CLAUSE" and item.risk_kind in {
+                            "PROHIBITED_OR_UNFAIR",
+                            "EXEMPTION_OR_LIMITATION",
+                        }
                         is_global_override = (
                             not is_explicit
                             and crit.get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
@@ -617,9 +608,7 @@ class DocumentRiskScanner:
                     summary=" ".join(item.summary.split())[:190],
                     chunk_order=chunk_order_map.get(ch.doan_id, 0),
                 )
-                flagged_by_key.setdefault(
-                    (entry.doan_id, entry.topic, entry.risk_kind), entry
-                )
+                flagged_by_key.setdefault((entry.doan_id, entry.topic, entry.risk_kind), entry)
 
         flagged = sorted(
             flagged_by_key.values(),

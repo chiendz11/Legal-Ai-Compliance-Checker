@@ -45,9 +45,7 @@ _PROVINCE_NAMES: tuple[str, ...] = (
     "binh dinh",
     "phu yen",
 )
-_PROVINCE_RE = re.compile(
-    r"\b(" + "|".join(re.escape(p) for p in _PROVINCE_NAMES) + r")\b"
-)
+_PROVINCE_RE = re.compile(r"\b(" + "|".join(re.escape(p) for p in _PROVINCE_NAMES) + r")\b")
 _LOCATION_CLAUSE_RE = re.compile(
     r"\b(?:du an|thua dat|vi tri|khu dat|mo ban|so xay dung|ban giao can ho|"
     r"tai san ban giao|co quan.*nha o|dia diem ban giao)\b"
@@ -126,15 +124,9 @@ _PENALTY_CLAUSE_RE = re.compile(
     r"\b(?:phat\s+vi\s+pham|muc\s+phat|chiu\s+phat|phat\s+hop\s+dong|"
     r"don\s+phuong\s+cham\s+dut|phat\s+cham\s+dut)\b"
 )
-_PENALTY_EXCLUDE_RE = re.compile(
-    r"\b(?:chenh\s+lech\s+dien\s+tich|kinh\s+phi\s+bao\s+tri)\b"
-)
-_PENALTY_PCT_RE = re.compile(
-    r"(\d+(?:[.,]\d+)?)\s*%(?!\s*/\s*(?:ngay|thang|nam)\b)"
-)
-_MAP_SHEET_ID_RE = re.compile(
-    r"\bto\s+ban\s+do(?:\s+so)?\s*[:\s]\s*([a-z0-9][a-z0-9./-]{0,24})\b"
-)
+_PENALTY_EXCLUDE_RE = re.compile(r"\b(?:chenh\s+lech\s+dien\s+tich|kinh\s+phi\s+bao\s+tri)\b")
+_PENALTY_PCT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%(?!\s*/\s*(?:ngay|thang|nam)\b)")
+_MAP_SHEET_ID_RE = re.compile(r"\bto\s+ban\s+do(?:\s+so)?\s*[:\s]\s*([a-z0-9][a-z0-9./-]{0,24})\b")
 _PARCEL_ID_RE = re.compile(
     r"\b(?:so\s+)?thua\s+dat(?:\s+so)?\s*[:\s]\s*([a-z0-9][a-z0-9./-]{0,24})\b"
 )
@@ -480,10 +472,7 @@ def _cross_clause_signals(
                     continue
                 if Decimal("0") < rate <= Decimal("100"):
                     penalty_rates.setdefault(rate, (ch, line))
-    if (
-        len(penalty_rates) >= 2
-        and len({ch.doan_id for ch, _ in penalty_rates.values()}) >= 2
-    ):
+    if len(penalty_rates) >= 2 and len({ch.doan_id for ch, _ in penalty_rates.values()}) >= 2:
         chosen_penalties = sorted(penalty_rates.items(), key=lambda x: x[0])[:3]
         signals.append(
             {
@@ -542,9 +531,8 @@ def _cross_clause_signals(
     if land_areas:
         min_area = min(land_areas, key=lambda x: x[0])
         max_area = max(land_areas, key=lambda x: x[0])
-        if (
-            min_area[1].doan_id != max_area[1].doan_id
-            and max_area[0] > min_area[0] * Decimal("1.2")
+        if min_area[1].doan_id != max_area[1].doan_id and max_area[0] > min_area[0] * Decimal(
+            "1.2"
         ):
             land_conflict_items.extend([(min_area[1], min_area[2]), (max_area[1], max_area[2])])
     if land_conflict_items:
@@ -711,8 +699,7 @@ def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
         )
     if signal_type == "LOCATION_OR_JURISDICTION_CONFLICT":
         return any(
-            k in folded
-            for k in ("dia diem", "vi tri", "thua dat", "du an", "khu dat", "dia chi")
+            k in folded for k in ("dia diem", "vi tri", "thua dat", "du an", "khu dat", "dia chi")
         )
     if signal_type in {
         "PAYMENT_GCN_CONFLICT",
@@ -868,10 +855,7 @@ def _fact_conflict_matches_criterion(field_name: str, criterion_text: str) -> bo
             k in folded
             for k in ("ban giao", "tien do", "thoi han", "bao hanh", "nghiem thu", "moc")
         )
-    if (
-        name.startswith(("dia_chi", "ten_ben_"))
-        or name in {"project_name", "land_address"}
-    ):
+    if name.startswith(("dia_chi", "ten_ben_")) or name in {"project_name", "land_address"}:
         return any(
             k in folded
             for k in (
@@ -929,7 +913,7 @@ def build_consistency_context(
     fact_sheet: dict[str, Any] = {}
     enriched_conflicts: list[dict[str, Any]] = []
 
-    for row in (profile.facts if profile else []):
+    for row in profile.facts if profile else []:
         if row.trang_thai == "EXTRACTED" and row.gia_tri_chuan_json is not None:
             if not row.ten_truong.startswith("profile."):
                 fact_sheet[row.ten_truong] = row.gia_tri_chuan_json
@@ -970,8 +954,10 @@ def build_consistency_context(
         for conflict in enriched_conflicts
         if _fact_conflict_matches_criterion(conflict["ten_truong"], crit_text)
     ]
-    if matched_signals or scoped_conflicts or _criterion_matches_signal(
-        "DOCUMENT_PRECEDENCE_RULE", crit_text
+    if (
+        matched_signals
+        or scoped_conflicts
+        or _criterion_matches_signal("DOCUMENT_PRECEDENCE_RULE", crit_text)
     ):
         if prec_sig := doc_index["precedence_signal"]:
             matched_signals.append(prec_sig)

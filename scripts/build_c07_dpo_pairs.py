@@ -197,10 +197,7 @@ def _query_vllm_n(
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
-    return [
-        (ch.get("message", {}).get("content") or "").strip()
-        for ch in data.get("choices", [])
-    ]
+    return [(ch.get("message", {}).get("content") or "").strip() for ch in data.get("choices", [])]
 
 
 def main() -> None:
@@ -287,7 +284,9 @@ def main() -> None:
         flush=True,
     )
 
-    def _mine_split(split_name: str, pool: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict]:
+    def _mine_split(
+        split_name: str, pool: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], dict]:
         t0 = time.time()
         pairs: list[dict[str, Any]] = []
         transitions: Counter[str] = Counter()
@@ -350,11 +349,16 @@ def main() -> None:
                     dt = time.time() - t0
                     rate = done / max(dt, 1e-3)
                     print(
-                        f"  [{split_name}] {done}/{len(pool)} ({100*done/len(pool):.1f}%) | "
+                        f"  [{split_name}] {done}/{len(pool)} ({100 * done / len(pool):.1f}%) | "
                         f"pairs={len(pairs)} | errs={errors} | {rate:.2f} prompts/s | {dt:.1f}s",
                         flush=True,
                     )
-        return pairs, {"total_queried": len(pool), "pairs": len(pairs), "errors": errors, "transitions": dict(transitions.most_common())}
+        return pairs, {
+            "total_queried": len(pool),
+            "pairs": len(pairs),
+            "errors": errors,
+            "transitions": dict(transitions.most_common()),
+        }
 
     train_pairs, train_stats = _mine_split("TRAIN", train_pool)
     eval_pairs, eval_stats = _mine_split("EVAL", eval_pool)

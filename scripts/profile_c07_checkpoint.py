@@ -68,16 +68,10 @@ def load_checkpoint(folder, row):
         if file_digest(stream, "sha256").hexdigest() != row["source_sha256"]:
             raise ValueError("DEV PDF changed")
     diagnostics = source["evaluation"]["payload"]["diagnostics"]
-    if any(
-        item.get("code") == "FULL_DOCUMENT_REVIEW_COMPLETED" for item in diagnostics
-    ):
-        raise ValueError(
-            "Replay requires the original run-bound document-review registrations"
-        )
+    if any(item.get("code") == "FULL_DOCUMENT_REVIEW_COMPLETED" for item in diagnostics):
+        raise ValueError("Replay requires the original run-bound document-review registrations")
     extraction = next(
-        item
-        for item in diagnostics
-        if item.get("code") == "DOCUMENT_EXTRACTION_PERSISTED"
+        item for item in diagnostics if item.get("code") == "DOCUMENT_EXTRACTION_PERSISTED"
     )
     profile = ContractProfile.model_validate(source["contract_profile"])
     coverage = DocumentReadCoverage(
@@ -110,14 +104,11 @@ def pick(request, context, profile, knowledge, verifications, max_chars):
     for owner in request.payload.requirements:
         if owner.version_status != "RESOLVED":
             continue
-        scope = scope_receipt(
-            owner, context, knowledge, contract_id=profile.hop_dong_id
-        )
+        scope = scope_receipt(owner, context, knowledge, contract_id=profile.hop_dong_id)
         for criterion in knowledge.criteria_for(owner.requirement_version_id):
             cid = criterion["tieu_chi_id"]
             if scope and (
-                not owner.confirmed
-                or scope["criterion_targets"].get(cid) != "CONTRACT_CONTENT"
+                not owner.confirmed or scope["criterion_targets"].get(cid) != "CONTRACT_CONTENT"
             ):
                 continue
             record = records.get(cid)
@@ -136,14 +127,10 @@ def pick(request, context, profile, knowledge, verifications, max_chars):
     picked = {item[0] for item in ranked[:8]}
     ordered = [item for item in entries if item[0] in picked]
     if len(ordered) != 8:
-        raise ValueError(
-            "The checkpoint has fewer than eight eligible non-numeric work units"
-        )
+        raise ValueError("The checkpoint has fewer than eight eligible non-numeric work units")
     groups = list(pack_batches(ordered, max_items=8, max_chars=max_chars))
     return [item[0] for item in ordered], {
-        "combined_payload_chars": json_chars(
-            shared_source_payload([item[1] for item in ordered])
-        ),
+        "combined_payload_chars": json_chars(shared_source_payload([item[1] for item in ordered])),
         "batch_sizes_at_character_ceiling": [len(group) for group in groups],
     }
 
@@ -167,14 +154,10 @@ def main():
     if (
         not variants
         or len(set(args.variant)) != len(args.variant)
-        or any(
-            b not in (1, 2, 4, 8) or o not in (2048, 4096, 8192) for _, b, o in variants
-        )
+        or any(b not in (1, 2, 4, 8) or o not in (2048, 4096, 8192) for _, b, o in variants)
     ):
         parser.error("Supply unique supported C07 batch:output pairs")
-    if args.matched_units and any(
-        args.matched_units % batch for _, batch, _ in variants
-    ):
+    if args.matched_units and any(args.matched_units % batch for _, batch, _ in variants):
         parser.error("Each replay batch must divide the number of matched work units")
     runs = [
         (name + suffix, batch, cap, exact)
@@ -194,13 +177,9 @@ def main():
         args.checkpoint, row
     )
     with readonly_database():
-        knowledge = Knowledge(
-            Settings.from_env().database_url, snapshot_sha256=SNAPSHOT
-        )
+        knowledge = Knowledge(Settings.from_env().database_url, snapshot_sha256=SNAPSHOT)
     payload = request.payload
-    context = Context.model_validate(
-        request.model_dump(include=set(Context.model_fields))
-    )
+    context = Context.model_validate(request.model_dump(include=set(Context.model_fields)))
     if case.assessment_context.review_mode == "DRAFT_REVIEW":
         originals = payload.requirements
         verified = apply_review_scope(case, original_context, originals, knowledge)
@@ -208,9 +187,7 @@ def main():
             a.assessment_review != b.assessment_review
             for a, b in zip(originals, verified, strict=True)
         ):
-            raise ValueError(
-                "Original DEV draft review scope does not match its C01 policy"
-            )
+            raise ValueError("Original DEV draft review scope does not match its C01 policy")
         payload.requirements = apply_review_scope(case, context, originals, knowledge)
     verifications = SourceFactVerifier().verify(
         context,

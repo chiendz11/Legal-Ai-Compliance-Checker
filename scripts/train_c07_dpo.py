@@ -122,8 +122,8 @@ def _precompute_ref(
         if i % 100 == 0 or i == len(items):
             dt = time.time() - t0
             print(
-                f"  [{tag} REF] {i}/{len(items)} ({100*i/len(items):.1f}%) | "
-                f"{dt/i:.2f}s/pair | elapsed={dt:.1f}s",
+                f"  [{tag} REF] {i}/{len(items)} ({100 * i / len(items):.1f}%) | "
+                f"{dt / i:.2f}s/pair | elapsed={dt:.1f}s",
                 flush=True,
             )
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,9 +150,7 @@ def _evaluate(
         pr, _ = _completion_logp(
             model, it["prompt_ids"], it["rejected_ids"], max_seq_length, device
         )
-        loss, margin, acc = dpo_rpo_loss(
-            pc, pr, rc, rr, clen, beta=beta, rpo_alpha=rpo_alpha
-        )
+        loss, margin, acc = dpo_rpo_loss(pc, pr, rc, rr, clen, beta=beta, rpo_alpha=rpo_alpha)
         losses.append(float(loss.item()))
         margins.append(margin)
         accs.append(acc)
@@ -193,7 +191,9 @@ def main() -> None:
     )
     train_rows = [
         json.loads(line)
-        for line in (args.pairs_dir / "dpo_train_pairs.jsonl").read_text(encoding="utf-8").split("\n")
+        for line in (args.pairs_dir / "dpo_train_pairs.jsonl")
+        .read_text(encoding="utf-8")
+        .split("\n")
         if line.strip()
     ]
     eval_path = args.pairs_dir / "dpo_eval_pairs.jsonl"
@@ -342,8 +342,8 @@ def main() -> None:
                 dt = time.time() - t_train
                 vram_gb = torch.cuda.max_memory_allocated(0) / (1024**3)
                 print(
-                    f"  [STEP {step}/{total_steps}] loss={acc_loss/micro:.4f} "
-                    f"margin={acc_margin/micro:.4f} acc={acc_hit/micro:.3f} "
+                    f"  [STEP {step}/{total_steps}] loss={acc_loss / micro:.4f} "
+                    f"margin={acc_margin / micro:.4f} acc={acc_hit / micro:.3f} "
                     f"lr={lr_now:.2e} max_vram={vram_gb:.1f}GB elapsed={dt:.0f}s",
                     flush=True,
                 )

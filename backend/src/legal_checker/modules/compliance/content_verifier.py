@@ -64,6 +64,7 @@ def _has_unfilled_land_placeholder(chunks) -> bool:
                     return True
     return False
 
+
 SOURCE_LABELS = {
     "maintenance_account_number": ("tai khoan bao tri", "so tai khoan bao tri"),
     "maintenance_account_holder": ("ten tai khoan bao tri", "chu tai khoan bao tri"),

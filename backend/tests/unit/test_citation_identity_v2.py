@@ -5,9 +5,8 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
-from test_citation_validator import CONTEXT, DOCUMENTS, KNOWLEDGE, citation, profile
-
 from legal_checker.modules.citation_validation.service import CatalogCitationValidator
+from test_citation_validator import CONTEXT, DOCUMENTS, KNOWLEDGE, citation, profile
 
 
 def validate(items, *, documents=None, signed=date(2020, 1, 1)):

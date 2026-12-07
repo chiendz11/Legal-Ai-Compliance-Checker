@@ -17,9 +17,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-DEFAULT_ARCHIVE = Path(
-    "data/private/llm_workload_profile/GOLD_MASTER_EVALUATOR_360_OF_360_R15.zip"
-)
+DEFAULT_ARCHIVE = Path("data/private/llm_workload_profile/GOLD_MASTER_EVALUATOR_360_OF_360_R15.zip")
 
 
 def verify_archive(archive_path: Path) -> dict[str, object]:
@@ -92,7 +90,10 @@ def verify_archive(archive_path: Path) -> dict[str, object]:
                 for req in obj.get("requirements", []):
                     dev_c05[(req["scope_status"], req["applicability_status"])] += 1
                 for crit in obj.get("criteria", []):
-                    if crit.get("annotation_quality") == "GOLD" and crit.get("disposition") == "ASSESSED":
+                    if (
+                        crit.get("annotation_quality") == "GOLD"
+                        and crit.get("disposition") == "ASSESSED"
+                    ):
                         dev_c07[crit["finding"]] += 1
                 for cit in obj.get("citations", []):
                     dev_c09[cit["status"]] += 1

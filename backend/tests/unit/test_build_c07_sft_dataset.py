@@ -610,9 +610,7 @@ def test_build_semantic_target_enriches_checked_conditions_from_payload():
             {"type": "PENALTY_RATE_CONFLICT"},
             {"type": "DOCUMENT_PRECEDENCE_RULE"},
         ],
-        "document_risk_signals": [
-            {"risk_kind": "CONFLICT_OR_OVERRIDE", "doan_id": "D2"}
-        ],
+        "document_risk_signals": [{"risk_kind": "CONFLICT_OR_OVERRIDE", "doan_id": "D2"}],
         "selected_contract_evidence": [{"doan_id": "D2", "page_start": 9, "page_end": 9}],
         "quote_catalog": [
             {"doan_id": "D2", "quotes": [["Q1", "Phụ lục quy định mức phạt vi phạm là 15%."]]}
@@ -650,5 +648,3 @@ def test_shard_cases_partitions_disjointly_and_covers_all_selected():
         shard_cases(selected, 0, 0)
     with pytest.raises(ValueError):
         shard_cases(selected, 3, 3)
-
-

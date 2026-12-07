@@ -29,11 +29,7 @@ PROFILERS = (
 
 
 def json_chars(data):
-    return (
-        len(json.dumps(data, ensure_ascii=False, default=str))
-        if data is not None
-        else 0
-    )
+    return len(json.dumps(data, ensure_ascii=False, default=str)) if data is not None else 0
 
 
 def classify(prompt, payload):
@@ -52,10 +48,7 @@ def classify(prompt, payload):
 
 def unit_ids(payload):
     if "criteria" in payload:
-        return [
-            row.get("criterion_alias") or criterion_id(row)
-            for row in payload["criteria"]
-        ]
+        return [row.get("criterion_alias") or criterion_id(row) for row in payload["criteria"]]
     unit = criterion_id(payload) or next(
         (
             payload[key]
@@ -75,13 +68,9 @@ def criterion_id(payload):
 def payload_sizes(payload):
     items = payload.get("criteria", [payload])
     contract = sum(json_chars(item.get("selected_contract_evidence")) for item in items)
-    contract += sum(
-        json_chars(payload.get(key)) for key in ("source_catalog", "chunks", "text")
-    )
+    contract += sum(json_chars(payload.get(key)) for key in ("source_catalog", "chunks", "text"))
     if not payload.get("source_catalog"):
-        contract = max(
-            contract, sum(json_chars(item.get("quote_catalog")) for item in items)
-        )
+        contract = max(contract, sum(json_chars(item.get("quote_catalog")) for item in items))
     legal = sum(
         json_chars(item.get(key))
         for item in items
@@ -186,11 +175,7 @@ class Trace:
                 schema_valid=validator_for(schema)(schema).is_valid(parsed),
             )
             expected = row.get("expected_aliases")
-            if (
-                expected
-                and isinstance(parsed, dict)
-                and isinstance(parsed.get("proposals"), list)
-            ):
+            if expected and isinstance(parsed, dict) and isinstance(parsed.get("proposals"), list):
                 returned = [
                     item.get("item_id") if isinstance(item, dict) else None
                     for item in parsed["proposals"]
@@ -198,9 +183,7 @@ class Trace:
                 present = [alias for alias in returned if isinstance(alias, str)]
                 row["alias_coverage"] = len(set(expected).intersection(present))
                 row["duplicate_aliases"] = len(present) - len(set(present))
-                row["foreign_or_invalid_aliases"] = sum(
-                    alias not in expected for alias in returned
-                )
+                row["foreign_or_invalid_aliases"] = sum(alias not in expected for alias in returned)
 
     def recorder(self, error_type):
         @contextmanager
@@ -234,9 +217,7 @@ class Trace:
                 "num_predict": options["num_predict"],
                 "system_chars": len(system),
                 "workload_chars": len(user),
-                "estimated_input_tokens_chars_div3": ceil(
-                    (len(system) + len(user)) / 3
-                ),
+                "estimated_input_tokens_chars_div3": ceil((len(system) + len(user)) / 3),
                 "contract_evidence_chars": contract,
                 "legal_evidence_chars": legal,
                 "remaining_profiling_call_budget": None
@@ -259,9 +240,7 @@ class Trace:
             schema = body["format"]
             row["schema"] = schema
             expected = [
-                item["item_id"]
-                for item in payload.get("criteria", [])
-                if "item_id" in item
+                item["item_id"] for item in payload.get("criteria", []) if "item_id" in item
             ]
             if expected:
                 row["expected_aliases"] = expected
@@ -277,9 +256,7 @@ class Trace:
             finally:
                 self.scope.reset(token)
                 row.pop("schema")
-                self.write(
-                    "llm_request", **row, latency_s=round(monotonic() - start, 6)
-                )
+                self.write("llm_request", **row, latency_s=round(monotonic() - start, 6))
 
         return wrap
 
@@ -303,9 +280,7 @@ class Trace:
         analyze = observations.LLMObservationProvider.analyze
 
         def observed_package(request, knowledge, owner, criterion, *args, **kwargs):
-            payload, selected = package(
-                request, knowledge, owner, criterion, *args, **kwargs
-            )
+            payload, selected = package(request, knowledge, owner, criterion, *args, **kwargs)
             evidence, law = payload_sizes(payload)
             cid = criterion["tieu_chi_id"]
             self.inventory[cid] = {
@@ -347,9 +322,7 @@ class Trace:
             requested = set(options.fields)
             if not options.recheck_existing:
                 requested.difference_update(
-                    fact.ten_truong
-                    for fact in profile.facts
-                    if fact.gia_tri_chuan_json is not None
+                    fact.ten_truong for fact in profile.facts if fact.gia_tri_chuan_json is not None
                 )
             counts = Counter(proposal.source_id for proposal in result.proposals)
             sources = {event.get("source_id") for event in result.diagnostics}
@@ -357,9 +330,7 @@ class Trace:
             for chunk in chunks:
                 text = chunk.noi_dung[: options.max_chars]
                 fields = sorted(
-                    key
-                    for key in requested
-                    if re.search(semantic.FIELDS[key], text, re.IGNORECASE)
+                    key for key in requested if re.search(semantic.FIELDS[key], text, re.IGNORECASE)
                 )
                 if fields:
                     eligible += 1

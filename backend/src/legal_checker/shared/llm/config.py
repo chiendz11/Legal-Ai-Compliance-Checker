@@ -82,9 +82,7 @@ def _int(value, name: str, lower: int, upper: int) -> int:
 
 def _validate_reasoning_effort(value: str | None) -> None:
     if value is not None and value not in {"low", "medium", "high", "none"}:
-        raise LlmConfigurationError(
-            "GEMINI_REASONING_EFFORT must be low, medium, high, or none"
-        )
+        raise LlmConfigurationError("GEMINI_REASONING_EFFORT must be low, medium, high, or none")
 
 
 @dataclass(frozen=True)
@@ -151,8 +149,7 @@ class OpenAISettings:
             if self.api_mode == "auto":
                 object.__setattr__(self, "api_mode", "chat_completions")
         elif (
-            "generativelanguage.googleapis.com" in base.lower()
-            or self.provider.upper() == "GEMINI"
+            "generativelanguage.googleapis.com" in base.lower() or self.provider.upper() == "GEMINI"
         ):
             object.__setattr__(self, "provider", "GEMINI")
             if base == "https://api.openai.com/v1" or not base:

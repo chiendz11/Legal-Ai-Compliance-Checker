@@ -89,9 +89,7 @@ def load_model(kind: str, name: str, device: str | None, max_length: int):
         from sentence_transformers import CrossEncoder, SentenceTransformer
 
         kind_env = (
-            "LEGAL_CHECKER_EMBED_DEVICE"
-            if kind == "embedding"
-            else "LEGAL_CHECKER_RERANK_DEVICE"
+            "LEGAL_CHECKER_EMBED_DEVICE" if kind == "embedding" else "LEGAL_CHECKER_RERANK_DEVICE"
         )
         device = (
             device

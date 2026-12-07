@@ -6,8 +6,6 @@ from dataclasses import replace
 
 import httpx
 import pytest
-from test_document_service import PDF, FakeStorage, _case
-
 from legal_checker.api.dependencies import document_semantic_extractor
 from legal_checker.core.config import Settings
 from legal_checker.modules.documents.chunker import chunk_document
@@ -27,6 +25,7 @@ from legal_checker.modules.documents.semantic_extractor import (
 )
 from legal_checker.modules.documents.service import PdfDocumentIntelligence
 from legal_checker.shared.contracts.common import Context
+from test_document_service import PDF, FakeStorage, _case
 
 DIGEST = "b" * 64
 CONTEXT = Context(

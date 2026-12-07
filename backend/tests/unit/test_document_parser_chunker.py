@@ -3,7 +3,6 @@
 import hashlib
 
 import pytest
-
 from legal_checker.modules.documents.chunker import chunk_document, extraction_version
 from legal_checker.modules.documents.parser import (
     DocumentPage,

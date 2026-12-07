@@ -500,6 +500,8 @@ def _party_block_address_candidates(
         if stop_match is not None or lines_remaining <= 0:
             in_seller_section = False
     return found
+
+
 # Dòng tiếp theo toàn chữ in hoa, ngắn: phần tên công ty bị xuống dòng.
 _NAME_CONTINUATION = re.compile(r"\n[ \t]*([A-ZÀ-Ỹ][A-ZÀ-Ỹ \t()&.-]{0,40}?)[ \t]*(?=\n|$)")
 # Tên tổ chức ở bất kỳ đâu trong dòng: "TỔNG CÔNG TY ...", "- Công ty: CÔNG TY CỔ PHẦN ...",
@@ -569,8 +571,10 @@ def _is_shortened_org_name_of(short_name: str, full_name: str) -> bool:
             fi += 1
             continue
         # Match multi-letter initialism (e.g. "tmdl" -> ["thuong", "mai", "du", "lich"]).
-        if len(tok) >= 2 and fi + len(tok) <= len(full_tokens) and all(
-            full_tokens[fi + k].startswith(ch) for k, ch in enumerate(tok)
+        if (
+            len(tok) >= 2
+            and fi + len(tok) <= len(full_tokens)
+            and all(full_tokens[fi + k].startswith(ch) for k, ch in enumerate(tok))
         ):
             fi += len(tok)
             continue
@@ -827,9 +831,7 @@ def extract_profile(
         set_field("loai_hop_dong_id", "MB_CAN_HO_CHUNG_CU", [title], DERIVED)
         set_field("doi_tuong", "NHA_O", [title], DERIVED)
         set_field("linh_vuc", "NHA_O", [title], DERIVED)
-        if "la_nha_o_xa_hoi" not in profile and re.search(
-            r"NHÀ\s+Ở\s+XÃ\s+HỘI", title.quote, re.I
-        ):
+        if "la_nha_o_xa_hoi" not in profile and re.search(r"NHÀ\s+Ở\s+XÃ\s+HỘI", title.quote, re.I):
             set_field("la_nha_o_xa_hoi", True, [title], DERIVED)
     if law := _find(chunks, _VN_LAW):
         set_field("he_phap_luat", "VIET_NAM", [law], DERIVED)
@@ -906,10 +908,9 @@ def extract_profile(
     if seller and buyer:
         spans = [seller[1], *buyer_spans]
         set_field("quan_he_chu_the", "DOANH_NGHIEP_VA_CA_NHAN", spans, DERIVED)
-    if (
-        (purpose := _find(chunks, _PURPOSE_HOME)) is not None
-        and _find(chunks, _PURPOSE_NON_RESIDENTIAL) is None
-    ):
+    if (purpose := _find(chunks, _PURPOSE_HOME)) is not None and _find(
+        chunks, _PURPOSE_NON_RESIDENTIAL
+    ) is None:
         set_field("muc_dich_su_dung_can_ho", "DE_O", [purpose], DERIVED)
         if buyer:
             set_field("muc_dich_giao_dich", "TIEU_DUNG_KHONG_THUONG_MAI", [purpose], DERIVED)

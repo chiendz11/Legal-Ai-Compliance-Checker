@@ -87,9 +87,7 @@ def _key(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", _norm(text)))
 
 
-def resolve_active_snapshot_sha256(
-    database_url: str, requested: str | None = None
-) -> str:
+def resolve_active_snapshot_sha256(database_url: str, requested: str | None = None) -> str:
     """Resolve active knowledge snapshot SHA-256 from PostgreSQL (default: latest snapshot)."""
     with connect_postgres(database_url) as db:
         db.execute("SET TRANSACTION READ ONLY")
@@ -143,9 +141,7 @@ def load_criterion_text_lookup(
     return {"by_text": dict(by_text), "by_id": by_id, "cond_by_text": dict(cond_by_text)}
 
 
-def resolve_fdr_criterion_ids(
-    item: dict[str, Any], lookup: dict[str, Any] | None
-) -> list[str]:
+def resolve_fdr_criterion_ids(item: dict[str, Any], lookup: dict[str, Any] | None) -> list[str]:
     """Resolve an FDR item's criterion text + meaning to matching tieu_chi_id candidates."""
     meaning = item.get("meaning")
     norm_text = _key(item.get("criterion") or "")
@@ -176,9 +172,7 @@ def load_clean_dev_index(
     with ZipFile(gold_archive) as zf:
         index = json.loads(zf.read("SOURCE_INDEX.json").decode("utf-8"))
         dev_rows = [row for row in index if row.get("split") == "DEV"]
-        holdout_groups = {
-            row["group_id"] for row in dev_rows if row["case_id"] in holdout_ids
-        }
+        holdout_groups = {row["group_id"] for row in dev_rows if row["case_id"] in holdout_ids}
         clean: list[dict[str, Any]] = []
         for row in dev_rows:
             cid = row["case_id"]
@@ -188,9 +182,7 @@ def load_clean_dev_index(
             case_obj = json.loads(zf.read(f"cases/{cid}.json").decode("utf-8"))
             if case_obj.get("case_id") != cid:
                 raise ValueError(f"Mismatched case_id inside archive for {cid}")
-            criteria_map = {
-                c["criterion_id"]: c for c in case_obj.get("criteria", [])
-            }
+            criteria_map = {c["criterion_id"]: c for c in case_obj.get("criteria", [])}
             rare_count = sum(
                 1
                 for c in criteria_map.values()
@@ -241,9 +233,7 @@ def select_clean_dev_cases(
     selected: list[dict[str, Any]] = []
     extra_pool: list[dict[str, Any]] = []
     for gid in group_ids:
-        variants = sorted(
-            by_group[gid], key=lambda r: (-r["rare_count"], r["case_id"])
-        )
+        variants = sorted(by_group[gid], key=lambda r: (-r["rare_count"], r["case_id"]))
         chosen = variants[:per_group]
         selected.extend(chosen)
         if gid in train_group_set:
@@ -448,12 +438,9 @@ def _fdr_oracle_matrix(
     checks = []
     for item in payload.get("criteria", []):
         alias = item["criterion_alias"]
-        real_id = (
-            item.get("tieu_chi_id")
-            or next(
-                (cid for cid in criteria_map if item.get("criterion") and cid in str(item)),
-                None,
-            )
+        real_id = item.get("tieu_chi_id") or next(
+            (cid for cid in criteria_map if item.get("criterion") and cid in str(item)),
+            None,
         )
         # Note: FullDocumentReviewer strips tieu_chi_id to criterion_alias; derive via schema/alias if passed
         gold = criteria_map.get(real_id) if real_id else None
@@ -537,9 +524,7 @@ def _extract_rule_predicate(rule: dict[str, Any]) -> str:
     if not isinstance(rule, dict):
         return ""
     return str(
-        rule.get("predicate")
-        or (rule.get("conditions") or {}).get("predicate")
-        or ""
+        rule.get("predicate") or (rule.get("conditions") or {}).get("predicate") or ""
     ).strip()
 
 
@@ -744,7 +729,9 @@ class CaseOracleRecorder:
                     loai_kiem_tra="FDR",
                     max_chars=max(self.max_total_chars, 42000),
                 )
-            return LlmResponse(json.dumps(matrix, ensure_ascii=False), "GOLD_ORACLE", "rec_fdr", 1, 1)
+            return LlmResponse(
+                json.dumps(matrix, ensure_ascii=False), "GOLD_ORACLE", "rec_fdr", 1, 1
+            )
 
         if prompt_version.startswith("C07_DOC_RISK_SCAN"):
             scan_out = _risk_scan_oracle_batch(
@@ -782,7 +769,11 @@ class CaseOracleRecorder:
             reason = (gold.get("reason") or "").strip()
             stub = {
                 "explanation": (
-                    (reason[:240] if reason else "Bằng chứng trích dẫn phù hợp với quy tắc vi phạm.")
+                    (
+                        reason[:240]
+                        if reason
+                        else "Bằng chứng trích dẫn phù hợp với quy tắc vi phạm."
+                    )
                     if is_violated
                     else (
                         f"Trích dẫn và đoạn gốc không chứng minh vi phạm predicate hiện tại: {reason[:160]}"
@@ -865,9 +856,7 @@ class CaseOracleRecorder:
                 "external_evidence_ids": [],
                 "candidate_facts": [],
             }
-        return LlmResponse(
-            json.dumps(target, ensure_ascii=False), "GOLD_ORACLE", "rec_sem", 1, 1
-        )
+        return LlmResponse(json.dumps(target, ensure_ascii=False), "GOLD_ORACLE", "rec_sem", 1, 1)
 
 
 def _risk_scan_oracle_batch(
@@ -909,7 +898,10 @@ def _risk_scan_oracle_batch(
             else:
                 risk_kind = "PROHIBITED_OR_UNFAIR"
         else:
-            if any(k in reason_folded for k in ("mau thuan", "khong nhat quan", "xung dot", "khac nhau")):
+            if any(
+                k in reason_folded
+                for k in ("mau thuan", "khong nhat quan", "xung dot", "khac nhau")
+            ):
                 risk_kind = "CONFLICT_OR_OVERRIDE"
             else:
                 risk_kind = "INCOMPLETE_OR_BLANK"
@@ -1009,10 +1001,10 @@ def _fdr_oracle_matrix_from_schema(
             crit_fold = fold(item.get("criterion") or "")
             for cid in matched_cids:
                 row = criteria_map[cid]
-                if (
-                    row.get("disposition") == "ASSESSED"
-                    and row.get("finding") in {"SATISFIED", "VIOLATED"}
-                ):
+                if row.get("disposition") == "ASSESSED" and row.get("finding") in {
+                    "SATISFIED",
+                    "VIOLATED",
+                }:
                     m_alias = _match_batch_chunk(row, chunk_norms)
                     if m_alias is not None:
                         if "thua dat" in crit_fold:
@@ -1024,7 +1016,9 @@ def _fdr_oracle_matrix_from_schema(
                                 continue
                         assessment = "PRESENT"
                         cand_aliases = [m_alias]
-                        expl = _short_fdr_expl(row.get("reason"), "Đã có nội dung cụ thể trong batch.")
+                        expl = _short_fdr_expl(
+                            row.get("reason"), "Đã có nội dung cụ thể trong batch."
+                        )
                         break
             if assessment == "ABSENT":
                 for cid in matched_cids:
@@ -1045,7 +1039,9 @@ def _fdr_oracle_matrix_from_schema(
                 cond = condition_spec(cid)
                 if cond is None:
                     continue
-                want_present = (row.get("disposition") == "ASSESSED") == cond["applies_when_present"]
+                want_present = (row.get("disposition") == "ASSESSED") == cond[
+                    "applies_when_present"
+                ]
                 if want_present:
                     m_alias = _match_batch_chunk(row, chunk_norms)
                     if m_alias is not None:
@@ -1176,9 +1172,7 @@ def shard_cases(
     if not 0 <= shard_index < num_shards:
         raise ValueError(f"shard_index {shard_index} out of range for num_shards={num_shards}")
     return [
-        (idx, case)
-        for idx, case in enumerate(selected, 1)
-        if (idx - 1) % num_shards == shard_index
+        (idx, case) for idx, case in enumerate(selected, 1) if (idx - 1) % num_shards == shard_index
     ]
 
 
@@ -1315,14 +1309,10 @@ def main() -> None:
     if db_url.hostname != "127.0.0.1" or db_url.path != "/legal_checker_benchmark_r14":
         raise SystemExit("Use the dedicated local benchmark database (127.0.0.1:15433)")
 
-    active_snapshot = resolve_active_snapshot_sha256(
-        current.database_url, args.snapshot_sha256
-    )
+    active_snapshot = resolve_active_snapshot_sha256(current.database_url, args.snapshot_sha256)
     print(f"Active knowledge snapshot: {active_snapshot}", flush=True)
 
-    clean_rows, holdout_groups = load_clean_dev_index(
-        args.gold_archive, pdf_root=args.pdf_root
-    )
+    clean_rows, holdout_groups = load_clean_dev_index(args.gold_archive, pdf_root=args.pdf_root)
     if args.available_pdfs_only:
         clean_rows = [row for row in clean_rows if Path(row["pdf"]).is_file()]
         if not clean_rows:
@@ -1371,7 +1361,12 @@ def main() -> None:
     uncached_all = [
         case for case in selected if not (raw_dir / f"{case['case_id']}.jsonl").is_file()
     ]
-    if args.workers > 1 and args.num_shards == 1 and not args.capture_only and len(uncached_all) > 1:
+    if (
+        args.workers > 1
+        and args.num_shards == 1
+        and not args.capture_only
+        and len(uncached_all) > 1
+    ):
         n_workers = min(args.workers, len(uncached_all))
         print(
             f"Parallel dataset capture: spawning {n_workers} workers across "

@@ -70,8 +70,7 @@ def select_fdr_absent_fallbacks(
     fdr_absent_predicates = {
         cid
         for cid, dec in (fdr_decisions or {}).items()
-        if dec.get("review_target") == "LEGAL_PREDICATE"
-        and dec.get("assessment") == "ABSENT"
+        if dec.get("review_target") == "LEGAL_PREDICATE" and dec.get("assessment") == "ABSENT"
     }
     prohibited_fallbacks = {}
     if client_configured or escalation_configured:
@@ -80,8 +79,7 @@ def select_fdr_absent_fallbacks(
             for o in document_observations
             if o.proposed_finding == "SATISFIED"
             and o.tieu_chi_id in selected_cids
-            and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra")
-            == "PROHIBITED_CLAUSE"
+            and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
         }
     mandatory_fallbacks = {}
     if client_configured:
@@ -91,8 +89,7 @@ def select_fdr_absent_fallbacks(
             if o.tieu_chi_id in selected_cids
             and o.tieu_chi_id in fdr_absent_predicates
             and o.prompt_version != "VISUAL_SOURCE_INSPECTION_20261108"
-            and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra")
-            != "PROHIBITED_CLAUSE"
+            and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra") != "PROHIBITED_CLAUSE"
         }
     return prohibited_fallbacks, mandatory_fallbacks
 
@@ -538,11 +535,9 @@ class IntegratedModulesSource:
                             and r.doan_id in chunk_map_risk
                         }
                         room = max(0, 10 - len(sel_ids))
-                        add_ids = [
-                            d
-                            for d in cand_ids
-                            if d in chunk_map_risk and d not in sel_ids
-                        ][: min(2, room)]
+                        add_ids = [d for d in cand_ids if d in chunk_map_risk and d not in sel_ids][
+                            : min(2, room)
+                        ]
                         if add_ids:
                             trimmed_risk_candidates[(req_id, cid)] = add_ids
                     if trimmed_risk_candidates:
@@ -578,9 +573,9 @@ class IntegratedModulesSource:
             selected_by_key = {}
             for r in retrieval:
                 if r.duoc_chon and r.giai_doan == "FINAL" and r.doan_id in chunk_map:
-                    selected_by_key.setdefault((r.yeu_cau_ca_id, r.tieu_chi_id), {})[
-                        r.doan_id
-                    ] = chunk_map[r.doan_id]
+                    selected_by_key.setdefault((r.yeu_cau_ca_id, r.tieu_chi_id), {})[r.doan_id] = (
+                        chunk_map[r.doan_id]
+                    )
             for req in requirements:
                 if req.version_status != "RESOLVED" or not req.requirement_version_id:
                     continue

@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-
 from legal_checker.modules.documents.ollama_client import (
     DocumentModelError,
     OllamaDocumentClient,

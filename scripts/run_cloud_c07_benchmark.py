@@ -29,7 +29,13 @@ def _load_api_key(path: Path) -> str:
 
 def _audit_summary(database_url: str, runtime_case_id: str | None) -> dict:
     if not runtime_case_id:
-        return {"rows": [], "total_calls": 0, "input_tokens": 0, "output_tokens": 0, "latency_ms": 0}
+        return {
+            "rows": [],
+            "total_calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "latency_ms": 0,
+        }
     with connect_postgres(database_url) as db:
         rows = db.execute(
             "SELECT module, provider, model_version, prompt_version, trang_thai, ma_loi, "
@@ -62,7 +68,8 @@ def _summarize_case(folder: Path, receipt: dict, database_url: str) -> dict:
             Counter(
                 e["code"]
                 for e in evaluation["diagnostics"]
-                if e.get("module") == stage or (stage == "C11" and e.get("code", "").startswith("C11_"))
+                if e.get("module") == stage
+                or (stage == "C11" and e.get("code", "").startswith("C11_"))
             )
         )
         for stage in ("C02", "C07", "C11")
@@ -130,9 +137,7 @@ def main():
         else (35.0 if args.provider == "hybrid" else (90.0 if args.provider == "gemini" else 240.0))
     )
 
-    default_key = (
-        r"C:\DEV\AI_API_KEY.txt" if args.provider == "openai" else r"C:\DEV\Legal-ai.txt"
-    )
+    default_key = r"C:\DEV\AI_API_KEY.txt" if args.provider == "openai" else r"C:\DEV\Legal-ai.txt"
     api_key_file = args.api_key_file or Path(default_key)
     if args.provider == "openai":
         api_key = (
@@ -272,9 +277,7 @@ def main():
             folder = args.output / variant_dir / cid
             folder.mkdir(parents=True, exist_ok=True)
             row = {**case, "split": case.get("split", "DEV")}
-            receipt = run_case(
-                client, row, pdf, sources[cid], folder, timeout=args.case_timeout
-            )
+            receipt = run_case(client, row, pdf, sources[cid], folder, timeout=args.case_timeout)
             write_json(folder / "receipt.json", receipt)
             summary = {"variant": variant, **_summarize_case(folder, receipt, current.database_url)}
             results = [

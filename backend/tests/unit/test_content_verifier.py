@@ -3,14 +3,13 @@
 import json
 
 import pytest
-from test_criterion_reasoner import reasoning_case as reasoning_case
-
 from legal_checker.modules.compliance.content_verifier import RECIPES, admit_content
 from legal_checker.modules.compliance.criterion_reasoner import reason
 from legal_checker.modules.compliance.verification import CriterionVerification
 from legal_checker.shared.contracts.common import Context
 from legal_checker.shared.contracts.document_intelligence import ContractProfile
 from legal_checker.shared.contracts.reasoning import ReasoningRequest
+from test_criterion_reasoner import reasoning_case as reasoning_case
 
 VALUES = {
     "maintenance_account_number": "TEST-MAINT-070",

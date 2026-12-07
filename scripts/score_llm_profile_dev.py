@@ -23,15 +23,9 @@ def digest(path):
 
 
 def freeze(run, selected, variant, split="DEV"):
-    cohort = [
-        row
-        for row in read_json(run / "workload-summary.json")
-        if row["variant"] == variant
-    ]
+    cohort = [row for row in read_json(run / "workload-summary.json") if row["variant"] == variant]
     receipts = [row["receipt"] for row in cohort]
-    if {row["case_id"] for row in receipts} != set(selected) or len(receipts) != len(
-        selected
-    ):
+    if {row["case_id"] for row in receipts} != set(selected) or len(receipts) != len(selected):
         raise ValueError(f"{split} run does not cover the selected Gold cohort")
     folder = run / variant.replace(":", "-")
     manifest = {}
@@ -48,13 +42,9 @@ def freeze(run, selected, variant, split="DEV"):
             or prediction["context"]["run_id"] != row["run_id"]
             or prediction["context"]["knowledge_snapshot_sha256"]
             != pinned["knowledge_snapshot_sha256"]
-            or any(
-                prediction["case"][key] != expected for key, expected in intake.items()
-            )
+            or any(prediction["case"][key] != expected for key, expected in intake.items())
         ):
-            raise ValueError(
-                f"DEV prediction has a Gold C01 binding mismatch: {case_id}"
-            )
+            raise ValueError(f"DEV prediction has a Gold C01 binding mismatch: {case_id}")
         manifest[case_id] = {
             name: digest(case_folder / name)
             for name in (
@@ -100,9 +90,7 @@ def scoped_gold(archive_path, out, selected, split="DEV"):
             with archive.open("gold_master.sqlite") as src, master.open("wb") as target:
                 shutil.copyfileobj(src, target, length=1024 * 1024)
             with closing(
-                sqlite3.connect(
-                    master.resolve().as_uri() + "?mode=ro&immutable=1", uri=True
-                )
+                sqlite3.connect(master.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
             ) as db:
                 cases = db.execute(
                     "SELECT case_id,split,source_sha256,knowledge_sha256 FROM cases "
@@ -110,9 +98,7 @@ def scoped_gold(archive_path, out, selected, split="DEV"):
                     (split, *ids),
                 ).fetchall()
                 if set(ids) != {row[0] for row in cases}:
-                    raise ValueError(
-                        f"Gold SQLite does not contain all selected {split} cases"
-                    )
+                    raise ValueError(f"Gold SQLite does not contain all selected {split} cases")
                 rows = db.execute(
                     "SELECT a.case_id,a.layer,a.payload_json FROM benchmark_answers a "
                     "JOIN cases c ON c.case_id=a.case_id WHERE c.split=? "
@@ -123,13 +109,9 @@ def scoped_gold(archive_path, out, selected, split="DEV"):
                     target.execute(
                         "CREATE TABLE cases(case_id, split, source_sha256, knowledge_sha256)"
                     )
-                    target.execute(
-                        "CREATE TABLE benchmark_answers(case_id, layer, payload_json)"
-                    )
+                    target.execute("CREATE TABLE benchmark_answers(case_id, layer, payload_json)")
                     target.executemany("INSERT INTO cases VALUES (?,?,?,?)", cases)
-                    target.executemany(
-                        "INSERT INTO benchmark_answers VALUES (?,?,?)", rows
-                    )
+                    target.executemany("INSERT INTO benchmark_answers VALUES (?,?,?)", rows)
 
 
 def main():
@@ -144,16 +126,12 @@ def main():
     parser.add_argument("--split", default="DEV", choices=["DEV", "VALIDATION"])
     args = parser.parse_args()
     selection = read_json(args.selection)
-    expected_gold_sha = args.gold_sha256 or selection.get(
-        "gold_archive_sha256", GOLD_SHA256
-    )
+    expected_gold_sha = args.gold_sha256 or selection.get("gold_archive_sha256", GOLD_SHA256)
     if (
         selection["provenance"] != "GOLD_R14_DEV_INPUT_BINDING"
         or digest(args.gold_archive) != expected_gold_sha
     ):
-        raise ValueError(
-            "The scorer requires the pinned R14/R15 archive and matched DEV selection"
-        )
+        raise ValueError("The scorer requires the pinned R14/R15 archive and matched DEV selection")
     selected = {row["case_id"]: row for row in selection["selected"]}
     predictions = freeze(args.run, selected, args.variant, split=args.split)
     scoped_gold(args.gold_archive, args.gold_dev_view, selected, split=args.split)

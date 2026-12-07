@@ -205,8 +205,7 @@ def c09_aligned_occurrences(gold, prediction):
         pages = {span["page"] for span in expected["evidence"]}
         exact_page = any(occ["page_start"] <= p <= occ["page_end"] for p in pages)
         near_page = any(
-            abs(p - occ["page_start"]) <= 1 or abs(p - occ["page_end"]) <= 1
-            for p in pages
+            abs(p - occ["page_start"]) <= 1 or abs(p - occ["page_end"]) <= 1 for p in pages
         )
         if not near_page:
             return None
@@ -258,12 +257,9 @@ def score_case(db, receipt, gold, prediction, reports, k):
     owners = {row["yeu_cau_ca_id"]: gold_version_key(row) for row in scope.values()}
     result = prediction["evaluation"]["payload"]
     criteria = {
-        (owners[r["yeu_cau_ca_id"]], r["tieu_chi_id"]): r
-        for r in result["criterion_results"]
+        (owners[r["yeu_cau_ca_id"]], r["tieu_chi_id"]): r for r in result["criterion_results"]
     }
-    aggregated = {
-        owners[row["yeu_cau_ca_id"]]: row for row in result["requirement_results"]
-    }
+    aggregated = {owners[row["yeu_cau_ca_id"]]: row for row in result["requirement_results"]}
     facts = {row["ten_truong"]: row for row in prediction["contract_profile"]["facts"]}
     c02, c07, c08 = [], [], []
     for row in gold["facts"]:
@@ -282,15 +278,9 @@ def score_case(db, receipt, gold, prediction, reports, k):
         if row["annotation_quality"] != "GOLD" or row["disposition"] != "ASSESSED":
             continue
         candidate = criteria.get((gold_version_key(row), row["criterion_id"]))
-        label = (
-            candidate["finding"]
-            if candidate and not candidate["excluded"]
-            else NO_PREDICTION
-        )
+        label = candidate["finding"] if candidate and not candidate["excluded"] else NO_PREDICTION
         item = compare(row["criterion_id"], row["finding"], label)
-        item["diagnostic"] = (
-            candidate.get("uncertainty_reason") if candidate else "NO_CRITERION"
-        )
+        item["diagnostic"] = candidate.get("uncertainty_reason") if candidate else "NO_CRITERION"
         item["model"] = candidate.get("model_version") if candidate else None
         c07.append(item)
     for row in gold["requirements_aggregated"]:
@@ -299,9 +289,7 @@ def score_case(db, receipt, gold, prediction, reports, k):
                 compare(
                     row["requirement_id"],
                     row["status"],
-                    aggregated.get(gold_version_key(row), {}).get(
-                        "status", NO_PREDICTION
-                    ),
+                    aggregated.get(gold_version_key(row), {}).get("status", NO_PREDICTION),
                 )
             )
     report = reports[0]["report"]
@@ -310,9 +298,7 @@ def score_case(db, receipt, gold, prediction, reports, k):
         "initial_draft": report["report_status"] == "DRAFT",
         "source_hash": report["report_json"]["case"]["source"]["sha256"]
         == receipt["source_sha256"],
-        "knowledge_hash": report["report_json"]["audit"]["context"][
-            "knowledge_snapshot_sha256"
-        ]
+        "knowledge_hash": report["report_json"]["audit"]["context"]["knowledge_snapshot_sha256"]
         == receipt["knowledge_snapshot_sha256"],
         "recommendation_risk_links": all(
             r["ket_qua_rui_ro_id"] in risks for r in result["recommendations"]
@@ -382,9 +368,7 @@ def classification(rows, labels):
         "micro_f1": micro_f1,
         "weighted_f1": weighted_f1,
         "per_class": per_class,
-        "matrix": {
-            g: {p: matrix[g, p] for p in labels + [NO_PREDICTION]} for g in labels
-        },
+        "matrix": {g: {p: matrix[g, p] for p in labels + [NO_PREDICTION]} for g in labels},
     }
 
 
@@ -479,10 +463,14 @@ def main():
     }
     if cases:
         app_rows = merged["C05_applicability_and_version"]
-        pos_app = (
-            lambda v: isinstance(v, (list, tuple))
-            and v[0] not in {"NOT_APPLICABLE", "UNKNOWN", "OUT_OF_SCOPE"}
-        )
+
+        def pos_app(v):
+            return isinstance(v, (list, tuple)) and v[0] not in {
+                "NOT_APPLICABLE",
+                "UNKNOWN",
+                "OUT_OF_SCOPE",
+            }
+
         app_tp = sum(1 for r in app_rows if pos_app(r["gold"]) and r["gold"] == r["prediction"])
         app_fp = sum(
             1 for r in app_rows if pos_app(r["prediction"]) and r["gold"] != r["prediction"]
@@ -490,28 +478,18 @@ def main():
         app_fn = sum(1 for r in app_rows if pos_app(r["gold"]) and r["gold"] != r["prediction"])
         app_prec = app_tp / (app_tp + app_fp) if (app_tp + app_fp) else 0.0
         app_rec = app_tp / (app_tp + app_fn) if (app_tp + app_fn) else 0.0
-        app_f1 = (
-            2 * app_prec * app_rec / (app_prec + app_rec) if (app_prec + app_rec) else 0.0
-        )
+        app_f1 = 2 * app_prec * app_rec / (app_prec + app_rec) if (app_prec + app_rec) else 0.0
         metrics["C05_applicability_and_version"].update(
             applicable_precision=app_prec,
             applicable_recall=app_rec,
             applicable_f1=app_f1,
         )
-        metrics["C07_assessed"].update(
-            classification(merged["C07_assessed"], C07_LABELS)
-        )
-        metrics["C08_assessed"].update(
-            classification(merged["C08_assessed"], C08_LABELS)
-        )
+        metrics["C07_assessed"].update(classification(merged["C07_assessed"], C07_LABELS))
+        metrics["C08_assessed"].update(classification(merged["C08_assessed"], C08_LABELS))
         matched = [r for r in merged["C09_occurrences"] if r["occurrence_matched"]]
         metrics["C09_occurrences"]["exact_occurrence_pairs"] = len(matched)
-        metrics["C09_occurrences"]["status_on_exact_pairs"] = classification(
-            matched, C09_LABELS
-        )
-        aligned = [
-            r for r in merged["C09_aligned_occurrences"] if r["occurrence_matched"]
-        ]
+        metrics["C09_occurrences"]["status_on_exact_pairs"] = classification(matched, C09_LABELS)
+        aligned = [r for r in merged["C09_aligned_occurrences"] if r["occurrence_matched"]]
         metrics["C09_aligned_occurrences"]["exact_occurrence_pairs"] = len(aligned)
         metrics["C09_aligned_occurrences"]["status_on_exact_pairs"] = classification(
             aligned, C09_LABELS
@@ -536,9 +514,7 @@ def main():
                 queries_with_hit / len(reciprocal_ranks) if reciprocal_ranks else None
             ),
             selected_witness_hits=selected_hits,
-            selected_witness_recall=(
-                selected_hits / len(witness_rows) if witness_rows else None
-            ),
+            selected_witness_recall=(selected_hits / len(witness_rows) if witness_rows else None),
             scoreable_targets=len(scoreable_rows),
             scoreable_witness_hits_at_k=scoreable_hits_k,
             scoreable_witness_recall_at_k=(
