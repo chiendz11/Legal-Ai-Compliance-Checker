@@ -552,10 +552,14 @@ class HybridCloudFallbackSettings:
         if has_gemini:
             gem_env = dict(environ)
             if escalation:
-                gem_env.setdefault(
-                    "GEMINI_MODELS",
-                    ",".join(DEFAULT_GEMINI_ESCALATION_MODELS),
-                )
+                raw_esc = (environ.get("GEMINI_ESCALATION_MODELS") or "").strip()
+                if raw_esc:
+                    gem_env["GEMINI_MODELS"] = raw_esc
+                else:
+                    gem_env.setdefault(
+                        "GEMINI_MODELS",
+                        ",".join(DEFAULT_GEMINI_ESCALATION_MODELS),
+                    )
             else:
                 gem_env.setdefault("GEMINI_MODELS", ",".join(DEFAULT_GEMINI_TIER1_MODELS))
             gemini_primary = GeminiFallbackSettings.from_env(gem_env)
@@ -571,9 +575,6 @@ class HybridCloudFallbackSettings:
                     ("gemini-3.1-flash-lite", "low"),
                     ("gemini-3.1-flash-lite-preview", "low"),
                     ("gemini-flash-lite-latest", "low"),
-                    ("gemini-4-hydrogen", "low"),
-                    ("gemma-4-31b-it", None),
-                    ("gemma-4-26b-a4b-it", None),
                 ]
                 for model_name, effort in lite_specs:
                     for gem_key in gemini_primary.all_api_keys():

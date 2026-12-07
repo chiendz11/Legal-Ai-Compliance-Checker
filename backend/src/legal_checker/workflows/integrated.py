@@ -767,7 +767,10 @@ class IntegratedModulesSource:
                 criterion_ids=sorted(remaining),
                 escalation_client=escalation_client,
                 escalation_max_context_chars=escalation_chars,
-                escalate_all_semantic=False,
+                escalate_all_semantic=(
+                    os.environ.get("C07_ESCALATE_ALL_SEMANTIC", "").strip().lower()
+                    in {"1", "true", "yes", "on"}
+                ),
                 compact_source_view=not is_local_ollama,
                 document_risk_signals=prepared.get("document_risk_signals"),
             )
