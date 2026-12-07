@@ -80,8 +80,8 @@ def load_model(kind: str, name: str, device: str | None, max_length: int):
 
     LEGAL_CHECKER_EMBED_DEVICE / LEGAL_CHECKER_RERANK_DEVICE (or LEGAL_CHECKER_ML_DEVICE)
     override the device when two models do not fit in GPU memory. LEGAL_CHECKER_ML_FP16=1
-    enables half precision; it loads FP16 on CPU before moving to CUDA to avoid FP32 VRAM
-    spikes on 4 GB GPUs.
+    loads CUDA models natively in float16 via model_kwargs to halve VRAM without leaving
+    CrossEncoder/SentenceTransformer pinned to CPU.
     """
     key = (kind, name)
     if key not in _MODELS:
@@ -104,20 +104,12 @@ def load_model(kind: str, name: str, device: str | None, max_length: int):
             and _MODELS
         ):
             release_models()
-        load_device = "cpu" if use_fp16 else device
+        extra = {"model_kwargs": {"torch_dtype": torch.float16}} if use_fp16 else {}
         if kind == "embedding":
-            model = SentenceTransformer(name, device=load_device)
+            model = SentenceTransformer(name, device=device, **extra)
             model.max_seq_length = max_length
         else:
-            model = CrossEncoder(name, device=load_device, max_length=max_length)
-        if use_fp16:
-            backbone = model if kind == "embedding" else model.model
-            backbone.half()
-            if hasattr(model, "_target_device"):
-                model._target_device = torch.device(device)
-            if hasattr(model, "to"):
-                model.to(device)
-            backbone.to(device)
+            model = CrossEncoder(name, device=device, max_length=max_length, **extra)
         _MODELS[key] = model
     return _MODELS[key]
 

@@ -736,14 +736,14 @@ def test_retrieval_low_vram_env_overrides_per_model_device_and_batch_size(monkey
             return self
 
     class FakeST(FakeBackbone):
-        def __init__(self, name, device=None):
+        def __init__(self, name, device=None, model_kwargs=None):
             super().__init__()
-            calls.append(("st", name, device))
+            calls.append(("st", name, device, model_kwargs))
             self.max_seq_length = 0
 
     class FakeCE:
-        def __init__(self, name, device=None, max_length=None):
-            calls.append(("ce", name, device, max_length))
+        def __init__(self, name, device=None, max_length=None, model_kwargs=None):
+            calls.append(("ce", name, device, max_length, model_kwargs))
             self.model = FakeBackbone()
             self.moved_to = None
 
@@ -761,13 +761,14 @@ def test_retrieval_low_vram_env_overrides_per_model_device_and_batch_size(monkey
     assert emb_idx.batch_size == 8
     assert reranker.batch_size == 8
 
+    import torch
+
     st_model = emb_idx.model
     ce_model = emb_mod.load_model("rerank", "fake/rerank", None, 512)
-    assert calls[0] == ("st", "fake/emb", "cpu")
+    assert calls[0] == ("st", "fake/emb", "cpu", None)
     assert st_model.halved is False
-    assert calls[1] == ("ce", "fake/rerank", "cpu", 512)
-    assert ce_model.model.halved is True
-    assert ce_model.moved_to == "cuda"
+    assert calls[1] == ("ce", "fake/rerank", "cuda", 512, {"torch_dtype": torch.float16})
+    assert ce_model.model.halved is False
 
 
 def test_hybrid_retrieval_rerank_criterion_ids_filter():
