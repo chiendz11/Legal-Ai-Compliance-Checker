@@ -23,7 +23,8 @@ from legal_checker.modules.compliance.verification import (
     CriterionVerificationProvider,
     EvidenceRegistryProvider,
 )
-from legal_checker.modules.documents.parser import UnsupportedDocumentError
+from legal_checker.modules.documents.ocr import OcrEngine, OcrFailedError
+from legal_checker.modules.documents.parser import PdfTextReader, UnsupportedDocumentError
 from legal_checker.modules.documents.repository import DocumentRepository
 from legal_checker.modules.documents.semantic_extractor import SemanticDocumentExtractor
 from legal_checker.modules.documents.service import PdfDocumentIntelligence, SourceMismatchError
@@ -166,6 +167,10 @@ class IntegratedModulesSource:
         retrieval_cache_dir: Path | None = None,
         retrieval_min_rerank_score: float = 0.25,
         ollama_base_url: str | None = None,
+        llm_parallel: int = 1,
+        llm_agreement: int = 1,
+        llm_hints: bool = False,
+        ocr: OcrEngine | None = None,
     ):
         self.database_url = database_url
         self.cases = cases
@@ -188,6 +193,10 @@ class IntegratedModulesSource:
         self.retrieval_min_rerank_score = retrieval_min_rerank_score
         self.ollama_base_url = ollama_base_url
         self.rerank_criterion_ids: set[str] | None = None
+        self.llm_parallel = llm_parallel
+        self.llm_agreement = llm_agreement
+        self.llm_hints = llm_hints
+        self.ocr = ocr
 
     def _build_retrieval_service(self, section_paths, fact_evidence):
         """Construct configured C06 retrieval service and release GPU weights when non-lexical."""
@@ -252,8 +261,10 @@ class IntegratedModulesSource:
             )
         try:
             extraction = PdfDocumentIntelligence(
-                self.storage, semantic=self.document_semantic_extractor
+                self.storage, PdfTextReader(self.ocr), semantic=self.document_semantic_extractor
             ).run(case, context=context)
+        except OcrFailedError as error:
+            raise DocumentReadError("OCR_FAILED", str(error)) from error
         except UnsupportedDocumentError as error:
             raise DocumentReadError("DOCUMENT_FORMAT_UNSUPPORTED", str(error)) from error
         except (SourceMismatchError, SourceIntegrityError) as error:
@@ -263,11 +274,29 @@ class IntegratedModulesSource:
         # A scanned PDF has no text layer: without OCR nothing can be read, and assessing an
         # empty document would turn every requirement into a misleading "insufficient".
         if not extraction.result.chunks:
+            pages = len(extraction.document.pages)
+            unreadable = len(extraction.unreadable_pages)
+            cause = (
+                "OCR found no readable text either (blank or very low-quality scan)"
+                if self.ocr is not None
+                else "OCR is not configured (install Tesseract with Vietnamese data, see "
+                "DOCUMENT_OCR in .env.example)"
+            )
             raise DocumentReadError(
                 "DOCUMENT_NOT_READABLE",
-                f"No text could be read from {len(extraction.document.pages)} page(s) "
-                f"({len(extraction.unreadable_pages)} without a text layer); scanned PDFs "
-                "need OCR, which the document module does not have yet",
+                f"No text could be read from {pages} page(s) ({unreadable} without a text "
+                f"layer); {cause}",
+            )
+        # The rule catalogue only covers apartment sale contracts. A document whose type
+        # cannot be recognised (a resolution, a notice, another kind of contract) would leave
+        # every requirement's scope unknown and report all of them as "insufficient", which
+        # reads like a finding about the contract. Say plainly that it is not handled.
+        if extraction.result.contract_profile.profile.loai_hop_dong_id is None:
+            raise DocumentReadError(
+                "CONTRACT_TYPE_UNSUPPORTED",
+                "The document is not recognised as an apartment sale contract (no "
+                "'HỢP ĐỒNG MUA BÁN CĂN HỘ' title was found); only that contract type is "
+                "assessed for now",
             )
         DocumentRepository(self.database_url).save(extraction)
         return extraction
@@ -768,6 +797,9 @@ class IntegratedModulesSource:
                 ),
                 compact_source_view=not is_local_ollama,
                 document_risk_signals=prepared.get("document_risk_signals"),
+                max_parallel_calls=max(1, self.llm_parallel),
+                agreement_calls=max(1, self.llm_agreement),
+                call_unconcludable=self.llm_hints,
             )
             batch = provider.analyze(
                 request,
@@ -797,7 +829,14 @@ class IntegratedModulesSource:
                         mandatory_fallbacks=mandatory_fallbacks,
                     )
                 )
-            return document_observations + deferred + escalated_observations
+            from legal_checker.modules.compliance.language_check import apply_language_check
+
+            # Measured, not judged: decided after the AI so a disagreement is caught.
+            return apply_language_check(
+                request,
+                knowledge,
+                document_observations + deferred + escalated_observations,
+            )
 
         def observe(ctx, profile, requirements, retrieval, chunks, knowledge):
             try:

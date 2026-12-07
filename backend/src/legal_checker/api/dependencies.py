@@ -286,6 +286,7 @@ def module_source(
             SourceFactVerifier,
             SyntheticScenarioEvidence,
         )
+        from legal_checker.modules.documents.ocr import build_ocr_engine
         from legal_checker.workflows.integrated import IntegratedModulesSource
 
         if verification_provider is None:
@@ -322,6 +323,15 @@ def module_source(
             retrieval_min_rerank_score=settings.retrieval_min_rerank_score,
             ollama_base_url=(
                 settings.c07_ollama_url if settings.assessment_llm == "ollama" else None
+            ),
+            llm_parallel=settings.assessment_llm_parallel,
+            llm_agreement=settings.assessment_llm_agreement,
+            llm_hints=settings.assessment_llm_hints,
+            ocr=build_ocr_engine(
+                settings.document_ocr,
+                command=settings.tesseract_cmd,
+                language=settings.ocr_language,
+                tessdata_dir=settings.tessdata_dir,
             ),
         )
     if settings.assessment_modules == "reference":

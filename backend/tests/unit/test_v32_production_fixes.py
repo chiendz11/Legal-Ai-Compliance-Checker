@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import sys
 import unicodedata
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -13,7 +15,11 @@ from legal_checker.modules.compliance.llm_observations import _numeric_proposal,
 from legal_checker.modules.documents.chunker import ChunkRecord
 from legal_checker.modules.documents.profile_extractor import extract_profile
 
-from scripts.rebalance_c07_sft_dataset import (
+REPO_ROOT = Path(__file__).resolve().parents[3]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.rebalance_c07_sft_dataset import (  # noqa: E402
     EVIDENCE_FIRST_SEMANTIC_KEYS,
     HOLDOUT_CASE_IDS,
     dump_safe_jsonl_line,

@@ -46,9 +46,15 @@ _FUTURE_COMMERCIAL_SALE = (
 )
 DEFAULT_PARTY_CAPACITY_CHECKS: dict[str, tuple[dict[str, Any], ...]] = {
     "NHAO": _HOUSING_DEVELOPER_NEW_BUILD,
-    "MAU_CAN_HO": _HOUSING_DEVELOPER_NEW_BUILD,
     "KDBDS": _BUSINESS_SALE,
+    # The catalog's own scope text for these groups: the model contract (Mẫu Ia/01) and the
+    # real-estate-business decree bind "chủ đầu tư/doanh nghiệp BĐS" selling in a business
+    # transaction (or a developer selling a newly built apartment), not a civil resale;
+    # evidenced social housing is excluded separately.
+    "MAU_CAN_HO": ({"any": [{"all": _BUSINESS_SALE}, {"all": _HOUSING_DEVELOPER_NEW_BUILD}]},),
     "ND_KDBDS": _BUSINESS_SALE,
+    # Maintenance-account amendment to the housing law: the same parties as NHAO.
+    "VBPL012": _HOUSING_DEVELOPER_NEW_BUILD,
     "FAM_PRE_CERT_CAP": _FUTURE_COMMERCIAL_SALE,
     "FAM_PRE_HANDOVER_CAP": _FUTURE_COMMERCIAL_SALE,
     "FAM_MAINTENANCE_ACCOUNT": (
@@ -246,6 +252,24 @@ def evaluate_check(
             None if status == "UNKNOWN" else status == "MATCH",
             tuple(dict.fromkeys(e for c in options for e in c.evidence)),
             "; ".join(c.note for c in options if c.note) or None,
+        )
+    if "all" in condition:
+        # Nested conjunction inside a clause's `any`, evaluated with three-valued AND.
+        parts = [
+            evaluate_check(item, profile, contract_types, require_evidence)
+            for item in condition["all"]
+        ]
+        status = kleene_and(
+            "UNKNOWN" if c.result is None else ("MATCH" if c.result else "NO_MATCH") for c in parts
+        )
+        return Check(
+            "all(" + ",".join(dict.fromkeys(c.field for c in parts)) + ")",
+            "ALL",
+            [c.expected for c in parts],
+            [c.actual for c in parts],
+            None if status == "UNKNOWN" else status == "MATCH",
+            tuple(dict.fromkeys(e for c in parts for e in c.evidence)),
+            "; ".join(c.note for c in parts if c.note) or None,
         )
     name, op = condition["field"], condition["op"]
     expected = normalize(condition["value"])

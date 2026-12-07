@@ -12,6 +12,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import date
 from typing import Any
@@ -47,6 +48,9 @@ from legal_checker.shared.llm.types import LlmClient, LlmClientError
 
 PROMPT_VERSION = "C07_SEMANTIC_V23"
 SCHEMA_VERSION = "C07_PROPOSAL_V2"
+# An unfilled template blank ("là: [...] m2", "…", "....", "___") is not contract
+# content: a decisive finding never rests on a quote that contains one.
+PLACEHOLDER = re.compile(r"\[\s*(?:…|\.{3}|•|điền[^\]]{0,20})\s*\]|…|\.{4,}|_{3,}")
 _SINGLE_REPAIRABLE_ERRORS = frozenset(
     {
         "FOREIGN_QUOTE_ID",
@@ -205,6 +209,8 @@ _TYPOGRAPHIC_CHAR_MAP = {
     "\u2212": "-",
 }
 _INVISIBLE_CHARS = frozenset({"\u200b", "\ufeff", "\u00ad"})
+# A spliced quote keeps its longest opening run only if it has at least this many words.
+_MIN_PREFIX_WORDS = 8
 
 
 def _typographic_normalize_with_spans(text: str) -> tuple[str, list[tuple[int, int]]]:
@@ -242,6 +248,24 @@ def _typographic_normalize_with_spans(text: str) -> tuple[str, list[tuple[int, i
     return "".join(chars), positions
 
 
+def _typographic_spans(text: str, quote: str) -> list[tuple[int, int]]:
+    """All exact spans matching under lossless NFC + typographic punctuation normalization."""
+    norm_text, norm_pos = _typographic_normalize_with_spans(text)
+    norm_quote, _ = _typographic_normalize_with_spans(quote)
+    norm_quote = norm_quote.strip()
+    if not norm_quote:
+        return []
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    while True:
+        idx = norm_text.find(norm_quote, pos)
+        if idx < 0:
+            break
+        spans.append((norm_pos[idx][0], norm_pos[idx + len(norm_quote) - 1][1]))
+        pos = idx + 1
+    return spans
+
+
 def _whitespace_quote(text, quote):
     """Map a unique whitespace/Unicode-NFC/typographic-equivalent quote back to original offsets."""
     positions = []
@@ -256,15 +280,50 @@ def _whitespace_quote(text, quote):
         return positions[start][0], positions[start + len(candidate) - 1][1]
 
     # Lossless fallback: Unicode NFC + curly quotes/dashes + invisible PDF chars (no fuzzy match).
-    norm_text, norm_pos = _typographic_normalize_with_spans(text)
-    norm_quote, _ = _typographic_normalize_with_spans(quote)
-    norm_quote = norm_quote.strip()
-    if not norm_quote:
-        return None
-    t_start = norm_text.find(norm_quote)
-    if t_start < 0 or norm_text.find(norm_quote, t_start + 1) >= 0:
-        return None
-    return norm_pos[t_start][0], norm_pos[t_start + len(norm_quote) - 1][1]
+    spans = _typographic_spans(text, quote)
+    return spans[0] if len(spans) == 1 else None
+
+
+def _word_spans(text: str, words: list[str]) -> list[tuple[int, int]]:
+    pattern = re.compile(r"\s+".join(map(re.escape, words)))
+    return [match.span() for match in pattern.finditer(text)]
+
+
+def _locate_quote(text: str, quote: str, offset: int | None) -> tuple[int, int]:
+    """Exact span of a model quote inside the original chunk text.
+
+    PDF text keeps the layout's spaces and line breaks ("Bên Bán  \\ncó nghĩa vụ"), which
+    models routinely re-space, and models are poor at character offsets. A quote is accepted
+    when its words appear in this order in the chunk with only whitespace (or lossless Unicode
+    NFC / typographic punctuation) differing, at exactly one place (or at the place the given
+    offset points to). Paraphrases and invented quotes are rejected.
+    """
+    if offset is not None and text[offset : offset + len(quote)] == quote:
+        return offset, offset + len(quote)
+    words = quote.split()
+    if not words:
+        raise ProposalValidationError("EMPTY_QUOTE")
+    spans = _word_spans(text, words)
+    if not spans:
+        spans = _typographic_spans(text, quote)
+    if not spans:
+        # Models often splice a sentence ("chịu: (ii) Phạt ..." skipping "(i) ..."). The
+        # longest opening run of words that the contract really contains is kept as the
+        # evidence, if it is long enough to stand on its own; the rest is never stored.
+        floor = max(_MIN_PREFIX_WORDS, -(-len(words) * 3 // 5))
+        for size in range(len(words) - 1, floor - 1, -1):
+            if spans := _word_spans(text, words[:size]):
+                break
+    if not spans:
+        raise ProposalValidationError("QUOTE_MISMATCH")
+    if len(spans) == 1:
+        return spans[0]
+    if offset is None:
+        raise ProposalValidationError("AMBIGUOUS_QUOTE")
+    for span in spans:
+        if span[0] == offset:
+            return span
+    raise ProposalValidationError("QUOTE_OFFSET_MISMATCH")
 
 
 def _compact_source_view(payload, selected):
@@ -820,6 +879,12 @@ def _evaluate_single_attempt(
                 raise ProposalValidationError("FOREIGN_CRITERION")
             local_obs = _proposal_observation(local_proposal, selected, request, local_model)
             if (
+                local_proposal.proposed_finding != "UNKNOWN"
+                and not native_numeric
+                and any(PLACEHOLDER.search(e.trich_dan) for e in local_obs.evidence)
+            ):
+                raise ProposalValidationError("TEMPLATE_PLACEHOLDER")
+            if (
                 verify_adverse_evidence
                 and local_proposal.proposed_finding == "VIOLATED"
                 and not native_numeric
@@ -913,20 +978,9 @@ def _proposal_observation(proposal, selected, request, model_version):
             raise ProposalValidationError("FOREIGN_EVIDENCE")
         if not item.trich_dan:
             raise ProposalValidationError("EMPTY_QUOTE")
-        start = item.ky_tu_bat_dau
-        if start is None:
-            start = chunk.noi_dung.find(item.trich_dan)
-            if start < 0:
-                span = _whitespace_quote(chunk.noi_dung, item.trich_dan)
-                if span is None:
-                    raise ProposalValidationError("QUOTE_MISMATCH")
-                start, end = span
-                item = item.model_copy(update={"trich_dan": chunk.noi_dung[start:end]})
-            if chunk.noi_dung.find(item.trich_dan, start + 1) >= 0:
-                raise ProposalValidationError("AMBIGUOUS_QUOTE")
-        end = start + len(item.trich_dan)
-        if start < 0 or chunk.noi_dung[start:end] != item.trich_dan:
-            raise ProposalValidationError("QUOTE_OFFSET_MISMATCH")
+        # Re-spaced, mis-offset or spliced quotes are mapped back to the contract's own text.
+        start, end = _locate_quote(chunk.noi_dung, item.trich_dan, item.ky_tu_bat_dau)
+        item = item.model_copy(update={"trich_dan": chunk.noi_dung[start:end]})
         evidence.append(
             Evidence(
                 doan_id=item.doan_id,
@@ -1162,6 +1216,9 @@ class LLMObservationProvider:
         escalate_all_semantic: bool = False,
         compact_source_view: bool = False,
         document_risk_signals: dict[str, list[dict[str, Any]]] | None = None,
+        max_parallel_calls: int = 1,
+        agreement_calls: int = 1,
+        call_unconcludable: bool = True,
     ):
         if type(max_calls) is not int or max_calls < 0:
             raise ValueError("max_calls must be a nonnegative integer")
@@ -1187,6 +1244,16 @@ class LLMObservationProvider:
         self.repair_invalid_batches = repair_invalid_batches
         self.verify_adverse_evidence = verify_adverse_evidence
         self.exact_batch_cardinality = exact_batch_cardinality
+        if type(max_parallel_calls) is not int or max_parallel_calls < 1:
+            raise ValueError("max_parallel_calls must be a positive integer")
+        self.max_parallel_calls = max_parallel_calls
+        # Repeated asks of a decisive answer; any disagreement leaves the criterion UNKNOWN.
+        if type(agreement_calls) is not int or agreement_calls < 1:
+            raise ValueError("agreement_calls must be a positive integer")
+        self.agreement_calls = agreement_calls
+        # False: no call for a criterion whose answer could only be a reviewer hint, because
+        # neither a review, an attestation nor the automatic review could accept it.
+        self.call_unconcludable = call_unconcludable
 
     def observe(self, context, profile, requirements, retrieval, chunks, knowledge):
         """Implement the existing workflow protocol without opening connections here."""
@@ -1279,9 +1346,53 @@ class LLMObservationProvider:
             if row.tieu_chi_id in replays or row.tieu_chi_id not in owners:
                 raise ValueError("Duplicate or foreign replay criterion")
             replays[row.tieu_chi_id] = row
+
+        def concludable(criterion_id):
+            """Some AI answer could become a finding: reviewed, attested or admissible."""
+            if criterion_id in reviews:
+                return True
+            if not self.automatic_draft_review:
+                return False
+            from legal_checker.modules.compliance.automatic_review import could_admit
+
+            return could_admit(criterion_id, request, knowledge, verifications.get(criterion_id))
+
+        def ask(package, selected=None, active_client=None):
+            target = active_client or self.client
+            schema = (
+                _proposal_schema(package, selected)
+                if selected is not None
+                else SemanticProposal.model_json_schema()
+            )
+            return target.complete(
+                _context(request),
+                instructions=INSTRUCTIONS,
+                payload=deepcopy(package),
+                schema=schema,
+                prompt_version=PROMPT_VERSION,
+                schema_version=SCHEMA_VERSION,
+            )
+
+        def parse(response):
+            if len(response.content) > 100000:
+                raise ProposalValidationError("RESPONSE_LIMIT")
+            return SemanticProposal.model_validate(parse_json_object(response.content))
+
+        def ask_again(package, selected, finding, active_client=None):
+            """Repeat a decisive question; returns the first differing answer, else None."""
+            for _ in range(self.agreement_calls - 1):
+                try:
+                    again = parse(ask(package, selected, active_client)).proposed_finding
+                except (LlmClientError, ValidationError, ValueError):
+                    return "lỗi"
+                if again != finding:
+                    return again
+            return None
+
         analyses = []
         calls = 0
         prefetched = {}
+        agreement = {}
         repair_attempted = set()
         native_numeric = {}
 
@@ -1401,6 +1512,8 @@ class LLMObservationProvider:
                     json.dumps(package, ensure_ascii=False)
                 ) > self.max_context_chars:
                     continue
+                if not self.call_unconcludable and not concludable(criterion_id):
+                    continue
                 pending.append((criterion_id, package))
             # The budget counts criterion analyses, not HTTP retries or batches.
             pending = pending[: self.max_calls]
@@ -1455,6 +1568,87 @@ class LLMObservationProvider:
                         )
                     except LlmClientError as exc:
                         prefetched[criterion_id] = exc
+        budgeted = None
+        if (
+            (self.client is not None or self.escalation_client is not None)
+            and self.batch_size == 1
+            and not replay_records
+        ):
+            # Same eligibility as the loop below. The budget goes first to criteria the
+            # backend has verified, since only those can usually become findings.
+            pending = []
+            for criterion_id, owner in ordered_owners.items():
+                if criterion_id in native_numeric:
+                    continue
+                if self.criterion_ids is not None and criterion_id not in self.criterion_ids:
+                    continue
+                criterion = knowledge.criteria[criterion_id]
+                escalated = _is_escalation(criterion, tier_packages.get(criterion_id))
+                active_client = self.escalation_client if escalated else self.client
+                if active_client is None:
+                    continue
+                item_max_chars = (
+                    min(self.max_context_chars, self.escalation_max_context_chars)
+                    if escalated
+                    else self.max_context_chars
+                )
+                verification = verifications.get(criterion_id)
+                package, selected = _package(
+                    request,
+                    knowledge,
+                    owner,
+                    criterion,
+                    profile,
+                    verification,
+                    max_context_chars=item_max_chars,
+                    compact_source_view=self.compact_source_view,
+                    risk_signals=self.document_risk_signals.get(criterion_id),
+                )
+                if not selected and not _independent_material(verification, request.payload.chunks):
+                    continue
+                if len(json.dumps(package, ensure_ascii=False, default=str)) > item_max_chars:
+                    continue
+                if not self.call_unconcludable and not concludable(criterion_id):
+                    continue
+                pending.append((criterion_id, package, selected, active_client, escalated))
+            if not orchestration.workload_enabled():
+                pending.sort(key=lambda item: item[0] not in verifications)
+                # Numeric explanations share the budget and keep their place in the loop below.
+                pending = pending[: max(0, self.max_calls - len(native_numeric))]
+                budgeted = {item[0] for item in pending}
+
+            def fetch(item):
+                criterion_id, package, selected, active_client, _ = item
+                try:
+                    response = ask(package, selected, active_client)
+                except LlmClientError as exc:
+                    return criterion_id, exc, False, None
+                try:
+                    finding = parse(response).proposed_finding
+                except (ValidationError, ValueError):
+                    return criterion_id, response, False, None
+                if finding == "UNKNOWN" or self.agreement_calls < 2:
+                    return criterion_id, response, False, None
+                return (
+                    criterion_id,
+                    response,
+                    True,
+                    ask_again(package, selected, finding, active_client),
+                )
+
+            has_ollama_swap = (
+                any(item[4] for item in pending)
+                and getattr(getattr(self.client, "settings", None), "provider", None)
+                == "OLLAMA_LOCAL"
+            )
+            if pending and self.max_parallel_calls > 1 and not has_ollama_swap:
+                with ThreadPoolExecutor(
+                    max_workers=min(self.max_parallel_calls, len(pending))
+                ) as pool:
+                    for criterion_id, response, checked, differs in pool.map(fetch, pending):
+                        prefetched[criterion_id] = response
+                        if checked:
+                            agreement[criterion_id] = differs
         unloaded_for_escalation = False
         try:
             for criterion_id, requirement in ordered_owners.items():
@@ -1592,7 +1786,16 @@ class LLMObservationProvider:
                         "OFFLINE_NO_CLIENT",
                         "Chế độ offline: chưa gọi AI phân tích ngữ nghĩa.",
                     )
-                elif calls >= self.max_calls and not orchestration.workload_enabled():
+                elif not self.call_unconcludable and not concludable(criterion_id):
+                    error, message = (
+                        "NOT_CONCLUDABLE",
+                        "Không gọi AI: điểm kiểm tra này cần dữ kiện được xác minh trước khi có "
+                        "kết luận, nên chuyên viên xem xét ở mục Rà soát.",
+                    )
+                elif (
+                    calls >= self.max_calls
+                    or (budgeted is not None and criterion_id not in budgeted)
+                ) and not orchestration.workload_enabled():
                     error, message = (
                         "CALL_LIMIT",
                         "Đã đạt giới hạn số criterion được gọi AI trong lần này.",
@@ -1701,6 +1904,29 @@ class LLMObservationProvider:
                         ) = repaired
                     if validation_failed:
                         orchestration.outcome("semantic", EVIDENCE_VALIDATION_FAILED=1)
+                    # A decisive answer counts only if every repeated answer gives the same finding.
+                    if (
+                        proposal is not None
+                        and error is None
+                        and proposal.proposed_finding != "UNKNOWN"
+                        and self.agreement_calls > 1
+                    ):
+                        differs = (
+                            agreement[criterion_id]
+                            if criterion_id in agreement
+                            else ask_again(
+                                package, selected, proposal.proposed_finding, active_client
+                            )
+                        )
+                        if differs is not None:
+                            first = proposal.proposed_finding
+                            error, message = (
+                                "MODEL_DISAGREEMENT",
+                                f"Hai lần hỏi AI cho kết quả khác nhau ({first} và {differs}) "
+                                "nên chưa kết luận.",
+                            )
+                            proposal = None
+                            proposed_observation = None
                 if proposal is not None and proposed_observation is None and error is None:
                     try:
                         if proposal.tieu_chi_id != criterion_id:
@@ -1708,6 +1934,15 @@ class LLMObservationProvider:
                         proposed_observation = _proposal_observation(
                             proposal, selected, request, model
                         )
+                        if (
+                            proposal.proposed_finding != "UNKNOWN"
+                            and criterion_id not in native_numeric
+                            and any(
+                                PLACEHOLDER.search(e.trich_dan)
+                                for e in proposed_observation.evidence
+                            )
+                        ):
+                            raise ProposalValidationError("TEMPLATE_PLACEHOLDER")
                         if (
                             self.verify_adverse_evidence
                             and proposal.proposed_finding == "VIOLATED"
