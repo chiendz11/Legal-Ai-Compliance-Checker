@@ -33,12 +33,26 @@ services:
       dockerfile: backend/Dockerfile
     image: legal-checker-backend:local
     environment: &backend-env
-      DATABASE_URL: postgresql://legal_checker:${POSTGRES_PASSWORD:-legal_checker_local_only}@postgres:5432/${POSTGRES_APP_DB:-legal_checker_dev_v750_r2_supabase}
+      DATABASE_URL: postgresql://legal_checker:${POSTGRES_PASSWORD:-legal_checker_local_only}@postgres:5432/${POSTGRES_APP_DB:-legal_checker_dev_pdfv4r2_20261110}
+      KNOWLEDGE_SNAPSHOT_SHA256: ${KNOWLEDGE_SNAPSHOT_SHA256:-}
       ASSESSMENT_MODULES: ${ASSESSMENT_MODULES:-none}
+      ASSESSMENT_LLM: ${ASSESSMENT_LLM:-offline}
+      ASSESSMENT_LLM_MAX_CALLS: ${ASSESSMENT_LLM_MAX_CALLS:-500}
+      ASSESSMENT_FULL_DOCUMENT_REVIEW: ${ASSESSMENT_FULL_DOCUMENT_REVIEW:-on}
+      RETRIEVAL_MODE: ${RETRIEVAL_MODE:-lexical}
+      C07_ESCALATE_ALL_SEMANTIC: ${C07_ESCALATE_ALL_SEMANTIC:-0}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      AUTH_MODE: ${AUTH_MODE:-off}
+      AUTH_SECRET: ${AUTH_SECRET:-}
       ASSESSMENT_QUEUE: celery
       REDIS_URL: redis://redis:6379/0
       REPORT_EXPORT_DIR: /data/report_exports
       SOURCE_CACHE_DIR: /data/source_cache
+      UPLOAD_DIR: /data/uploads
     volumes:
       - app_data:/data
     ports:

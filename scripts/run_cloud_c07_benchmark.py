@@ -110,7 +110,7 @@ def main():
     parser.add_argument("--gemini-escalation-models", default=None)
     parser.add_argument("--api-key", default=None)
     parser.add_argument("--base-url", default=None)
-    parser.add_argument("--groq-api-key-file", type=Path, default=Path(r"C:\DEV\legal-groq.txt"))
+    parser.add_argument("--groq-api-key-file", type=Path, default=None)
     parser.add_argument("--model", default="gpt-5.4")
     parser.add_argument("--max-output-tokens", type=int, default=16384)
     parser.add_argument("--max-context-chars", type=int, default=55000)
@@ -137,26 +137,38 @@ def main():
         else (35.0 if args.provider == "hybrid" else (90.0 if args.provider == "gemini" else 240.0))
     )
 
-    default_key = r"C:\DEV\AI_API_KEY.txt" if args.provider == "openai" else r"C:\DEV\Legal-ai.txt"
-    api_key_file = args.api_key_file or Path(default_key)
+    api_key_file = args.api_key_file
     if args.provider == "openai":
         api_key = (
             args.api_key
-            or (os.environ.get("OPENAI_API_KEY") if args.base_url else None)
-            or _load_api_key(api_key_file)
+            or os.environ.get("OPENAI_API_KEY")
+            or (_load_api_key(api_key_file) if api_key_file else None)
         )
+        if not api_key:
+            parser.error("Provide --api-key, --api-key-file, or OPENAI_API_KEY")
     elif args.api_key_files:
         for p in args.api_key_files:
             _load_api_key(p)
         api_key = _load_api_key(args.api_key_files[0])
-    else:
+    elif api_key_file is not None:
         api_key = _load_api_key(api_key_file)
+    elif (
+        os.environ.get("GEMINI_API_KEY")
+        or os.environ.get("GEMINI_API_KEY_FILE")
+        or os.environ.get("GEMINI_API_KEY_FILES")
+    ):
+        api_key = os.environ.get("GEMINI_API_KEY", "")
+    else:
+        parser.error("Provide --api-key-file(s) or GEMINI_API_KEY(_FILE/_FILES)")
     os.environ.setdefault("LEGAL_CHECKER_ML_DEVICE", "cpu")
     os.environ["C07_LLM_MAX_OUTPUT_TOKENS"] = str(args.max_output_tokens)
     if args.provider == "hybrid":
-        _load_api_key(args.groq_api_key_file)
-        os.environ.pop("GEMINI_API_KEY", None)
-        os.environ.pop("GROQ_API_KEY", None)
+        if args.groq_api_key_file is not None:
+            _load_api_key(args.groq_api_key_file)
+            os.environ.pop("GROQ_API_KEY", None)
+            os.environ["GROQ_API_KEY_FILE"] = str(args.groq_api_key_file.resolve())
+        elif not (os.environ.get("GROQ_API_KEY") or os.environ.get("GROQ_API_KEY_FILE")):
+            parser.error("Provide --groq-api-key-file or GROQ_API_KEY(_FILE) for hybrid mode")
         if args.gemini_models:
             os.environ["GEMINI_MODELS"] = args.gemini_models
         else:
@@ -166,14 +178,15 @@ def main():
         else:
             os.environ.pop("GEMINI_ESCALATION_MODELS", None)
         if args.api_key_files:
+            os.environ.pop("GEMINI_API_KEY", None)
             os.environ.pop("GEMINI_API_KEY_FILE", None)
             os.environ["GEMINI_API_KEY_FILES"] = ",".join(
                 str(p.resolve()) for p in args.api_key_files
             )
-        else:
+        elif api_key_file is not None:
+            os.environ.pop("GEMINI_API_KEY", None)
             os.environ.pop("GEMINI_API_KEY_FILES", None)
             os.environ["GEMINI_API_KEY_FILE"] = str(api_key_file.resolve())
-        os.environ["GROQ_API_KEY_FILE"] = str(args.groq_api_key_file.resolve())
         os.environ["GEMINI_REASONING_EFFORT"] = "low"
         os.environ.setdefault("HYBRID_ROTATE_PROVIDERS", "1")
         os.environ.setdefault("GROQ_MAX_REQUEST_CHARS", "22000")
@@ -186,8 +199,16 @@ def main():
         os.environ["GEMINI_TRANSIENT_COOLDOWN_SECONDS"] = "30"
         os.environ["GEMINI_MAX_COOLDOWN_WAIT_SECONDS"] = "300"
     elif args.provider == "gemini":
-        os.environ.pop("GEMINI_API_KEY", None)
-        os.environ["GEMINI_API_KEY_FILE"] = str(api_key_file.resolve())
+        if args.api_key_files:
+            os.environ.pop("GEMINI_API_KEY", None)
+            os.environ.pop("GEMINI_API_KEY_FILE", None)
+            os.environ["GEMINI_API_KEY_FILES"] = ",".join(
+                str(p.resolve()) for p in args.api_key_files
+            )
+        elif api_key_file is not None:
+            os.environ.pop("GEMINI_API_KEY", None)
+            os.environ.pop("GEMINI_API_KEY_FILES", None)
+            os.environ["GEMINI_API_KEY_FILE"] = str(api_key_file.resolve())
         os.environ["GEMINI_REASONING_EFFORT"] = "low"
         os.environ["GEMINI_MODELS"] = (
             "gemini-3.5-flash-lite,gemini-3.1-flash-lite,"
