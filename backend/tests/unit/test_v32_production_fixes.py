@@ -670,3 +670,127 @@ def test_source_verifier_has_no_hardcoded_warranty_criterion_id():
     from legal_checker.modules.compliance import source_verifier
 
     assert "TC_PV_HYC053_01" not in inspect.getsource(source_verifier)
+
+
+def test_bind_maintenance_ratio_2024_schema_and_deposit_price_schema_driven():
+    from legal_checker.modules.compliance.numeric_rules import evaluate_numeric_for_criterion
+    from legal_checker.modules.compliance.source_bindings import (
+        bind_deposit_price,
+        bind_maintenance_ratio,
+    )
+
+    # 1. 2024 Housing Law maintenance schema (separate_from_sale_price=True, schema-driven!)
+    nr_2024 = {
+        "scope": "DEVELOPER_SALE_MULTIPLE_OWNERS_NEW_RULES",
+        "maintenance_ratio": "0.02",
+        "separate_from_sale_price": True,
+    }
+    knowledge_2024 = SimpleNamespace(
+        decision=lambda cid, f: {
+            "quy_tac_id": "R24",
+            "tieu_chi_id": cid,
+            "finding": f,
+            "rule_version": "V24",
+            "dieu_kien_json": {
+                "enabled": True,
+                "predicate": "2%",
+                "gate": {},
+                "numeric_rule": nr_2024,
+            },
+        }
+    )
+    rec = SimpleNamespace(
+        facts={"assessment_mode": "DRAFT_REVIEW", "contract_source_sha256": "a" * 64},
+        gates=SimpleNamespace(evidence_conflict=False),
+    )
+    sources = {
+        "gia_ban": ({"so_tien": "2000000000", "don_vi": "VND"}, []),
+        "maintenance_amount": (
+            "40000000",
+            [SimpleNamespace(trich_dan="Kinh phí bảo trì 40000000 VND nộp ngoài giá bán căn hộ.")],
+        ),
+        "maintenance_percent": ("2", []),
+        "maintenance_base_reference": ("STATED_SALE_PRICE", []),
+    }
+    bind_maintenance_ratio(rec, {"tieu_chi_id": "TC_ANY_NEW_LAW"}, sources, knowledge_2024)
+    assert evaluate_numeric_for_criterion(nr_2024, rec.facts, facts_verified=True) is True
+
+    # 2. DEPOSIT_PRICE schema-driven binding
+    nr_dep = {
+        "denominator": "sale_price",
+        "deposit_lte_ratio": "0.05",
+        "eligible_before_collection": True,
+    }
+    knowledge_dep = SimpleNamespace(
+        decision=lambda cid, f: {
+            "quy_tac_id": "RD",
+            "tieu_chi_id": cid,
+            "finding": f,
+            "rule_version": "VD",
+            "dieu_kien_json": {
+                "enabled": True,
+                "predicate": "price",
+                "gate": {},
+                "numeric_rule": nr_dep,
+            },
+        }
+    )
+    rec_dep = SimpleNamespace(
+        facts={"assessment_mode": "DRAFT_REVIEW", "contract_source_sha256": "b" * 64},
+        gates=SimpleNamespace(evidence_conflict=False),
+    )
+    bind_deposit_price(
+        rec_dep,
+        {"tieu_chi_id": "TC_APT_DEPOSIT_PRICE", "pham_vi_kiem_tra": "CONTRACT_TEXT"},
+        {"gia_ban": ({"so_tien": "2000000000", "don_vi": "VND"}, [])},
+        knowledge_dep,
+    )
+    assert evaluate_numeric_for_criterion(nr_dep, rec_dep.facts, facts_verified=True) is True
+
+
+def test_extract_payment_schedule_signal_detects_cap_breaches_and_passes_compliant():
+    from legal_checker.modules.compliance.consistency_context import (
+        _criterion_matches_signal,
+        _extract_payment_schedule_signal,
+    )
+
+    compliant_chunks = [
+        SimpleNamespace(
+            doan_id="C1",
+            page_start=3,
+            noi_dung=(
+                "Đợt 1: thanh toán 30% giá trị hợp đồng khi ký hợp đồng.\n"
+                "Đợt 2: thanh toán 20% giá trị hợp đồng khi đổ sàn tầng 5.\n"
+                "Đợt 3: thanh toán 20% giá trị hợp đồng khi cất nóc.\n"
+                "Đợt 4: thanh toán 25% giá trị hợp đồng khi nhận bàn giao căn hộ.\n"
+                "Đợt 5: thanh toán 5% giá trị hợp đồng khi được cấp Giấy chứng nhận.\n"
+            ),
+        )
+    ]
+    assert _extract_payment_schedule_signal(compliant_chunks) is None
+
+    breach_chunks = [
+        SimpleNamespace(
+            doan_id="C2",
+            page_start=4,
+            noi_dung=(
+                "Đợt 1: thanh toán 35% giá trị hợp đồng khi ký hợp đồng.\n"
+                "Đợt 2: thanh toán 40% giá trị hợp đồng khi cất nóc.\n"
+                "Đợt 3: thanh toán 25% giá trị hợp đồng khi nhận bàn giao căn hộ.\n"
+            ),
+        )
+    ]
+    sig = _extract_payment_schedule_signal(breach_chunks)
+    assert sig is not None
+    assert sig["type"] == "PAYMENT_SCHEDULE_CAP_EXCEEDED"
+    assert "35%" in sig["detail"]
+    assert "75%" in sig["detail"]
+    assert "100%" in sig["detail"]
+    assert _criterion_matches_signal(
+        "PAYMENT_SCHEDULE_CAP_EXCEEDED",
+        "Phần giá trị còn lại chỉ đến hạn thanh toán khi cấp Giấy chứng nhận.",
+    )
+    assert not _criterion_matches_signal(
+        "PAYMENT_SCHEDULE_CAP_EXCEEDED",
+        "Thời hạn bảo hành nhà chung cư tối thiểu 60 tháng.",
+    )

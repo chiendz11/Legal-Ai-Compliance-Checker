@@ -151,6 +151,22 @@ _DEEMED_HANDOVER_RE = re.compile(
     r"(?:mac\s+nhien|duoc\s+coi\s+la|xem\s+nhu|coi\s+nhu)[^.\n]{0,90}?"
     r"(?:da\s+nhan\s+ban\s+giao|dong\s+y\s+nhan\s+ban\s+giao)"
 )
+_INSTALLMENT_LINE_RE = re.compile(
+    r"(?:^|\b)(?:dot|lan(?:\s+thanh\s+toan)?)\s*(?:thu\s*)?(\d{1,2})\b"
+    r"[^%\n]{0,140}?(\d+(?:[.,]\d+)?)\s*%"
+    r"(?!\s*/\s*(?:ngay|thang|nam)\b)"
+)
+_INSTALLMENT_EXCLUDE_RE = re.compile(
+    r"\b(?:lai\s+suat|phat\s+vi\s+pham|chenh\s+lech\s+dien\s+tich|"
+    r"kinh\s+phi\s+bao\s+tri|vat|thue\s+gtgt)\b"
+)
+_INSTALLMENT_HANDOVER_RE = re.compile(
+    r"\b(?:nhan\s+ban\s+giao|thong\s+bao\s+ban\s+giao|khi\s+ban\s+giao|ngay\s+ban\s+giao)\b"
+)
+_INSTALLMENT_PRE_HANDOVER_RE = re.compile(r"\btruoc\s+(?:khi\s+)?(?:nhan\s+)?ban\s+giao\b")
+_INSTALLMENT_GCN_RE = re.compile(
+    r"\b(?:giay\s+chung\s+nhan|gcn|so\s+hong|cap\s+giay\s+chung\s+nhan)\b"
+)
 _ANNEX_PREVAILS_RE = re.compile(
     r"(?:mau\s+thuan|khac\s+biet|khong\s+thong\s+nhat|khac\s+nhau)[^.\n]{0,110}?"
     r"(?:phu\s+luc|dieu\s+kien\s+rieng|dieu\s+khoan\s+rieng)[^.\n]{0,65}?"
@@ -558,7 +574,107 @@ def _cross_clause_signals(
         )
         extra_ids.extend(ch.doan_id for ch, _ in deemed_hits)
 
+    # 7. Pure-Decimal deterministic payment-schedule cap arithmetic (30% / 70% / 95%).
+    pay_sig = _extract_payment_schedule_signal(all_chunks)
+    if pay_sig is not None:
+        signals.append(pay_sig)
+        extra_ids.extend(ex["doan_id"] for ex in pay_sig["excerpts"])
+
     return signals, list(dict.fromkeys(extra_ids))
+
+
+def _extract_payment_schedule_signal(all_chunks: list[Any]) -> dict[str, Any] | None:
+    """Compute exact Decimal installment sums and flag statutory cap breaches (30%/70%/95%)."""
+    installments: dict[int, tuple[Decimal, str, Any, str]] = {}
+    for ch in all_chunks:
+        for line in ch.noi_dung.splitlines():
+            folded = fold(line)
+            if _INSTALLMENT_EXCLUDE_RE.search(folded):
+                continue
+            m = _INSTALLMENT_LINE_RE.search(folded)
+            if not m:
+                continue
+            idx = int(m.group(1))
+            if not 1 <= idx <= 20:
+                continue
+            try:
+                pct = Decimal(m.group(2).replace(",", "."))
+            except InvalidOperation:
+                continue
+            if pct <= 0 or pct > Decimal("100"):
+                continue
+            if _INSTALLMENT_GCN_RE.search(folded):
+                stage = "GCN"
+            elif _INSTALLMENT_HANDOVER_RE.search(
+                folded
+            ) and not _INSTALLMENT_PRE_HANDOVER_RE.search(folded):
+                stage = "HANDOVER"
+            else:
+                stage = "PROGRESS"
+            if idx not in installments:
+                installments[idx] = (pct, stage, ch, line)
+    if len(installments) < 2:
+        return None
+    ordered = sorted(installments.items())
+    total_pct = sum((item[0] for _, item in ordered), Decimal("0"))
+    # Require a coherent full schedule (~95%-105% total) so stray snippets never misfire.
+    if total_pct < Decimal("95") or total_pct > Decimal("105"):
+        return None
+    breaches: list[str] = []
+    excerpts: list[dict[str, Any]] = []
+    seen_ex: set[tuple[str, str]] = set()
+
+    def _add_ex(ch_obj: Any, ln_str: str) -> None:
+        key = (ch_obj.doan_id, ln_str[:80])
+        if key not in seen_ex and len(excerpts) < 4:
+            seen_ex.add(key)
+            excerpts.append(_excerpt(ch_obj, ln_str))
+
+    if 1 in installments and installments[1][0] > Decimal("30"):
+        pct1, _, ch1, ln1 = installments[1]
+        breaches.append(f"Đợt 1 thu {pct1}% (> 30% trần luật định)")
+        _add_ex(ch1, ln1)
+
+    handover_idx = next((i for i, (_, st, _, _) in ordered if st == "HANDOVER"), None)
+    if handover_idx is not None:
+        pre_h = sum(
+            (pct for i, (pct, _, _, _) in ordered if i < handover_idx),
+            Decimal("0"),
+        )
+        if pre_h > Decimal("70"):
+            breaches.append(f"Lũy kế trước bàn giao = {pre_h}% (> 70% trần luật định)")
+            for i, (_, _, ch_i, ln_i) in ordered:
+                if i <= handover_idx:
+                    _add_ex(ch_i, ln_i)
+
+    gcn_idx = next((i for i, (_, st, _, _) in ordered if st == "GCN"), None)
+    if gcn_idx is not None:
+        pre_gcn = sum(
+            (pct for i, (pct, _, _, _) in ordered if i < gcn_idx),
+            Decimal("0"),
+        )
+        if pre_gcn > Decimal("95"):
+            breaches.append(f"Lũy kế trước khi cấp GCN = {pre_gcn}% (> 95% trần luật định)")
+            for i, (_, _, ch_i, ln_i) in ordered:
+                if i == gcn_idx or i == gcn_idx - 1:
+                    _add_ex(ch_i, ln_i)
+    elif total_pct == Decimal("100") and handover_idx is not None:
+        breaches.append(
+            "Lịch thanh toán thu đủ 100% tại/trước bàn giao, không giữ lại phần chờ cấp GCN (> 95%)"
+        )
+        _add_ex(installments[handover_idx][2], installments[handover_idx][3])
+
+    if not breaches:
+        return None
+    return {
+        "type": "PAYMENT_SCHEDULE_CAP_EXCEEDED",
+        "detail": (
+            "Tính toán số học xác định (Decimal) từ lịch thanh toán cho thấy vượt ngưỡng luật: "
+            + "; ".join(breaches)
+            + f" (tổng các đợt = {total_pct}%)."
+        ),
+        "excerpts": excerpts,
+    }
 
 
 def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
@@ -580,7 +696,7 @@ def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
             k in folded
             for k in ("dia diem", "vi tri", "thua dat", "du an", "khu dat", "dia chi")
         )
-    if signal_type == "PAYMENT_GCN_CONFLICT":
+    if signal_type in {"PAYMENT_GCN_CONFLICT", "PAYMENT_SCHEDULE_CAP_EXCEEDED"}:
         if any(
             ex in folded
             for ex in ("sai lech dien tich", "chi phi van chuyen", "tu choi nhan", "bao hanh")
@@ -588,7 +704,15 @@ def _criterion_matches_signal(signal_type: str, criterion_text: str) -> bool:
             return False
         return any(
             k in folded
-            for k in ("thanh toan", "giay chung nhan", "gcn", "thu tien", "tra tien", "dot cuoi")
+            for k in (
+                "thanh toan",
+                "giay chung nhan",
+                "gcn",
+                "thu tien",
+                "tra tien",
+                "dot cuoi",
+                "tien do",
+            )
         )
     if signal_type == "PENALTY_RATE_CONFLICT":
         return any(

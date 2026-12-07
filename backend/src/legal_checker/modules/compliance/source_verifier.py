@@ -252,6 +252,7 @@ def _verify_draft_content(
         warranty_subject=sources["warranty_subject"][0] if "warranty_subject" in sources else None,
     )
     from legal_checker.modules.compliance.source_bindings import (
+        bind_deposit_price,
         bind_maintenance_ratio,
         penalty_special_law_binding,
     )
@@ -259,6 +260,7 @@ def _verify_draft_content(
     if penalty_special_law_binding(record, criterion, requirement, profile, knowledge, exceptions):
         record.gates.exceptions_resolved = True
     bind_maintenance_ratio(record, criterion, sources, knowledge)
+    bind_deposit_price(record, criterion, sources, knowledge)
     record.mandatory_confirmed = bool(
         requirement.confirmed
         and criterion.get("bat_buoc")

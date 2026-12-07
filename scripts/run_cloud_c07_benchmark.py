@@ -99,6 +99,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--api-key-file", type=Path, default=None)
     parser.add_argument("--api-key-files", type=Path, nargs="+", default=None)
+    parser.add_argument("--gemini-models", default=None)
+    parser.add_argument("--gemini-escalation-models", default=None)
     parser.add_argument("--api-key", default=None)
     parser.add_argument("--base-url", default=None)
     parser.add_argument("--groq-api-key-file", type=Path, default=Path(r"C:\DEV\legal-groq.txt"))
@@ -150,8 +152,14 @@ def main():
         _load_api_key(args.groq_api_key_file)
         os.environ.pop("GEMINI_API_KEY", None)
         os.environ.pop("GROQ_API_KEY", None)
-        os.environ.pop("GEMINI_MODELS", None)
-        os.environ.pop("GEMINI_ESCALATION_MODELS", None)
+        if args.gemini_models:
+            os.environ["GEMINI_MODELS"] = args.gemini_models
+        else:
+            os.environ.pop("GEMINI_MODELS", None)
+        if args.gemini_escalation_models:
+            os.environ["GEMINI_ESCALATION_MODELS"] = args.gemini_escalation_models
+        else:
+            os.environ.pop("GEMINI_ESCALATION_MODELS", None)
         if args.api_key_files:
             os.environ.pop("GEMINI_API_KEY_FILE", None)
             os.environ["GEMINI_API_KEY_FILES"] = ",".join(
@@ -163,7 +171,7 @@ def main():
         os.environ["GROQ_API_KEY_FILE"] = str(args.groq_api_key_file.resolve())
         os.environ["GEMINI_REASONING_EFFORT"] = "low"
         os.environ.setdefault("HYBRID_ROTATE_PROVIDERS", "1")
-        os.environ.setdefault("GROQ_MAX_REQUEST_CHARS", "30000")
+        os.environ.setdefault("GROQ_MAX_REQUEST_CHARS", "22000")
         os.environ.setdefault("GROQ_MAX_OUTPUT_TOKENS", "1536")
         os.environ.setdefault("GROQ_MIN_REQUEST_INTERVAL_SECONDS", "2.1")
         os.environ["C07_LLM_TIMEOUT_SECONDS"] = str(llm_timeout)
