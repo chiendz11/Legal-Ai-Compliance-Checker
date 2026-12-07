@@ -16,6 +16,14 @@ _INCLUDED_MAINT_RE = re.compile(
     r"\b(?:tinh\s+vao\s+tien\s+ban|da\s+bao\s+gom\s+kinh\s+phi\s+bao\s+tri|"
     r"gom\s+kinh\s+phi\s+bao\s+tri\s+trong\s+gia\s+ban)\b"
 )
+_VAT_INCLUDED_RE = re.compile(
+    r"(?<!chua\s)(?<!khong\s)\b(?:da\s+bao\s+gom|bao\s+gom|gom)\s+"
+    r"(?:thue\s+(?:gtgt|gia\s+tri\s+gia\s+tang)|vat)\b"
+)
+_VAT_EXCLUDED_RE = re.compile(
+    r"\b(?:chua\s+bao\s+gom|khong\s+bao\s+gom|khong\s+gom|chua\s+gom)\s+"
+    r"(?:thue\s+(?:gtgt|gia\s+tri\s+gia\s+tang)|vat)\b"
+)
 
 
 def bind_maintenance_ratio(record, criterion, sources, knowledge):
@@ -46,6 +54,14 @@ def bind_maintenance_ratio(record, criterion, sources, knowledge):
         return
     price = sources["gia_ban"][0]
     if not isinstance(price, dict) or price.get("don_vi") not in {"VND", "USD", "EUR"}:
+        return
+    price_quotes = fold(" ".join(e.trich_dan for e in sources["gia_ban"][1]))
+    if _VAT_INCLUDED_RE.search(price_quotes) and not _VAT_EXCLUDED_RE.search(price_quotes):
+        # Art. 108 Housing Law 2014 & Art. 152 Housing Law 2023 compute 2% maintenance on
+        # the VAT-exclusive sale price; never rubber-stamp SATISFIED on a VAT-inclusive base.
+        record.facts["numeric_binding_issue"] = (
+            "Stated sale price includes VAT; VAT-exclusive maintenance denominator not established"
+        )
         return
     unit = price["don_vi"]
     amount_quotes = " ".join(e.trich_dan for e in sources["maintenance_amount"][1])

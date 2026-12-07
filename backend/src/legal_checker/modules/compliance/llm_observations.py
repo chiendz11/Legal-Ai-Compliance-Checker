@@ -92,17 +92,22 @@ QUY TẮC TRÍCH DẪN & ID:
 
 PHÂN LOẠI 4 NHÃN (ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
 1. VIOLATED (missing_conditions=[]): trái điều cấm/nghĩa vụ bắt buộc: (a) ngừng
-   điện/nước/tiện ích khi chậm tiền/vi phạm nội quy, hoặc ép đóng trước phí quản lý mới
-   cho nhận bàn giao; (b) quá hạn im lặng/vắng mặt coi như đã nhận bàn giao/đồng ý đổi hạn
-   giao mà không trừ lỗi chất lượng/chưa đủ điều kiện, hoặc buộc trả đủ 100% / 5% cuối
-   trước khi được cấp GCN (kể cả trường hợp tự làm hoặc bị coi là tự nguyện đi làm GCN);
-   (c) miễn trừ/loại trừ trách nhiệm rộng của Bên Bán/đơn vị quản lý (bao gồm mất mát tài
-   sản/gửi xe, miễn toàn bộ liên đới hoặc mọi khiếu nại bên thứ ba) mà KHÔNG có ngoại lệ rõ
-   cho lỗi của Bên Bán/nhà thầu do Bên Bán chỉ định; (d) đơn phương đổi giá/phí/điều kiện
-   hoặc ràng buộc nội quy/tài liệu chưa đính kèm; (e) chế tài phạt/chấm dứt bất cân xứng về
-   thời hạn gia hạn, lãi phạt hoặc quyền chấm dứt bất lợi cho Bên Mua. Chỉ hợp pháp khi
-   điều khoản miễn trừ/trách nhiệm giới hạn rõ trong phạm vi lỗi riêng của Bên Mua và giữ
-   nguyên trách nhiệm khi có lỗi Bên Bán.
+   điện/nước/tiện ích khi chậm tiền/vi phạm nội quy (lưu ý: nếu chỉ chép nguyên văn quyền
+   yêu cầu ngừng dịch vụ theo đúng Điều 5.1(d) Mẫu 01 NĐ 02/2022 ở hợp đồng thuộc phạm vi
+   NĐ 02/2022 thì không tự kết luận VIOLATED riêng vì câu chữ mẫu đó), hoặc ép đóng trước
+   phí quản lý mới cho nhận bàn giao; (b) quá hạn im lặng/vắng mặt coi như đã nhận bàn
+   giao/đồng ý đổi hạn giao mà không trừ lỗi chất lượng/chưa đủ điều kiện, hoặc buộc trả đủ
+   100% / 5% cuối trước khi được cấp GCN (kể cả trường hợp tự làm hoặc bị coi là tự nguyện
+   đi làm GCN); (c) miễn trừ/loại trừ trách nhiệm rộng của Bên Bán/đơn vị quản lý (bao gồm
+   mất mát tài sản/gửi xe, miễn toàn bộ liên đới hoặc mọi khiếu nại bên thứ ba) mà KHÔNG có
+   ngoại lệ rõ cho lỗi của Bên Bán/nhà thầu do Bên Bán chỉ định; (d) đơn phương đổi
+   giá/phí/điều kiện hoặc ràng buộc nội quy/tài liệu chưa đính kèm; (e) chế tài phạt/chấm
+   dứt bất cân xứng về thời hạn gia hạn, lãi phạt hoặc quyền chấm dứt bất lợi cho Bên Mua.
+   Chỉ hợp pháp khi điều khoản miễn trừ/trách nhiệm giới hạn rõ trong phạm vi lỗi riêng của
+   Bên Mua và giữ nguyên trách nhiệm khi có lỗi Bên Bán. Với tiêu chí về nội dung quyền,
+   nghĩa vụ theo Mẫu 01 hoặc tính hợp pháp chung của nội dung hợp đồng, nếu chính các đoạn
+   trích liên quan chứa điều khoản trái luật bắt buộc (như thu 100%/5% cuối trước GCN khi
+   tự làm thủ tục, bảo hành dưới 60 tháng, miễn trừ lỗi Bên Bán) thì PHẢI trả VIOLATED.
 2. MISSING (điền missing_conditions): toàn bộ điều khoản bắt buộc bị thiếu ở cả thân lẫn
    phụ lục và rule MISSING + xác nhận absence/coverage bật.
 3. UNKNOWN (điền missing_conditions): PHẢI trả UNKNOWN (không đánh SATISFIED) nếu:

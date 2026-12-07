@@ -921,3 +921,51 @@ def test_adverse_evidence_instructions_allow_general_consumer_prohibited_scope()
     assert "KHÔNG trả UNSUPPORTED" in ADV_INSTR
     assert "PRE_GCN_FULL_PAYMENT_CONDITION" in OBS_INSTR
     assert "không dùng UNKNOWN thay cho VIOLATED" in OBS_INSTR
+    assert "Mẫu 01 NĐ 02/2022" in OBS_INSTR
+
+
+def test_bind_maintenance_ratio_blocks_vat_inclusive_sale_price():
+    from legal_checker.modules.compliance.source_bindings import bind_maintenance_ratio
+
+    nr_2014 = {
+        "scope": "DEVELOPER_SALE_MULTIPLE_OWNERS",
+        "denominator": "apartment_value",
+        "maintenance_ratio": "0.02",
+    }
+    knowledge = SimpleNamespace(
+        decision=lambda cid, f: {
+            "quy_tac_id": "R14",
+            "tieu_chi_id": cid,
+            "finding": f,
+            "rule_version": "V14",
+            "dieu_kien_json": {
+                "enabled": True,
+                "predicate": "2%",
+                "gate": {},
+                "numeric_rule": nr_2014,
+            },
+        }
+    )
+    rec = SimpleNamespace(
+        facts={"assessment_mode": "DRAFT_REVIEW", "contract_source_sha256": "c" * 64},
+        gates=SimpleNamespace(evidence_conflict=False),
+    )
+    vat_sources = {
+        "gia_ban": (
+            {"so_tien": "1996800000", "don_vi": "VND"},
+            [
+                SimpleNamespace(
+                    trich_dan="Tổng giá bán căn hộ đã bao gồm thuế GTGT: 1.996.800.000 VND"
+                )
+            ],
+        ),
+        "maintenance_amount": (
+            "39936000",
+            [SimpleNamespace(trich_dan="Kinh phí bảo trì 39.936.000 VND.")],
+        ),
+        "maintenance_percent": ("2", []),
+        "maintenance_base_reference": ("STATED_SALE_PRICE", []),
+    }
+    bind_maintenance_ratio(rec, {"tieu_chi_id": "TC_MAINT_VAT"}, vat_sources, knowledge)
+    assert "apartment_value" not in rec.facts
+    assert "VAT-exclusive" in rec.facts.get("numeric_binding_issue", "")
