@@ -14,6 +14,7 @@ from pathlib import Path
 
 from legal_checker.modules.compliance.conditional_review import (
     condition_result,
+    condition_review_notes,
     condition_spec,
     interpretation_notes,
 )
@@ -64,15 +65,10 @@ là VIOLATED (hành vi trái luật), với nội dung bắt buộc là SATISFIE
 Không đảo nghĩa PRESENT thành việc hợp đồng tuân thủ điều cấm. Ví dụ câu “bên bán
 không được tự thay đổi giá” không phải điều khoản cho phép bên bán tự đổi giá.
 Với LOCAL_CONDITION, PRESENT/ABSENT chỉ nói về câu hỏi điều kiện, không phải nhãn
-tuân thủ. Áp dụng đúng interpretation_notes, không lấy điều kiện có mặt làm kết luận.
-Cụ thể cho LOCAL_CONDITION:
-- Nếu batch có điều khoản phạt vi phạm hoặc lãi chậm trả (TC_PV_DS418), hoặc địa điểm bàn
-  giao căn hộ cụ thể (TC_PV_DS435_02), PHẢI đánh PRESENT kèm candidate_chunk_aliases; chỉ đánh
-  ABSENT khi đã rà kỹ batch và không có điều khoản đó (tránh UNCERTAIN khi nội dung đã rõ).
-- Riêng TC_PV_DS442_02: chỉ đánh PRESENT khi hợp đồng thỏa thuận rõ và ĐẦY ĐỦ cho CẢ chi phí
-  vận chuyển LẪN toàn bộ các loại chi phí liên quan chuyển quyền sở hữu; nếu chỉ phân bổ
-  một phần (như lệ phí cấp GCN hoặc thuế/phí riêng lẻ) thì đánh ABSENT để vẫn đối chiếu
-  quy tắc mặc định Điều 442.
+tuân thủ. Áp dụng đúng interpretation_notes riêng của từng criterion, không lấy điều kiện
+có mặt làm kết luận: đánh PRESENT kèm candidate_chunk_aliases khi batch thỏa đầy đủ nội
+dung nêu trong câu hỏi và interpretation_notes; chỉ đánh ABSENT khi đã rà kỹ batch và
+không có điều kiện đó (tránh UNCERTAIN khi nội dung đã rõ).
 Phải giữ đúng vai trò và quan hệ pháp lý: miễn trách nhiệm cho tranh chấp do hành vi
 của Bên Mua, có ngoại lệ khi Bên Bán có lỗi, không tự chứng minh Bên Bán loại trừ
 trách nhiệm khi bán qua môi giới/đại lý. Không ghép hai quan hệ chỉ vì cùng có từ
@@ -297,6 +293,7 @@ class FullDocumentReviewer:
                         "tuân thủ. Không lấy một hệ quả được luật cho phép làm bằng chứng "
                         "rằng điều kiện phát sinh. Chỉ PRESENT khi nguồn chứng minh đủ "
                         "các yếu tố nêu trong câu hỏi; chưa rõ thì UNCERTAIN."
+                        + (f" {extra_note}" if (extra_note := condition_review_notes(key)) else "")
                         if condition
                         else interpretation_notes(key)
                     ),

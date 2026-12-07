@@ -460,6 +460,7 @@ class HybridRetrievalService:
             or row.get("topic_anchor")
             or row.get("parent_context")
             or row.get("internal_reference_context")
+            or row.get("defined_term_context")
         ):
             return True
         eff_rank = rank if search_rank is None else search_rank
@@ -642,7 +643,8 @@ class HybridRetrievalService:
                         parent_items = [
                             (d, {**smap.get(d, {}), **sc})
                             for d, sc in expanded.items()
-                            if sc.get("parent_context") and d not in {x[0] for x in rows[:6]}
+                            if (sc.get("parent_context") or sc.get("defined_term_context"))
+                            and d not in {x[0] for x in rows[:6]}
                         ]
                         if parent_items:
                             p_item = parent_items[0]
@@ -663,6 +665,7 @@ class HybridRetrievalService:
                                         scores.get("fact")
                                         or scores.get("topic_anchor")
                                         or scores.get("internal_reference_context")
+                                        or scores.get("defined_term_context")
                                         or scores.get("adverse_facet")
                                     )
                                     or self.selected(
@@ -671,7 +674,10 @@ class HybridRetrievalService:
                                 )
                             )
                             or bool(scores.get("internal_reference_context") and rank <= 6)
-                            or bool(scores.get("parent_context") and rank <= 7)
+                            or bool(
+                                (scores.get("parent_context") or scores.get("defined_term_context"))
+                                and rank <= 7
+                            )
                         )
                         if is_sel:
                             selected_rows.append((doan_id, scores, True))
@@ -717,6 +723,7 @@ class HybridRetrievalService:
                             or scores.get("topic_anchor")
                             or scores.get("parent_context")
                             or scores.get("internal_reference_context")
+                            or scores.get("defined_term_context")
                         )
                         if not pinned:
                             search_rank += 1
@@ -752,6 +759,7 @@ class HybridRetrievalService:
                             or scores.get("topic_anchor")
                             or scores.get("parent_context")
                             or scores.get("internal_reference_context")
+                            or scores.get("defined_term_context")
                         )
                         if not pinned:
                             search_rank += 1

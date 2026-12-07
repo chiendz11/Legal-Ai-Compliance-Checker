@@ -1246,3 +1246,83 @@ def test_consistency_context_attaches_precedence_rule_only_when_conflict_active(
         {"tieu_chi_id": "TC_WARR", "noi_dung": "Thời hạn bảo hành nhà chung cư 60 tháng."},
     )
     assert clean_signals == []
+
+
+def test_adverse_evidence_receives_consistency_signals_and_fact_sheet(reasoning_case):
+    import json
+
+    from legal_checker.modules.compliance.adverse_evidence import PROMPT, check_adverse_evidence
+    from legal_checker.shared.contracts.document_intelligence import Evidence
+    from legal_checker.shared.contracts.reasoning import Observation
+    from legal_checker.shared.llm.types import LlmResponse
+
+    _, data = reasoning_case
+    req = ReasoningRequest.model_validate(data)
+    ctx = Context(**{k: getattr(req, k) for k in Context.model_fields})
+    chunk = req.payload.chunks[0]
+    obs = Observation(
+        tieu_chi_id="CRITERION_1",
+        proposed_finding="VIOLATED",
+        giai_thich="Thu 100% trước GCN trái luật.",
+        evidence=[
+            Evidence(
+                doan_id=chunk.doan_id,
+                trich_dan=chunk.noi_dung,
+                ky_tu_bat_dau=0,
+                ky_tu_ket_thuc=len(chunk.noi_dung),
+            )
+        ],
+    )
+    seen = {}
+
+    class _CaptureClient:
+        def complete(self, context, **kwargs):
+            seen["payload"] = kwargs["payload"]
+            seen["prompt_version"] = kwargs["prompt_version"]
+            return LlmResponse(
+                json.dumps(
+                    {
+                        "explanation": "Xác nhận vi phạm liên điều khoản.",
+                        "supporting_quote_ids": ["E1"],
+                        "verdict": "SUPPORTED",
+                    }
+                ),
+                "test-model",
+                "req_1",
+                10,
+                10,
+            )
+
+    pkg = {
+        "criterion": {"tieu_chi_id": "CRITERION_1", "noi_dung": "Không thu quá 95% trước GCN."},
+        "decision_rules": {"VIOLATED": {"predicate": "Thu quá 95% trước GCN"}},
+        "cross_clause_consistency_signals": [
+            {"type": "PRE_GCN_FULL_PAYMENT_CONDITION", "detail": "Đóng 100% trước GCN"}
+        ],
+        "document_fact_sheet": {"maintenance_ratio": "0.02"},
+        "document_risk_signals": [
+            {"topic": "PAYMENT_AND_PRICE", "risk_kind": "PROHIBITED_OR_UNFAIR"}
+        ],
+    }
+    res = check_adverse_evidence(
+        _CaptureClient(), ctx, obs, pkg, selected_chunks={chunk.doan_id: chunk}
+    )
+    assert res["verdict"] == "SUPPORTED"
+    assert seen["prompt_version"] == PROMPT
+    assert (
+        seen["payload"]["cross_clause_consistency_signals"]
+        == pkg["cross_clause_consistency_signals"]
+    )
+    assert seen["payload"]["document_fact_sheet"] == pkg["document_fact_sheet"]
+    assert seen["payload"]["document_risk_signals"] == pkg["document_risk_signals"]
+
+
+def test_fdr_global_prompt_has_no_hardcoded_criterion_ids_and_notes_exist():
+    import re
+
+    from legal_checker.modules.compliance.conditional_review import condition_review_notes
+    from legal_checker.modules.compliance.document_review import INSTRUCTIONS
+
+    assert not re.search(r"\bTC_PV_[A-Z0-9_]+\b", INSTRUCTIONS)
+    for cid in ("TC_PV_DS418_01", "TC_PV_DS418_02", "TC_PV_DS435_02", "TC_PV_DS442_02"):
+        assert condition_review_notes(cid)

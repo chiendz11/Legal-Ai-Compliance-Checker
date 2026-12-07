@@ -42,6 +42,31 @@ def condition_spec(criterion_id):
     return {"policy_id": POLICY, "question": row[0], "applies_when_present": row[1]}
 
 
+def condition_review_notes(criterion_id: str) -> str | None:
+    """Criterion-specific LOCAL_CONDITION guidance injected per criterion (not global prompt)."""
+    return {
+        "TC_PV_DS418_01": (
+            "Nếu batch có điều khoản phạt vi phạm hoặc lãi chậm trả giữa các bên thì PHẢI đánh "
+            "PRESENT kèm candidate_chunk_aliases; chỉ đánh ABSENT khi đã rà kỹ batch và không có."
+        ),
+        "TC_PV_DS418_02": (
+            "Nếu batch có điều khoản phạt vi phạm hoặc lãi chậm trả giữa các bên thì PHẢI đánh "
+            "PRESENT kèm candidate_chunk_aliases; chỉ đánh ABSENT khi đã rà kỹ batch và không có."
+        ),
+        "TC_PV_DS435_02": (
+            "Nếu batch có thỏa thuận địa điểm bàn giao căn hộ cụ thể thì PHẢI đánh PRESENT kèm "
+            "candidate_chunk_aliases; chỉ đánh ABSENT khi đã rà kỹ batch và không có địa điểm "
+            "cụ thể."
+        ),
+        "TC_PV_DS442_02": (
+            "Chỉ đánh PRESENT khi hợp đồng thỏa thuận rõ và ĐẦY ĐỦ cho CẢ chi phí vận chuyển LẪN "
+            "toàn bộ các loại chi phí liên quan chuyển quyền sở hữu; nếu chỉ phân bổ một phần "
+            "(như lệ phí cấp GCN hoặc thuế/phí riêng lẻ) thì đánh ABSENT để vẫn đối chiếu quy tắc "
+            "mặc định khoản 2–4 Điều 442."
+        ),
+    }.get(criterion_id)
+
+
 def condition_result(criterion_id, assessment):
     spec = condition_spec(criterion_id)
     if spec is None or assessment not in {"PRESENT", "ABSENT"}:
