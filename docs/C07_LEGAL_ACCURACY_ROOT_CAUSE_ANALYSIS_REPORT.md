@@ -6,7 +6,7 @@
 
 ## 1. Phase 1 — Xác minh Benchmark & Baseline Pins
 
-Toàn bộ artifact của benchmark A/B gần nhất tại `data/private/llm_orchestration/paired-dev/` và database local `legal_checker_benchmark_r14` (truy vấn `SET TRANSACTION READ ONLY`) đã được kiểm tra chéo và tái lập đầy đủ ([`benchmark_verification.json`](../data/private/c07_rca/benchmark_verification.json)):
+Toàn bộ artifact của benchmark A/B gần nhất tại `data/private/llm_orchestration/paired-dev/` và database local `legal_checker_benchmark_r14` (truy vấn `SET TRANSACTION READ ONLY`) đã được kiểm tra chéo và tái lập đầy đủ (`data/private/c07_rca/benchmark_verification.json`):
 
 | Tham số / Pin | Giá trị xác minh |
 |---|---|
@@ -32,7 +32,7 @@ Toàn bộ artifact của benchmark A/B gần nhất tại `data/private/llm_orc
 
 ## 2. Phase 2 — Confusion Matrix và Phân bố Dự đoán
 
-Dữ liệu đầy đủ lưu tại [`confusion_matrix_static.json`](../data/private/c07_rca/confusion_matrix_static.json) và [`confusion_matrix_workload_aware.json`](../data/private/c07_rca/confusion_matrix_workload_aware.json).
+Dữ liệu đầy đủ lưu tại `data/private/c07_rca/confusion_matrix_static.json` và `data/private/c07_rca/confusion_matrix_workload_aware.json`.
 
 ### Ma trận tổng hợp (mỗi ô ghi `A / B`, hàng là Gold, cột là Prediction)
 
@@ -83,9 +83,9 @@ Dữ liệu đầy đủ lưu tại [`confusion_matrix_static.json`](../data/pri
 
 ## 3. Phase 3, 4 & 9 — Tổng hợp Root Cause Attribution (110 lỗi A / 114 lỗi B)
 
-Toàn bộ 416 bản ghi lineage (208 tiêu chí × 2 nhánh) được xuất tại [`criterion_diagnostics.jsonl`](../data/private/c07_rca/criterion_diagnostics.jsonl) và bảng phân loại lỗi tại [`criterion_error_attribution.csv`](../data/private/c07_rca/criterion_error_attribution.csv), [`root_cause_summary.json`](../data/private/c07_rca/root_cause_summary.json). Mỗi tiêu chí không khớp Gold được gán **duy nhất 1 Primary Root Cause** (tổng khớp tuyệt đối **110** ở A và **114** ở B, **0** double counting); các nguyên nhân đồng hành được tách riêng vào `contributing`.
+Toàn bộ 416 bản ghi lineage (208 tiêu chí × 2 nhánh) được xuất tại `data/private/c07_rca/criterion_diagnostics.jsonl` và bảng phân loại lỗi tại `data/private/c07_rca/criterion_error_attribution.csv`, `data/private/c07_rca/root_cause_summary.json`. Mỗi tiêu chí không khớp Gold được gán **duy nhất 1 Primary Root Cause** (tổng khớp tuyệt đối **110** ở A và **114** ở B, **0** double counting); các nguyên nhân đồng hành được tách riêng vào `contributing`.
 
-![Pareto Root Causes](../data/private/c07_rca/root_cause_pareto.png)
+*(Biểu đồ local không lưu Git: `data/private/c07_rca/root_cause_pareto.png` — Pareto Root Causes)*
 
 | Root cause | Count A | Count B | Confirmed (A / B) | Probable (A / B) | Affected classes (B) | Suggested fix |
 |---|---:|---:|---:|---:|---|---|
@@ -115,7 +115,7 @@ Toàn bộ 416 bản ghi lineage (208 tiêu chí × 2 nhánh) được xuất t�
 ### Correct vs Incorrect `UNKNOWN` & Gates dẫn đến Incorrect `UNKNOWN`
 - **A**: `114` `UNKNOWN` gồm **25** Correct `UNKNOWN` và **89** Incorrect `UNKNOWN` (`75 SATISFIED`, `5 VIOLATED`, `9 MISSING`).
 - **B**: `116` `UNKNOWN` gồm **24** Correct `UNKNOWN` và **92** Incorrect `UNKNOWN` (`78 SATISFIED`, `5 VIOLATED`, `9 MISSING`).
-- Trên **92** Incorrect `UNKNOWN` của B ([`unknown_reason_breakdown.json`](../data/private/c07_rca/unknown_reason_breakdown.json)), các gate fail (đếm không loại trừ nhau): `absence_verified` (**92**), `coverage_complete` (**90**), `evidence_validated` (**79**), `source_verified` (**76**), `exceptions_resolved` (**76**), `scope_confirmed` (**3**). Lưu ý: khi `_proposal_observation()` từ chối một proposal vì `RC08`, `LLMObservationProvider.analyze()` (dòng 1080–1087) tạo `_unknown(...)` với các gate `source_verified`, `evidence_validated`, `exceptions_resolved` giữ `False`, nên 76 lỗi ở `exceptions_resolved` thực chất là hệ quả dây chuyền của fallback `RC08`/`RC07`, không phải 76 lỗi ngoại lệ độc lập (`RC10 = 0`).
+- Trên **92** Incorrect `UNKNOWN` của B (`data/private/c07_rca/unknown_reason_breakdown.json`), các gate fail (đếm không loại trừ nhau): `absence_verified` (**92**), `coverage_complete` (**90**), `evidence_validated` (**79**), `source_verified` (**76**), `exceptions_resolved` (**76**), `scope_confirmed` (**3**). Lưu ý: khi `_proposal_observation()` từ chối một proposal vì `RC08`, `LLMObservationProvider.analyze()` (dòng 1080–1087) tạo `_unknown(...)` với các gate `source_verified`, `evidence_validated`, `exceptions_resolved` giữ `False`, nên 76 lỗi ở `exceptions_resolved` thực chất là hệ quả dây chuyền của fallback `RC08`/`RC07`, không phải 76 lỗi ngoại lệ độc lập (`RC10 = 0`).
 
 ### Funnel 11 bước cho luồng C07 Semantic
 
@@ -133,7 +133,7 @@ Toàn bộ 416 bản ghi lineage (208 tiêu chí × 2 nhánh) được xuất t�
 | 10 | Legal gates satisfied (`reason()`) | 61 → 54 · 7 | 58 → 52 · 6 | Thiếu `coverage_complete` (`CA360_156` `RC09`: 6) |
 | 11 | Final determinate prediction | 54 → 54 · 0 | 52 → 52 · 0 | — |
 
-### Giải phẫu cấu trúc `RC08` (Live replay 15 ca trong [`rc08_rejection_anatomy.json`](../data/private/c07_rca/rc08_rejection_anatomy.json))
+### Giải phẫu cấu trúc `RC08` (Live replay 15 ca trong `data/private/c07_rca/rc08_rejection_anatomy.json`)
 Replay byte-exact (`15/15` khớp `X02.input_sha256`, `15/15` tái hiện đúng mã lỗi lịch sử) phơi bày **hai cơ chế hoàn toàn khác nhau** dưới nhãn `RC08`:
 1. **Bug P0 của backend (3/3 ca `CA360_212` có `external_registry_metadata_only` khác rỗng: `TC_ACCOUNT_2015_01`, `TC_PV_DS418_01`, `TC_PV_HYC029_01`)**: `_package()` xuất `"external_alias": "E1"` trong `external_registry_metadata_only`, model trả `"external_evidence_ids": ["E1"]` kèm `quote_id` hoàn toàn hợp lệ, nhưng `_proposal_observation()` chỉ tra `bang_chung_id` và **từ chối sai `"E1"` bằng `UNREGISTERED_EXTERNAL_ID`**.
 2. **Lỗi gán ID của `qwen3.5:4b` (các ca `CA360_156` và `FOREIGN_QUOTE_ID`)**:
@@ -166,7 +166,7 @@ Replay byte-exact (`15/15` khớp `X02.input_sha256`, `15/15` tái hiện đúng
 
 ## 6. Phase 7 — Điều tra Full-Document Review (`2/3` hoàn chỉnh)
 
-Dữ liệu từ [`full_review_diagnostics.json`](../data/private/c07_rca/full_review_diagnostics.json):
+Dữ liệu từ `data/private/c07_rca/full_review_diagnostics.json`:
 
 | PDF | Tiles (valid / planned) | Cells (valid / planned) | Matrix finalized | Manifest & Hash | Target trong Gold 208 | Sai trên Target | Bị chặn `coverage_complete` (`RC09 CONFIRMED`) |
 |---|---:|---:|---|---|---|---|---|
@@ -196,7 +196,7 @@ Tập đối chứng (`oracle_evidence_results.json`): `6 SATISFIED`, `4 VIOLATE
 - **Tách Retrieval vs Packaging**: Packaging (`_package()`) bảo toàn 100% witness được C06 chọn; do đó phần hạn chế của `E1` chứng minh **Retrieval (`RC04`) là nghẽn thật sự, nhưng sửa Retrieval đơn độc không mở khóa được kết quả nếu `RC08` và `RC07` trên `4B` chưa được xử lý**.
 
 ### E2 — Oracle Facts, Scope & Local Applicability (Offline, dùng validator và reasoner thật)
-Kết quả lưu tại [`oracle_facts_results.json`](../data/private/c07_rca/oracle_facts_results.json):
+Kết quả lưu tại `data/private/c07_rca/oracle_facts_results.json`:
 - **E2a (C02 `CONFLICT` propagation)**:
   - `TC_PV_HYC020_01` (`CA360_156` & `CA360_212`): Khi truyền `gia_ban=CONFLICT` từ C02 vào `gates.evidence_conflict=True`, kết quả chuyển từ false `SATISFIED` (`E0`) sang **`UNKNOWN` (`2/2` khớp Gold)**.
   - `TC_PV_HYC039_02` (`CA360_156`): Khi `profile.facts` có đủ 2 giá trị mâu thuẫn của `dia_chi_ben_ban`, `content_verifier.py` ngừng admit false `SATISFIED` (`True -> False`).
@@ -204,7 +204,7 @@ Kết quả lưu tại [`oracle_facts_results.json`](../data/private/c07_rca/ora
 - **E2c (Local Applicability — `CA360_212 TC_PV_DS442_02`)**: Đặt `local_applicability="MATCH"` (mô phỏng `LOCAL_CONDITION` đã resolve) chuyển dự đoán từ `UNKNOWN` sang **`SATISFIED` (khớp Gold)**.
 
 ### E3 — Oracle Observation (Offline, tất cả 4 lớp nhãn qua full validators + `reason()`)
-Kết quả lưu tại [`oracle_observation_results.json`](../data/private/c07_rca/oracle_observation_results.json):
+Kết quả lưu tại `data/private/c07_rca/oracle_observation_results.json`:
 - **`SATISFIED` (`3/3`)**: `TC_PV_HYC038_01`, `TC_PV_DS441_01`, `TC_PV_DS442_01` chuyển `UNKNOWN -> SATISFIED`.
 - **`VIOLATED` (`5/5`)**: `CA360_056` (`TC_PV_HYC004_01`, `TC_PV_HYC006_02`, `TC_PV_HYC011_01`) và `CA360_156` (`TC_PV_HYC037_02`, `TC_MODEL01_2022_12`) đều đi qua `_proposal_observation`, `automatic_review`, `build_verified_observation`, `subject_supported`, và `reason()`, trả về **`VIOLATED` (`5/5` khớp Gold)**.
 - **`MISSING` (`2/2`)**: `CA360_156` (`TC_MODEL01_2022_11`, `TC_PV_HYC029_01`) bị reasoner chặn đúng thành `UNKNOWN` khi `coverage_complete=False, absence_verified=False`, và chuyển sang **`MISSING` (`2/2` khớp Gold)** khi các gate vắng mặt được thỏa mãn.
@@ -212,7 +212,7 @@ Kết quả lưu tại [`oracle_observation_results.json`](../data/private/c07_r
 - **Alias Echo & Bug Probe**: **6.653/6.653** quote aliases khôi phục nguyên văn `0` lỗi; `external_alias_bug_probe` tái hiện `_package()` phát `"E1"` và `_proposal_observation()` ném `UNREGISTERED_EXTERNAL_ID`.
 
 ### E4 — Đối chứng Model (`qwen3.5:4b-q4_K_M` vs `qwen3.5:9b-q4_K_M`, 10 tiêu chí `CA360_156`)
-Cả hai chạy trên cùng `32.768/4.096`, `temperature=0`, `seed=42`, `think=False`, cùng `model_neutral_request_sha256`, `127.086` input tokens ([`model_comparison_results.json`](../data/private/c07_rca/model_comparison_results.json)):
+Cả hai chạy trên cùng `32.768/4.096`, `temperature=0`, `seed=42`, `think=False`, cùng `model_neutral_request_sha256`, `127.086` input tokens (`data/private/c07_rca/model_comparison_results.json`):
 
 | Chỉ số trên cùng 10 request | `qwen3.5:4b-q4_K_M` | `qwen3.5:9b-q4_K_M` |
 |---|---:|---:|
@@ -229,7 +229,7 @@ Cả hai chạy trên cùng `32.768/4.096`, `temperature=0`, `seed=42`, `think=F
 
 ---
 
-## 8. Phase 10 — Lộ trình Cải tiến (Tóm tắt, chi tiết tại [`improvement_backlog.md`](../data/private/c07_rca/improvement_backlog.md))
+## 8. Phase 10 — Lộ trình Cải tiến (Tóm tắt, chi tiết tại `data/private/c07_rca/improvement_backlog.md`)
 
 - **P0 (Correctness Bugs — Làm ngay)**: (P0.1) Map `external_alias="E1"` trong `_proposal_observation()`; (P0.2) sửa dead code `repair_invalid_batches=True` cho `batch_size=1`; (P0.3) truyền C02 `CONFLICT` facts vào `gates.evidence_conflict`; (P0.4) thu hẹp short-circuit `content_verifier.py` đối với điều khoản còn `[...]` hoặc địa chỉ chưa đối chiếu mâu thuẫn.
 - **P1 (Quality Bottlenecks)**: (P1.1) Sửa prompt/schema `C07_SEMANTIC_V17` loại bỏ nhầm lẫn `ART_*`/`DKPL*` vào `external_evidence_ids` và `non-Q` vào `quote_id`; (P1.2) sửa false `ABSENT -> SATISFIED` của `admit_document_decisions` / full review và nâng trần `full_review.calls >= 126` cho ca large; (P1.3) cải thiện `C06` recall cho conflict/blank witnesses và `C02` multi-value conflict cho địa chỉ; (P1.4) bổ sung party-capacity check có nguồn cho `PV_HYC050`.

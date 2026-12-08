@@ -4,7 +4,7 @@ Ngày đo 24/11/2026, múi giờ Việt Nam. Baseline mã ứng dụng là `c3ae
 
 **Kết luận.** 32K f16 là cấu hình triển khai phù hợp cho workload đã đo. C07 là stage nặng nhất. Ở Gold DEV, C07 batch 1 hoàn tất 9/9 primary với output ≤ 1.406 token. Trong replay, batch 2 vẫn bị cắt ở cả 8.192 token và batch 8 bị Ollama từ chối vì context. 64K chạy thành công với 57.049 input token trên GPU thật, nhưng chưa có lý do chọn 64K cho profile batch 1. Dữ liệu đủ để chọn static baseline và thiết kế guard theo loại tải. Nó chưa đủ để cố định hệ số adaptive hay kết luận cải thiện legal accuracy do batching.
 
-Hoàn tất và chấm offline **9/9 Gold DEV** theo C01 R14. Phạm vi này thuộc release 360 ca. Cả hai đợt Runtime và Gold đều đến C13, mỗi đợt 9 ca. Một đợt Gold đầu bị lỗi instrumentation khi identifier của full-review tile là alias kèm criterion dạng chuỗi. Lỗi được sửa ở trace adapter và đợt đó được giữ riêng. [Artifact đợt lỗi](../data/private/llm_workload_profile/gold-dev/workload-summary.json)
+Hoàn tất và chấm offline **9/9 Gold DEV** theo C01 R14. Phạm vi này thuộc release 360 ca. Cả hai đợt Runtime và Gold đều đến C13, mỗi đợt 9 ca. Một đợt Gold đầu bị lỗi instrumentation khi identifier của full-review tile là alias kèm criterion dạng chuỗi. Lỗi được sửa ở trace adapter và đợt đó được giữ riêng. Artifact đợt lỗi (`data/private/llm_workload_profile/gold-dev/workload-summary.json`)
 
 ## Audit các luồng gọi model
 
@@ -39,7 +39,7 @@ Chấm thứ hạng tương đối trên 240 ca `DEV/CORPUS` trong runtime seed.
 | Large | CA360_156 | 45 | 45 | 88 | 157 | 153 | 742.703 | 214.485 | 1 |
 | Large | CA360_236 | 56 | 51 | 111 | 157 | 154 | 862.169 | 214.485 | 1 |
 
-Contract chars cộng theo các liên kết selected FINAL seed và có thể đếm lại cùng chunk. Các cột C05 và C06 lấy từ hai truy vấn khác nhau trong seed nên số criterion có witness có thể lớn hơn số phiên bản resolved. PDF nào thuộc Gold DEV được xác nhận bằng index của archive Master có SHA-256 `bef754251299d71deccc8903e3c048fa76619ce2ebe9de96ad98466495530c7c`. Cả 9 PDF khớp đúng bytes và nguồn local. C01 Gold của cả 9 ghi `DRAFT_REVIEW` và `document_set_complete=true`. [Cách chọn](../scripts/select_llm_workloads.py), [chọn mẫu và SHA](../data/private/llm_workload_profile/selection-gold.json)
+Contract chars cộng theo các liên kết selected FINAL seed và có thể đếm lại cùng chunk. Các cột C05 và C06 lấy từ hai truy vấn khác nhau trong seed nên số criterion có witness có thể lớn hơn số phiên bản resolved. PDF nào thuộc Gold DEV được xác nhận bằng index của archive Master có SHA-256 `bef754251299d71deccc8903e3c048fa76619ce2ebe9de96ad98466495530c7c`. Cả 9 PDF khớp đúng bytes và nguồn local. C01 Gold của cả 9 ghi `DRAFT_REVIEW` và `document_set_complete=true`. [Cách chọn](../scripts/select_llm_workloads.py), chọn mẫu và SHA (`data/private/llm_workload_profile/selection-gold.json`)
 
 ## Năng lực RTX 3070 Ti
 
@@ -56,15 +56,15 @@ Windows, driver NVIDIA 591.86, RTX 3070 Ti 8.192 MiB dedicated, RAM 31,82 GiB. T
 
 Lúc model chưa nạp, VRAM dùng 912 MiB ở suite f16 và 909 MiB ở suite Q8_0. Shared WDDM là chỉ số toàn adapter từ PDH, bao gồm các tiến trình desktop. Suite f16 đầu chạy trước khi bật sampler PDH. Ollama báo `size_vram == size`, runner báo 33/33 layers trên GPU và xác nhận Flash Attention bật trên cả hai. Log Q8_0 xác nhận K/V dùng q8_0 với 544 MiB cache ở 32K và 1.088 MiB ở 64K. Cả 12 lượt HTTP 200 và `stop`, 0 OOM và 0 timeout. Tăng context làm reload model ở lượt đầu của mỗi profile. Q8_0 giảm đỉnh dedicated gần 364 MiB ở 32K và 711 MiB ở 64K trong các lượt đo này. Chênh lệch cold/warm lớn ở Q8_0 16K nên dùng kết quả warm khi bàn về throughput ổn định.
 
-Suite f16 bổ sung bật PDH sau khi chấm Gold. Ba lượt 16K, 32K và 64K đều `stop`, với shared WDDM đỉnh lần lượt **682, 661 và 694 MiB**. Dedicated đỉnh là 5.138, 5.572 và 6.631 MiB, trên baseline desktop 802 MiB của suite này. Mức shared toàn adapter còn phụ thuộc hoạt động hệ thống. [Raw f16 có PDH](../data/private/llm_workload_profile/hardware-f16-pdh.jsonl)
+Suite f16 bổ sung bật PDH sau khi chấm Gold. Ba lượt 16K, 32K và 64K đều `stop`, với shared WDDM đỉnh lần lượt **682, 661 và 694 MiB**. Dedicated đỉnh là 5.138, 5.572 và 6.631 MiB, trên baseline desktop 802 MiB của suite này. Mức shared toàn adapter còn phụ thuộc hoạt động hệ thống. Raw f16 có PDH (`data/private/llm_workload_profile/hardware-f16-pdh.jsonl`)
 
-**Context chọn cho workload là 32K f16, concurrency 1.** 64K chạy được trong hai phép thử gần đầy trên desktop hiện tại. Biên VRAM thấp hơn và adapter C07 hiện chặn cấu hình trên 32K. Phép đo 64K dùng output ngắn. Muốn nâng giới hạn triển khai cần lặp lại workload dài có structured output và nhu cầu output lớn trong điều kiện VRAM đại diện. [Runner phần cứng](../scripts/profile_ollama_hardware.py), [raw f16](../data/private/llm_workload_profile/hardware-f16.jsonl), [raw Q8_0](../data/private/llm_workload_profile/hardware-q8.jsonl), [log Q8_0](../data/private/llm_workload_profile/ollama-q8.log)
+**Context chọn cho workload là 32K f16, concurrency 1.** 64K chạy được trong hai phép thử gần đầy trên desktop hiện tại. Biên VRAM thấp hơn và adapter C07 hiện chặn cấu hình trên 32K. Phép đo 64K dùng output ngắn. Muốn nâng giới hạn triển khai cần lặp lại workload dài có structured output và nhu cầu output lớn trong điều kiện VRAM đại diện. [Runner phần cứng](../scripts/profile_ollama_hardware.py), raw f16 (`data/private/llm_workload_profile/hardware-f16.jsonl`), raw Q8_0 (`data/private/llm_workload_profile/hardware-q8.jsonl`), log Q8_0 (`data/private/llm_workload_profile/ollama-q8.log`)
 
 ## Baseline 16K và phân loại lỗi
 
 Baseline gần nhất lưu ở `pilot_dev_322` với C07 16.384/2.048, batch cap 3, 36 criterion analyses, trần 36.000 ký tự, full review bật. Trong 826,406 giây ca này có 22 lượt C07 `/api/chat`, 21 lượt semantic và 1 repair. 17 lượt dừng do `length`, 1 response thiếu tín hiệu `stop` hoặc `length`, 4 lượt transport `SUCCESS`. Lượt lớn nhất Ollama báo 14.938 input token lấy từ tất cả phản hồi. 94 tiêu chí C07 chạm `CALL_LIMIT`, 31 mang lỗi `INCOMPLETE_RESPONSE` sau khi batch fan-out, 4 tiêu chí có model provenance và finding `UNKNOWN`. C02 có 2 lượt HTTP thành công, C11 có 10 lượt, 5 cá nhân hóa và 5 output dừng do `length`. Trong 144 khuyến nghị C11, 134 giữ template do ngân sách.
 
-`HD360_001` là baseline cũ với trần 80.000 ký tự, 20 criterion analyses, batch cap 3 và output 3.000. Backend phân loại 7 HTTP 400 thành `CONNECTION_ERROR`. Pilot này có 112 `CALL_LIMIT`. Probe tổng hợp cùng runtime xác nhận prompt vượt context có HTTP 400, còn giới hạn output sinh `done_reason=length`. Với log cũ, nguyên nhân chi tiết của từng HTTP 400 chỉ có thể suy ra. Con số 518 `CONTEXT_LIMIT` do đầu bài cung cấp thuộc bằng chứng lịch sử, chưa có run artifact tương ứng để tái tính trong thư mục này. Hai pilot lưu cục bộ cho các phân phối baseline độc lập. [Pilot 322](../data/private/benchmark_r14/pilot_dev_322/runtime-summary.json), [pilot 001](../data/private/benchmark_r14/pilot_dev_001/runtime-summary.json), [probe lỗi](../data/private/benchmark_r14/preparation/synthetic-limits.jsonl)
+`HD360_001` là baseline cũ với trần 80.000 ký tự, 20 criterion analyses, batch cap 3 và output 3.000. Backend phân loại 7 HTTP 400 thành `CONNECTION_ERROR`. Pilot này có 112 `CALL_LIMIT`. Probe tổng hợp cùng runtime xác nhận prompt vượt context có HTTP 400, còn giới hạn output sinh `done_reason=length`. Với log cũ, nguyên nhân chi tiết của từng HTTP 400 chỉ có thể suy ra. Con số 518 `CONTEXT_LIMIT` do đầu bài cung cấp thuộc bằng chứng lịch sử, chưa có run artifact tương ứng để tái tính trong thư mục này. Hai pilot lưu cục bộ cho các phân phối baseline độc lập. Pilot 322 (`data/private/benchmark_r14/pilot_dev_322/runtime-summary.json`), pilot 001 (`data/private/benchmark_r14/pilot_dev_001/runtime-summary.json`), probe lỗi (`data/private/benchmark_r14/preparation/synthetic-limits.jsonl`)
 
 ## Profiling pipeline, phân phối token và replay
 
@@ -85,9 +85,9 @@ Chín ca `FULL_ASSESSMENT` hoàn tất đến C13. C07 dùng `num_predict=4096`,
 | C11 input | 9 | 1.786 | 1.878,78 | 1.840 | 1.980,8 | 1.982,4 | 1.984 |
 | C11 output hoàn chỉnh | 9 | 390 | 477,89 | 440 | 574,6 | 577,8 | 581 |
 
-C07 chiếm 9/20 chat nhưng có input trung bình cao nhất và mỗi primary mất trung bình 48,76 giây trong lượt này. C07 có 5.015 ký tự chỉ thị batch chung, với payload p50 41.632 ký tự. C02 tương ứng 939 và 1.296. C11 tương ứng 2.508 và 3.651. Các số ký tự phân tách overhead và workload ở cùng serializer. Token tổng còn bao gồm chat template. 32K đủ cho các prompt thực đo trong nhóm này, gồm cả 4.096 token đã sinh. Tương quan Pearson trên 9 C07 primary là **r=0,647** với contract evidence chars và **r=0,111** với legal evidence chars. Chỉ thay đổi tải theo PDF nên hai hệ số này là mô tả mẫu. Chưa thể ước lượng complexity→output hoàn chỉnh từ 9 giá trị censored. [Raw Runtime DEV](../data/private/llm_workload_profile/cohort/requests.jsonl), [thống kê Runtime DEV](../data/private/llm_workload_profile/runtime-summary.json)
+C07 chiếm 9/20 chat nhưng có input trung bình cao nhất và mỗi primary mất trung bình 48,76 giây trong lượt này. C07 có 5.015 ký tự chỉ thị batch chung, với payload p50 41.632 ký tự. C02 tương ứng 939 và 1.296. C11 tương ứng 2.508 và 3.651. Các số ký tự phân tách overhead và workload ở cùng serializer. Token tổng còn bao gồm chat template. 32K đủ cho các prompt thực đo trong nhóm này, gồm cả 4.096 token đã sinh. Tương quan Pearson trên 9 C07 primary là **r=0,647** với contract evidence chars và **r=0,111** với legal evidence chars. Chỉ thay đổi tải theo PDF nên hai hệ số này là mô tả mẫu. Chưa thể ước lượng complexity→output hoàn chỉnh từ 9 giá trị censored. Raw Runtime DEV (`data/private/llm_workload_profile/cohort/requests.jsonl`), thống kê Runtime DEV (`data/private/llm_workload_profile/runtime-summary.json`)
 
-Probe offline trên checkpoint CA360_322 tái hiện **32 `CONTEXT_LIMIT`** khi hạ gate xuống 17.000 ký tự, với 134 criterion trong checklist. Cùng checkpoint có 0 `CONTEXT_LIMIT` ở 36.000 và 55.000 ký tự. Probe này chỉ chạy gate backend, khác với HTTP 400 khi Ollama từ chối context và khác `OUTPUT_TRUNCATED` khi sinh chưa xong. [Probe gate](../data/private/llm_workload_profile/context-guard-probe.json)
+Probe offline trên checkpoint CA360_322 tái hiện **32 `CONTEXT_LIMIT`** khi hạ gate xuống 17.000 ký tự, với 134 criterion trong checklist. Cùng checkpoint có 0 `CONTEXT_LIMIT` ở 36.000 và 55.000 ký tự. Probe này chỉ chạy gate backend, khác với HTTP 400 khi Ollama từ chối context và khác `OUTPUT_TRUNCATED` khi sinh chưa xong. Probe gate (`data/private/llm_workload_profile/context-guard-probe.json`)
 
 ### Replay C07 có đối chiếu đầu vào
 
@@ -102,7 +102,7 @@ Fork checkpoint live CA360_322 và giữ nguyên C02, selected FINAL C06, source
 | 4 | 8.192 | 200 | 18.120 | 8.192 | Censored, cả 4 work units `INCOMPLETE_RESPONSE` | 83,55 |
 | 8 | 8.192 | 400 | — | — | Provider context limit, 92.549 ký tự payload chung | 0,14 |
 
-Với batch 2, 9.345 input + 8.192 output vẫn nằm trong cửa sổ 32K. Tăng output cap làm tăng thời gian mà schema vẫn không hoàn tất. Phản hồi 8.192 token có 13.364 ký tự và không có dấu hiệu chỉ lặp whitespace ở cuối. Điều này xác định bottleneck là hoàn tất structured generation cho nhóm đã đo. Nguyên nhân model sinh dài trong từng trường chưa được quy kết. Batch 8 gặp một bottleneck khác ở input. Kết quả này cho phép ưu tiên batch 1 ở 32K. Để định lượng chênh lệch legal accuracy theo batch cần so cùng criterion trên Gold intake đã pin, với nhiều response vượt validator ở các cấu hình so sánh. [Replay plan](../data/private/llm_workload_profile/sweep/replay-plan.json), [raw sweep](../data/private/llm_workload_profile/sweep/requests.jsonl), [kết quả criterion](../data/private/llm_workload_profile/sweep/replay-summary.json)
+Với batch 2, 9.345 input + 8.192 output vẫn nằm trong cửa sổ 32K. Tăng output cap làm tăng thời gian mà schema vẫn không hoàn tất. Phản hồi 8.192 token có 13.364 ký tự và không có dấu hiệu chỉ lặp whitespace ở cuối. Điều này xác định bottleneck là hoàn tất structured generation cho nhóm đã đo. Nguyên nhân model sinh dài trong từng trường chưa được quy kết. Batch 8 gặp một bottleneck khác ở input. Kết quả này cho phép ưu tiên batch 1 ở 32K. Để định lượng chênh lệch legal accuracy theo batch cần so cùng criterion trên Gold intake đã pin, với nhiều response vượt validator ở các cấu hình so sánh. Replay plan (`data/private/llm_workload_profile/sweep/replay-plan.json`), raw sweep (`data/private/llm_workload_profile/sweep/requests.jsonl`), kết quả criterion (`data/private/llm_workload_profile/sweep/replay-summary.json`)
 
 ### Gold DEV, 32K và batch 1 ở C07 semantic
 
@@ -123,7 +123,7 @@ Chạy theo đúng C01 `DRAFT_REVIEW` của cả 9 ca, `num_predict=4096` cho C0
 | C07 `primary` input | 9 | 8.020 | 11.444,56 | 11.384 | 13.426 | 13.684 | 13.942 |
 | C07 `primary` output hoàn chỉnh | 9 | 666 | 898,33 | 804 | 1.217,2 | 1.311,6 | 1.406 |
 
-C07 có 9 full-review tiles gửi thật và 9 tile hoàn tất đúng schema. Phép đo giữ quota riêng cho nhánh này. Một tile hợp lệ chưa đủ xác nhận full-document coverage. Workflow ghi 0 artifact hoàn tất toàn ma trận. C07 ghi 7 micro-NLG, 0 adverse recheck và 0 lượt repair. Khi không xuất hiện adverse recheck, guard deterministic của đường này vẫn là một phần của audit. [Raw Gold DEV](../data/private/llm_workload_profile/gold-dev-v2/requests.jsonl), [phân phối và correlation](../data/private/llm_workload_profile/profile-summary.json)
+C07 có 9 full-review tiles gửi thật và 9 tile hoàn tất đúng schema. Phép đo giữ quota riêng cho nhánh này. Một tile hợp lệ chưa đủ xác nhận full-document coverage. Workflow ghi 0 artifact hoàn tất toàn ma trận. C07 ghi 7 micro-NLG, 0 adverse recheck và 0 lượt repair. Khi không xuất hiện adverse recheck, guard deterministic của đường này vẫn là một phần của audit. Raw Gold DEV (`data/private/llm_workload_profile/gold-dev-v2/requests.jsonl`), phân phối và correlation (`data/private/llm_workload_profile/profile-summary.json`)
 
 Chín C07 primary đều qua JSON Schema. **5/9** proposal có observation qua kiểm tra evidence, còn 2 `UNREGISTERED_EXTERNAL_ID` và 2 `FOREIGN_QUOTE_ID` bị từ chối. C02 trả hai response đúng schema và không có đề xuất nào được merge thành fact trong mẫu này. Thời gian nạp model do Ollama báo cộng 75,29 giây trong 429,72 giây tổng thời gian case ở Gold DEV. Raw JSONL và X02 trong PostgreSQL khớp toàn bộ 20 lượt chat Runtime và 36 lượt chat Gold theo call ID, trace, input hash và digest.
 
@@ -161,7 +161,7 @@ Có 892 logical intents, 36 chat, 856 intents bị guard và 11 lookup digest. M
 | CA360_297 | 0 | 0/0 | 81/1 | 2/1 | 80 | 89 | 16/1 | 1/88 | 5 |
 | CA360_322 | 16 | 2/1 | 81/1 | 2/1 | 81 | 91 | 16/1 | 1/90 | 8 |
 
-[JSON tổng hợp theo từng PDF](../data/private/llm_workload_profile/profile-summary.json)
+JSON tổng hợp theo từng PDF (`data/private/llm_workload_profile/profile-summary.json`)
 
 Để lập ngân sách cho một run, trước hết đếm các work unit đủ điều kiện sau rule extraction và scope/C06, rồi pack bằng đúng payload serializer. Với C07 thêm chi phí ma trận nhóm chunk × nhóm criterion cho full review khi đủ điều kiện. Với C11 số khuyến nghị và giới hạn payload có thể tính sau C10. Tách số work unit dự định xử lý, số batch chính đã pack, số chat phát ra và số thao tác fallback. Trong code baseline, `CALL_LIMIT` có thể xảy ra dù số chat nhỏ hơn trần criterion, vì một chat chứa nhiều tiêu chí. Full review chia sẻ ngân sách này và có thể rút phần còn lại của semantic. Ngân sách sửa lỗi phải ghi theo nguyên nhân và trừ theo HTTP thật ở tầng run. X02 và raw requests là hai điểm đối chiếu; lookup digest có thống kê riêng.
 
@@ -197,7 +197,7 @@ Trước khi đọc nhãn DEV, harness lưu SHA-256 của các prediction, repor
 | MISSING | 0 | 30 | 30 |
 | UNKNOWN | 153 | 18 | 171 |
 
-C11 có 9 kết quả cá nhân hóa qua validator. Scorer R14 chưa chấm chất lượng nội dung C11. [JSON điểm](../data/private/llm_workload_profile/gold-dev-metrics.json), [manifest dự đoán](../data/private/llm_workload_profile/gold-dev-v2/1-4096/prediction-manifest.json), [log scorer](../data/private/llm_workload_profile/gold-dev-v2-scorer.log)
+C11 có 9 kết quả cá nhân hóa qua validator. Scorer R14 chưa chấm chất lượng nội dung C11. JSON điểm (`data/private/llm_workload_profile/gold-dev-metrics.json`), manifest dự đoán (`data/private/llm_workload_profile/gold-dev-v2/1-4096/prediction-manifest.json`), log scorer (`data/private/llm_workload_profile/gold-dev-v2-scorer.log`)
 
 ## Cấu hình ứng viên và phạm vi triển khai
 
@@ -217,7 +217,7 @@ Trần tĩnh của C02 là cả mức tối thiểu và tối đa đã chọn ch
 
 ## Tệp và lệnh tái lập
 
-- Thư mục thí nghiệm `data/private/llm_workload_profile/` chứa archive pin, lựa chọn DEV, JSONL, C13, receipt, log và các kết quả scorer. [Thư mục](../data/private/llm_workload_profile/)
+- Thư mục thí nghiệm `data/private/llm_workload_profile/` chứa archive pin, lựa chọn DEV, JSONL, C13, receipt, log và các kết quả scorer. Thư mục (`data/private/llm_workload_profile/`)
 - `python -m scripts.profile_ollama_hardware --cache-label f16 --output <hardware.jsonl>` chạy 16K, 32K và 64K trên Windows. Với Q8_0 khởi động Ollama loopback bằng `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `OLLAMA_NUM_PARALLEL=1`, chạy cùng runner với URL và nhãn cache thực tế.
 - `python -m scripts.select_llm_workloads --runtime <runtime-root> --output <selection.json>` tạo inventory. `--gold <extracted-dev-input-root>` áp dụng nếu có thư mục input Gold DEV tách riêng. Lựa chọn đã đo có pin C01 từ archive tại `selection-gold.json`.
 - `python -m scripts.profile_llm_workload --selection <selection-gold.json> --output <new-dir> --variant 1:4096` chạy từ PDF đến C13. Dùng Python của `.venv` và database benchmark đã seed. `--resume` đọc lại run đang có khi lỗi ở bước nhận báo cáo và giữ kết quả đã hoàn tất.

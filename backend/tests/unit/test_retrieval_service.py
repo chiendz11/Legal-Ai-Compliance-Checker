@@ -754,20 +754,22 @@ def test_retrieval_low_vram_env_overrides_per_model_device_and_batch_size(monkey
     fake_st_mod = types.ModuleType("sentence_transformers")
     fake_st_mod.SentenceTransformer = FakeST
     fake_st_mod.CrossEncoder = FakeCE
+    fake_torch_mod = types.ModuleType("torch")
+    fake_torch_mod.float16 = "float16"
+    fake_torch_mod.cuda = SimpleNamespace(is_available=lambda: False)
     monkeypatch.setitem(sys.modules, "sentence_transformers", fake_st_mod)
+    monkeypatch.setitem(sys.modules, "torch", fake_torch_mod)
 
     emb_idx = emb_mod.EmbeddingIndex(model_name="fake/emb")
     reranker = reranker_mod.CrossEncoderReranker(model_name="fake/rerank")
     assert emb_idx.batch_size == 8
     assert reranker.batch_size == 8
 
-    import torch
-
     st_model = emb_idx.model
     ce_model = emb_mod.load_model("rerank", "fake/rerank", None, 512)
     assert calls[0] == ("st", "fake/emb", "cpu", None)
     assert st_model.halved is False
-    assert calls[1] == ("ce", "fake/rerank", "cuda", 512, {"torch_dtype": torch.float16})
+    assert calls[1] == ("ce", "fake/rerank", "cuda", 512, {"torch_dtype": fake_torch_mod.float16})
     assert ce_model.model.halved is False
 
 
@@ -810,7 +812,7 @@ def test_hybrid_retrieval_rerank_criterion_ids_filter():
 
 
 def test_embedding_index_prewarm_queries_batches_once_and_caches(monkeypatch, tmp_path):
-    import numpy as np
+    np = pytest.importorskip("numpy")
     from legal_checker.modules.retrieval import embedding as emb_mod
 
     idx = emb_mod.EmbeddingIndex(model_name="fake/bge-m3", cache_dir=tmp_path)
@@ -843,7 +845,7 @@ def test_embedding_index_prewarm_queries_batches_once_and_caches(monkeypatch, tm
 
 
 def test_embedding_index_reuses_content_cache_across_contract_ids(monkeypatch, tmp_path):
-    import numpy as np
+    np = pytest.importorskip("numpy")
     from legal_checker.modules.retrieval import embedding as emb_mod
     from legal_checker.shared.contracts.document_intelligence import Chunk
 
