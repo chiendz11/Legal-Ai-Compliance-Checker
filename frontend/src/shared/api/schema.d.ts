@@ -669,6 +669,14 @@ export interface components {
             page_start: number;
             /** Page End */
             page_end: number;
+            /** Ky Tu Bat Dau */
+            ky_tu_bat_dau?: number | null;
+            /** Ky Tu Ket Thuc */
+            ky_tu_ket_thuc?: number | null;
+            /** Mention Text */
+            mention_text?: string | null;
+            /** Observed So Hieu */
+            observed_so_hieu?: string | null;
         };
         /** CitationValidation */
         CitationValidation: {
