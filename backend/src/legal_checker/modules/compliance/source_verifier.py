@@ -6,6 +6,7 @@ document. They cannot change knowledge, a PDF quote, or an unlisted criterion.
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from legal_checker.modules.compliance.criterion_reasoner import _legal_basis
@@ -13,9 +14,53 @@ from legal_checker.modules.compliance.verification import (
     CriterionVerification,
     VerifiedExternalExcerpt,
 )
+from legal_checker.modules.retrieval.fact_evidence import (
+    CRITERION_FACT_FIELDS,
+    DEFAULT_FACT_PATTERNS,
+    fold,
+)
 from legal_checker.shared.contracts.reasoning import ExternalEvidenceRegistration, Gates
 from legal_checker.shared.ids import requirement_instance_id
 from legal_checker.shared.storage.artifacts import store_bytes
+
+_FACT_NAME_ALIASES = {
+    "gia_ban": "gia_tri_hop_dong",
+    "dien_tich": "dien_tich_thong_thuy",
+}
+_CONFLICT_SENSITIVE_CRITERIA = frozenset({"TC_PV_HYC001_01"})
+
+
+def _criterion_conflict_fields(criterion, conflict_facts) -> list[str]:
+    """Return C02 conflicting field names that directly affect the given criterion."""
+    if not conflict_facts:
+        return []
+    criterion_id = criterion.get("tieu_chi_id", "")
+    if criterion_id in _CONFLICT_SENSITIVE_CRITERIA:
+        return [row.ten_truong for row in conflict_facts]
+    explicit_fields = set(CRITERION_FACT_FIELDS.get(criterion_id, ()))
+    folded_text = fold(criterion.get("noi_dung", "") or "")
+    matched = []
+    for row in conflict_facts:
+        raw_name = row.ten_truong.removeprefix("profile.")
+        canonical = _FACT_NAME_ALIASES.get(raw_name, raw_name)
+        if canonical in {"dia_chi_ben_ban", "dia_chi_ben_mua"}:
+            if raw_name in explicit_fields or canonical in explicit_fields:
+                matched.append(row.ten_truong)
+            elif re.search(
+                r"\b(?:ben ban|ben mua|cac ben)\b[^.\n]{0,40}\bdia chi\b"
+                r"|\bdia chi\b[^.\n]{0,40}\b(?:ben ban|ben mua|cac ben)\b",
+                folded_text,
+            ):
+                matched.append(row.ten_truong)
+            continue
+        pattern = DEFAULT_FACT_PATTERNS.get(canonical) or DEFAULT_FACT_PATTERNS.get(raw_name)
+        if (
+            raw_name in explicit_fields
+            or canonical in explicit_fields
+            or (pattern is not None and re.search(pattern, folded_text))
+        ):
+            matched.append(row.ten_truong)
+    return matched
 
 
 def _is_source_verified(criterion, knowledge) -> bool:
@@ -64,7 +109,11 @@ class SourceFactVerifier:
             if chunk and chunk.noi_dung[row.ky_tu_bat_dau : row.ky_tu_ket_thuc] == row.trich_dan:
                 evidence[row.bang_chung_id] = row
         facts = {}
+        conflict_facts = []
         for row in profile.facts:
+            if row.trang_thai == "CONFLICT":
+                conflict_facts.append(row)
+                continue
             if (
                 row.trang_thai != "EXTRACTED"
                 or not row.evidence_ids
@@ -92,6 +141,10 @@ class SourceFactVerifier:
                     knowledge,
                     warranty_subject=facts.get("warranty_subject"),
                 )
+                matched_conflicts = _criterion_conflict_fields(criterion, conflict_facts)
+                facts_for_criterion = dict(facts)
+                if matched_conflicts:
+                    facts_for_criterion["conflicting_c02_fields"] = ", ".join(matched_conflicts)
                 results.append(
                     CriterionVerification(
                         **context.model_dump(),
@@ -107,8 +160,9 @@ class SourceFactVerifier:
                             version_resolved=True,
                             source_verified=_is_source_verified(criterion, knowledge),
                             exceptions_resolved=exceptions_resolved,
+                            evidence_conflict=bool(matched_conflicts),
                         ),
-                        facts=facts,
+                        facts=facts_for_criterion,
                         facts_verified=bool(facts),
                         all_pages_readable=bool(coverage and coverage.all_pages_have_text),
                     )
@@ -177,14 +231,19 @@ def _verify_draft_content(
     if bound:
         record.facts["condition_triggered"] = True
     record.gates.source_verified = _is_source_verified(criterion, knowledge)
-    if criterion["tieu_chi_id"] == "TC_PV_HYC053_01" and all(
-        name in sources for name in ("warranty_months", "warranty_unit", "warranty_start")
-    ):
+    if all(name in sources for name in ("warranty_months", "warranty_unit", "warranty_start")):
         from legal_checker.modules.compliance.decision_rules import load_decision_rule
 
         _, conditions, issues = load_decision_rule(criterion["tieu_chi_id"], "SATISFIED", knowledge)
         numeric = conditions.get("numeric_rule") or {}
-        if not issues and "warranty_min_months" in numeric:
+        if (
+            not issues
+            and "warranty_min_months" in numeric
+            and (
+                profile.profile.la_nha_xay_moi is True
+                or profile.profile.ben_ban_la_chu_dau_tu is True
+            )
+        ):
             record.facts["numeric_scope"] = numeric["scope"]
     exceptions, record.gates.exceptions_resolved = _resolve_exceptions(
         criterion,
@@ -193,6 +252,7 @@ def _verify_draft_content(
         warranty_subject=sources["warranty_subject"][0] if "warranty_subject" in sources else None,
     )
     from legal_checker.modules.compliance.source_bindings import (
+        bind_deposit_price,
         bind_maintenance_ratio,
         penalty_special_law_binding,
     )
@@ -200,6 +260,7 @@ def _verify_draft_content(
     if penalty_special_law_binding(record, criterion, requirement, profile, knowledge, exceptions):
         record.gates.exceptions_resolved = True
     bind_maintenance_ratio(record, criterion, sources, knowledge)
+    bind_deposit_price(record, criterion, sources, knowledge)
     record.mandatory_confirmed = bool(
         requirement.confirmed
         and criterion.get("bat_buoc")

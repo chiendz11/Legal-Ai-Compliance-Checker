@@ -222,3 +222,26 @@ def test_matching_gtc_phrases_do_not_automatically_make_a_semantic_finding(reaso
     )
     assert not content_candidates(p, r.payload.requirements, r.payload.chunks, k)
     assert admit_content(r, p, k, []) == []
+
+
+def test_land_content_candidate_withheld_on_body_annex_land_conflict(reasoning_case):
+    from copy import deepcopy
+
+    from legal_checker.modules.compliance.content_verifier import content_candidates
+
+    k, r, p, _ = prepare(reasoning_case, "TC_PV_HYC040_02")
+    assert content_candidates(p, r.payload.requirements, r.payload.chunks, k)
+
+    r_conflict = deepcopy(r)
+    extra_chunk = r_conflict.payload.chunks[0].model_copy(
+        update={
+            "doan_id": "CHUNK_BODY_LAND",
+            "page_start": 2,
+            "page_end": 2,
+            "noi_dung": (
+                "Thửa đất số: 99999; Tờ bản đồ số 2; diện tích thửa đất: 3.800 m² tại khu A."
+            ),
+        }
+    )
+    r_conflict.payload.chunks.append(extra_chunk)
+    assert not content_candidates(p, r_conflict.payload.requirements, r_conflict.payload.chunks, k)

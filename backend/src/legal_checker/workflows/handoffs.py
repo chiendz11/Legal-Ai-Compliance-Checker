@@ -131,6 +131,15 @@ def validate_document(case: AssessmentCase, document: DocumentIntelligenceResult
                 chunk.page_start <= position.page_start <= position.page_end <= chunk.page_end
             ):
                 raise ValueError("Citation position does not match a source chunk/page")
+            if position.ky_tu_bat_dau is not None and position.ky_tu_ket_thuc is not None:
+                if position.ky_tu_ket_thuc > len(chunk.noi_dung):
+                    raise ValueError("Citation character offset exceeds source chunk")
+                if (
+                    position.mention_text is not None
+                    and chunk.noi_dung[position.ky_tu_bat_dau : position.ky_tu_ket_thuc]
+                    != position.mention_text
+                ):
+                    raise ValueError("Citation mention_text does not match source chunk offsets")
 
 
 def validate_legal(

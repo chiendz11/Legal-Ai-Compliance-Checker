@@ -8,6 +8,7 @@ import json
 import math
 import random
 import re
+import threading
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -52,6 +53,26 @@ def _model_version(value) -> str | None:
     return None
 
 
+def _parse_duration_seconds(value: str | None) -> float | None:
+    """Parse Go/Groq duration headers like '38.902s', '1m2.5s', or '500ms' into seconds."""
+    if not value or not isinstance(value, str):
+        return None
+    raw = value.strip().lower()
+    total = 0.0
+    pos = 0
+    for match in re.finditer(r"(\d+(?:\.\d+)?)(ms|s|m|h)", raw):
+        if match.start() != pos:
+            return None
+        amount = float(match.group(1))
+        unit = match.group(2)
+        scale = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
+        total += amount * scale
+        pos = match.end()
+    if pos == 0 or pos != len(raw) or not math.isfinite(total):
+        return None
+    return max(0.0, total)
+
+
 def _retry_after(value: str | None) -> float | None:
     """Retry-After is a minimum delay; excessive valid delays must not be truncated."""
     if value is None:
@@ -92,6 +113,8 @@ def _http_error(response: httpx.Response) -> LlmClientError:
     detail = {}
     try:
         body = response.json()
+        if isinstance(body, list) and body and isinstance(body[0], dict):
+            body = body[0]
         detail = body.get("error", {}) if isinstance(body, dict) else {}
         identifiers = (
             {value for value in (detail.get("code"), detail.get("type")) if isinstance(value, str)}
@@ -113,6 +136,17 @@ def _http_error(response: httpx.Response) -> LlmClientError:
         return LlmClientError("PERMISSION_DENIED")
     if status == 404:
         return LlmClientError("MODEL_NOT_FOUND")
+    if status == 413:
+        return LlmClientError("REQUEST_TOO_LARGE", retryable=True)
+    message = str(detail.get("message", "")).lower() if isinstance(detail, dict) else ""
+    if status == 400 and "json_validate_failed" in identifiers:
+        return LlmClientError("TEMPORARY_HTTP_ERROR", retryable=True)
+    if status == 400 and (
+        "maximum context length" in message or "context_length_exceeded" in message
+    ):
+        return LlmClientError("PROVIDER_CONTEXT_LIMIT")
+    if status == 429 and "request too large" in message:
+        return LlmClientError("REQUEST_TOO_LARGE", retryable=True)
     if status in {408, 409, 429} or status >= 500:
         retry_after = _retry_after(response.headers.get("retry-after"))
         # OpenAI-compatible Gemini responses can put RetryInfo in the JSON body
@@ -130,12 +164,34 @@ def _http_error(response: httpx.Response) -> LlmClientError:
                     seconds = float(delay[:-1])
                     if math.isfinite(seconds):
                         retry_after = max(retry_after or 0, seconds)
+        if status == 429 and retry_after is None:
+            for hdr_name in ("x-ratelimit-reset-tokens", "x-ratelimit-reset-requests"):
+                parsed = _parse_duration_seconds(response.headers.get(hdr_name))
+                if parsed is not None and 0.0 < parsed <= 3600.0:
+                    retry_after = parsed
+                    break
         return LlmClientError(
             "RATE_LIMIT" if status == 429 else "TEMPORARY_HTTP_ERROR",
             retryable=True,
             retry_after=retry_after,
         )
     return LlmClientError("INVALID_REQUEST")
+
+
+def _strip_schema_titles(node: Any) -> Any:
+    """Omit cosmetic JSON Schema titles and large enums (>12 items) to save tokens."""
+    if isinstance(node, dict):
+        result = {}
+        for k, v in node.items():
+            if k == "title":
+                continue
+            if k == "enum" and isinstance(v, list) and len(v) > 12:
+                continue
+            result[k] = _strip_schema_titles(v)
+        return result
+    if isinstance(node, list):
+        return [_strip_schema_titles(item) for item in node]
+    return node
 
 
 def _parse_response(response: httpx.Response, data) -> LlmResponse:
@@ -157,8 +213,20 @@ def _parse_response(response: httpx.Response, data) -> LlmResponse:
             raise LlmClientError("REFUSAL")
         content = msg.get("content")
         if not isinstance(content, str) or not content.strip():
+            if first.get("finish_reason") == "length":
+                raise LlmClientError("OUTPUT_TRUNCATED")
             raise LlmClientError("INVALID_RESPONSE_JSON")
-        texts.append(content)
+        stripped = re.sub(
+            r"^\s*<(?:thought|think)>.*?</(?:thought|think)>\s*",
+            "",
+            content,
+            flags=re.DOTALL | re.IGNORECASE,
+        ).strip()
+        if stripped.startswith("```"):
+            stripped = re.sub(
+                r"^```(?:json)?\s*|\s*```$", "", stripped, flags=re.IGNORECASE
+            ).strip()
+        texts.append(stripped)
     else:
         if data.get("status") == "incomplete":
             raise LlmClientError("INCOMPLETE_RESPONSE")
@@ -220,6 +288,7 @@ class OpenAIResponsesClient:
         self._monotonic = monotonic
         self._jitter = jitter
         self._last_attempt_started = None
+        self._pace_lock = threading.Lock()
         if module not in {"COMPLIANCE", "DOCUMENT_INTELLIGENCE", "C11"}:
             raise ValueError("Unsupported LLM audit module")
         self.module = module
@@ -249,7 +318,7 @@ class OpenAIResponsesClient:
         is_chat = self.settings.api_mode == "chat_completions"
         try:
             if is_chat:
-                schema_str = json.dumps(schema, ensure_ascii=False)
+                schema_str = json.dumps(_strip_schema_titles(schema), ensure_ascii=False)
                 body = {
                     "model": self.settings.model,
                     "messages": [
@@ -271,6 +340,8 @@ class OpenAIResponsesClient:
                     "max_tokens": self.settings.max_output_tokens,
                     "temperature": 0.0,
                 }
+                if self.settings.reasoning_effort is not None:
+                    body["reasoning_effort"] = self.settings.reasoning_effort
             else:
                 body = {
                     "model": self.settings.model,
@@ -339,16 +410,22 @@ class OpenAIResponsesClient:
 
     def _attempt(self, context, body, prompt_version, schema_version, attempt, timeout):
         """Audit precisely one HTTP call; semantic parsing never replays a paid call."""
-        if self._last_attempt_started is not None:
-            delay = self.settings.min_request_interval_seconds - (
-                self._monotonic() - self._last_attempt_started
-            )
+        with self._pace_lock:
+            now = self._monotonic()
+            delay = 0.0
+            if self._last_attempt_started is not None:
+                delay = self.settings.min_request_interval_seconds - (
+                    now - self._last_attempt_started
+                )
             if delay > 0:
                 if delay >= timeout:
                     raise LlmClientError("DEADLINE_EXCEEDED")
-                self._sleep(delay)
-                timeout -= delay
-        self._last_attempt_started = self._monotonic()
+                self._last_attempt_started = now + delay
+            else:
+                self._last_attempt_started = now
+        if delay > 0:
+            self._sleep(delay)
+            timeout -= delay
         base = self.settings.base_url.rstrip("/")
         if self.settings.api_mode == "chat_completions":
             url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"

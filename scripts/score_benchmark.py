@@ -14,6 +14,7 @@ from scripts.run_benchmark import read_json, write_json
 
 NO_PREDICTION = "NO_PREDICTION"
 C07_LABELS = ["SATISFIED", "VIOLATED", "MISSING", "UNKNOWN"]
+C08_LABELS = ["COMPLIANT", "PARTIAL", "NON_COMPLIANT", "INSUFFICIENT"]
 C09_LABELS = ["VALID", "STALE", "INVALID", "UNKNOWN"]
 FACT_FIELDS = {
     "area_net_m2": "dien_tich",
@@ -55,7 +56,12 @@ def scalar_equal(field, expected, actual):
 
 
 def compare(key, expected, actual):
-    return {"target": key, "gold": expected, "prediction": actual, "match": expected == actual}
+    return {
+        "target": key,
+        "gold": expected,
+        "prediction": actual,
+        "match": expected == actual,
+    }
 
 
 def gold_version_key(row):
@@ -94,12 +100,15 @@ def c06_witnesses(db, case_id, prediction, k):
             ):
                 hits.append(row["thu_hang"])
         best = min(hits, default=None)
+        has_scoreable_span = any(len(normalized(span["quote"])) >= 12 for span in source)
         results.append(
             {
                 "target": witness["criterion_id"],
                 "page": [s["page"] for s in source],
                 "best_rank": best,
                 "match": best is not None and best <= k,
+                "selected_hit": best is not None,
+                "has_scoreable_span": has_scoreable_span,
             }
         )
     return results
@@ -135,9 +144,109 @@ def c09_occurrences(gold, prediction):
         unique = len(matches) == 1 and uses[matches[0]] == 1
         finding = findings.get(matches[0]) if unique else None
         result = compare(
-            row["citation_id"], row["status"], finding["status"] if finding else NO_PREDICTION
+            row["citation_id"],
+            row["status"],
+            finding["status"] if finding else NO_PREDICTION,
         )
         result["occurrence_matched"] = unique
+        results.append(result)
+    return results
+
+
+def c09_aligned_occurrences(gold, prediction):
+    """R15 occurrence-level C09 scoring matching per-mention spans on page + number/title."""
+    from legal_checker.modules.citation_validation.identity_validator import (
+        canonical_title,
+    )
+    from legal_checker.modules.citation_validation.normalizer import number_key
+
+    citations = prediction["extracted_citations"]
+    findings = {row["vien_dan_id"]: row for row in prediction["citation_findings"]}
+
+    def norm(text):
+        return re.sub(r"\s+", "", normalized(text))
+
+    num_re = re.compile(
+        r"\b\d{1,4}/\d{3,4}/(?:QH\d{1,2}|UBTVQH\d{0,2}|(?:NĐ|ND|TTLT|TT|QĐ|QD|NQ|PL|CT)(?:-[A-Za-zĐđ0-9]+)*)",
+        re.IGNORECASE,
+    )
+    prefix_re = re.compile(
+        r"^(?:(?:điểm\s+[a-zđ]|khoản\s+\d+|điều\s+\d+[a-z]?)(?:\s+|,\s*))*(?:của\s+)?",
+        re.IGNORECASE,
+    )
+
+    def gold_number(raw):
+        m = num_re.search(re.sub(r"\s+", "", raw))
+        return number_key(m.group(0)) if m else None
+
+    def gold_title(raw):
+        cleaned = prefix_re.sub("", " ".join(raw.split())).strip()
+        return canonical_title(cleaned)
+
+    occurrences = []
+    for c in citations:
+        for idx, pos in enumerate(c["evidence"]):
+            occurrences.append(
+                {
+                    "occ_id": f"{c['vien_dan_id']}@{idx}",
+                    "vien_dan_id": c["vien_dan_id"],
+                    "page_start": pos["page_start"],
+                    "page_end": pos["page_end"],
+                    "norm_raw": norm(c["raw_text"]),
+                    "norm_mention": norm(pos.get("mention_text") or c["raw_text"]),
+                    "num_key": number_key(
+                        pos.get("observed_so_hieu") or c["normalized"].get("so_hieu")
+                    ),
+                    "title": canonical_title(c["normalized"].get("ten_van_ban")),
+                }
+            )
+
+    def score_pair(expected, occ):
+        pages = {span["page"] for span in expected["evidence"]}
+        exact_page = any(occ["page_start"] <= p <= occ["page_end"] for p in pages)
+        near_page = any(
+            abs(p - occ["page_start"]) <= 1 or abs(p - occ["page_end"]) <= 1 for p in pages
+        )
+        if not near_page:
+            return None
+        enorm = norm(expected["raw_text"])
+        if enorm in {occ["norm_mention"], occ["norm_raw"]}:
+            return 0 if exact_page else 3
+        gnum = gold_number(expected["raw_text"])
+        if gnum and occ["num_key"] == gnum:
+            return 1 if exact_page else 4
+        if not gnum and not occ["num_key"]:
+            gtitle = gold_title(expected["raw_text"])
+            if gtitle and occ["title"] and gtitle == occ["title"]:
+                return 2 if exact_page else 5
+        return None
+
+    expected = gold["citations"]
+    edges = []
+    for ei, row in enumerate(expected):
+        for oi, occ in enumerate(occurrences):
+            tier = score_pair(row, occ)
+            if tier is not None:
+                edges.append((tier, ei, oi))
+    edges.sort()
+    used_e, used_o = set(), set()
+    assigned: dict[int, dict] = {}
+    for _, ei, oi in edges:
+        if ei not in used_e and oi not in used_o:
+            used_e.add(ei)
+            used_o.add(oi)
+            assigned[ei] = occurrences[oi]
+
+    results = []
+    for ei, row in enumerate(expected):
+        occ = assigned.get(ei)
+        finding = findings.get(occ["vien_dan_id"]) if occ else None
+        result = compare(
+            row["citation_id"],
+            row["status"],
+            finding["status"] if finding else NO_PREDICTION,
+        )
+        result["occurrence_matched"] = occ is not None
         results.append(result)
     return results
 
@@ -199,14 +308,21 @@ def score_case(db, receipt, gold, prediction, reports, k):
     return {
         "C02_known_scalar_subset": c02,
         "C05_scope_status": [
-            compare(key, row["scope_status"], scope.get(key, {}).get("scope_status", NO_PREDICTION))
+            compare(
+                key,
+                row["scope_status"],
+                scope.get(key, {}).get("scope_status", NO_PREDICTION),
+            )
             for key, row in expected_scope.items()
         ],
         "C05_applicability_and_version": [
             compare(
                 key,
                 [row["applicability_status"], row["requirement_version_id"]],
-                [scope[key]["applicability_status"], scope[key]["requirement_version_id"]]
+                [
+                    scope[key]["applicability_status"],
+                    scope[key]["requirement_version_id"],
+                ]
                 if key in scope
                 else NO_PREDICTION,
             )
@@ -216,6 +332,7 @@ def score_case(db, receipt, gold, prediction, reports, k):
         "C07_assessed": c07,
         "C08_assessed": c08,
         "C09_occurrences": c09_occurrences(gold, prediction),
+        "C09_aligned_occurrences": c09_aligned_occurrences(gold, prediction),
         "C13_integrity": checks,
         "runtime_diagnostics": dict(
             Counter(r["code"] for r in result["diagnostics"] if "code" in r)
@@ -241,8 +358,15 @@ def classification(rows, labels):
             "f1": 2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else 0,
         }
     supported = [row["f1"] for row in per_class.values() if row["support"]]
+    total = len(rows)
+    micro_f1 = sum(row["tp"] for row in per_class.values()) / total if total else 0
+    weighted_f1 = (
+        sum(row["f1"] * row["support"] for row in per_class.values()) / total if total else 0
+    )
     return {
         "macro_f1": statistics.mean(supported) if supported else None,
+        "micro_f1": micro_f1,
+        "weighted_f1": weighted_f1,
         "per_class": per_class,
         "matrix": {g: {p: matrix[g, p] for p in labels + [NO_PREDICTION]} for g in labels},
     }
@@ -251,7 +375,10 @@ def classification(rows, labels):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--gold", required=True, type=Path, help="Extracted R14 TEAM or evaluator package"
+        "--gold",
+        required=True,
+        type=Path,
+        help="Extracted R14 TEAM or evaluator package",
     )
     parser.add_argument("--predictions", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
@@ -286,10 +413,16 @@ def main():
                 continue
             case_id = row["case_id"]
             binding = db.execute(
-                "SELECT split,source_sha256,knowledge_sha256 FROM cases WHERE case_id=?", (case_id,)
+                "SELECT split,source_sha256,knowledge_sha256 FROM cases WHERE case_id=?",
+                (case_id,),
             ).fetchone()
             if (
-                binding != (plan["split"], row["source_sha256"], row["knowledge_snapshot_sha256"])
+                binding
+                != (
+                    plan["split"],
+                    row["source_sha256"],
+                    row["knowledge_snapshot_sha256"],
+                )
                 or row["module_source"] != "MODULES"
             ):
                 raise ValueError(f"Gold/inference binding mismatch: {case_id}")
@@ -302,7 +435,11 @@ def main():
             ):
                 raise ValueError(f"Prediction mismatch: {case_id}")
             gold = read_json(args.gold / "cases" / f"{case_id}.json")
-            if (gold["case_id"], gold["source_sha256"], gold["knowledge_snapshot_sha256"]) != (
+            if (
+                gold["case_id"],
+                gold["source_sha256"],
+                gold["knowledge_snapshot_sha256"],
+            ) != (
                 case_id,
                 binding[1],
                 binding[2],
@@ -325,10 +462,38 @@ def main():
         for key, rows in merged.items()
     }
     if cases:
+        app_rows = merged["C05_applicability_and_version"]
+
+        def pos_app(v):
+            return isinstance(v, (list, tuple)) and v[0] not in {
+                "NOT_APPLICABLE",
+                "UNKNOWN",
+                "OUT_OF_SCOPE",
+            }
+
+        app_tp = sum(1 for r in app_rows if pos_app(r["gold"]) and r["gold"] == r["prediction"])
+        app_fp = sum(
+            1 for r in app_rows if pos_app(r["prediction"]) and r["gold"] != r["prediction"]
+        )
+        app_fn = sum(1 for r in app_rows if pos_app(r["gold"]) and r["gold"] != r["prediction"])
+        app_prec = app_tp / (app_tp + app_fp) if (app_tp + app_fp) else 0.0
+        app_rec = app_tp / (app_tp + app_fn) if (app_tp + app_fn) else 0.0
+        app_f1 = 2 * app_prec * app_rec / (app_prec + app_rec) if (app_prec + app_rec) else 0.0
+        metrics["C05_applicability_and_version"].update(
+            applicable_precision=app_prec,
+            applicable_recall=app_rec,
+            applicable_f1=app_f1,
+        )
         metrics["C07_assessed"].update(classification(merged["C07_assessed"], C07_LABELS))
+        metrics["C08_assessed"].update(classification(merged["C08_assessed"], C08_LABELS))
         matched = [r for r in merged["C09_occurrences"] if r["occurrence_matched"]]
         metrics["C09_occurrences"]["exact_occurrence_pairs"] = len(matched)
         metrics["C09_occurrences"]["status_on_exact_pairs"] = classification(matched, C09_LABELS)
+        aligned = [r for r in merged["C09_aligned_occurrences"] if r["occurrence_matched"]]
+        metrics["C09_aligned_occurrences"]["exact_occurrence_pairs"] = len(aligned)
+        metrics["C09_aligned_occurrences"]["status_on_exact_pairs"] = classification(
+            aligned, C09_LABELS
+        )
         reciprocal_ranks = []
         for case in cases.values():
             queries = defaultdict(int)
@@ -336,10 +501,25 @@ def main():
                 rank = 1 / row["best_rank"] if row["match"] else 0
                 queries[row["target"]] = max(queries[row["target"]], rank)
             reciprocal_ranks.extend(queries.values())
+        witness_rows = merged["C06_strict_witness_hits"]
+        selected_hits = sum(1 for r in witness_rows if r["selected_hit"])
+        scoreable_rows = [r for r in witness_rows if r["has_scoreable_span"]]
+        scoreable_hits_k = sum(1 for r in scoreable_rows if r["match"])
+        queries_with_hit = sum(rank > 0 for rank in reciprocal_ranks)
         metrics["C06_strict_witness_hits"].update(
             k=args.k,
             queries=len(reciprocal_ranks),
-            queries_with_hit=sum(rank > 0 for rank in reciprocal_ranks),
+            queries_with_hit=queries_with_hit,
+            query_recall_at_k=(
+                queries_with_hit / len(reciprocal_ranks) if reciprocal_ranks else None
+            ),
+            selected_witness_hits=selected_hits,
+            selected_witness_recall=(selected_hits / len(witness_rows) if witness_rows else None),
+            scoreable_targets=len(scoreable_rows),
+            scoreable_witness_hits_at_k=scoreable_hits_k,
+            scoreable_witness_recall_at_k=(
+                scoreable_hits_k / len(scoreable_rows) if scoreable_rows else None
+            ),
             mrr_at_k=statistics.mean(reciprocal_ranks) if reciprocal_ranks else None,
         )
     output = {

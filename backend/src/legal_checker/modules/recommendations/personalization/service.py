@@ -116,6 +116,18 @@ class RecommendationPersonalizationService:
             diagnostics=diagnostics,
         )
 
+    def planned_workload(self, recommendations):
+        import json
+
+        if self.options.mode == "off" or self.client is None:
+            return 0, 0
+        eligible = sum(
+            len(json.dumps(build_personalization_payload(rec), ensure_ascii=False))
+            <= self.options.max_input_chars
+            for rec in recommendations
+        )
+        return eligible, min(eligible, self.options.max_calls)
+
     def personalize(
         self,
         context: Context,

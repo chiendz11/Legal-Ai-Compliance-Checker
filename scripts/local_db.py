@@ -39,6 +39,10 @@ def main() -> None:
     update.add_argument("--dry-run", action="store_true", help="Plan in a rolled-back transaction")
     commands.add_parser("check", help="Show record counts and sample case IDs")
     commands.add_parser("align-runtime", help="Create additive TEAM catalog revision for runtime")
+    commands.add_parser(
+        "apply-r15",
+        help="Create additive R15 legal catalog revision (closes expired statutes & adds 2005-2026 refs)",
+    )
     defaults = commands.add_parser(
         "align-content-defaults", help="Create source-checked Civil Code default-rule revision"
     )
@@ -49,6 +53,13 @@ def main() -> None:
     )
     if args.command == "align-runtime":
         from legal_checker.modules.legal_knowledge.runtime_alignment import (
+            apply_revision,
+        )
+
+        print(json.dumps(apply_revision(args.database_url), indent=2))
+        return
+    if args.command == "apply-r15":
+        from legal_checker.modules.legal_knowledge.catalog_r15_revision import (
             apply_revision,
         )
 

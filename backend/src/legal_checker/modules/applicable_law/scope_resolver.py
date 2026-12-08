@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Literal, Protocol
 
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
@@ -34,29 +35,32 @@ _BUSINESS_SALE = (
     {"field": "BEN_BAN.la_chu_the_kinh_doanh", "op": "EQ", "value": "CO"},
     {"field": "che_do_giao_dich", "op": "EQ", "value": "KINH_DOANH_BDS"},
 )
+_HOUSING_DEVELOPER_NEW_BUILD = (
+    {"field": "ben_ban_la_chu_dau_tu", "op": "EQ", "value": "CO"},
+    {"field": "la_nha_xay_moi", "op": "EQ", "value": "CO"},
+)
 _FUTURE_COMMERCIAL_SALE = (
     *_BUSINESS_SALE,
     {"field": "tinh_trang_tai_san", "op": "EQ", "value": "HINH_THANH_TRONG_TUONG_LAI"},
     {"field": "la_nha_o_xa_hoi", "op": "EQ", "value": "KHONG"},
 )
 DEFAULT_PARTY_CAPACITY_CHECKS: dict[str, tuple[dict[str, Any], ...]] = {
-    "NHAO": (
-        {"field": "ben_ban_la_chu_dau_tu", "op": "EQ", "value": "CO"},
-        {"field": "la_nha_xay_moi", "op": "EQ", "value": "CO"},
-    ),
+    "NHAO": _HOUSING_DEVELOPER_NEW_BUILD,
     "KDBDS": _BUSINESS_SALE,
-    # The catalog's own scope text for these groups: the model contract (Mẫu Ia) and the
+    # The catalog's own scope text for these groups: the model contract (Mẫu Ia/01) and the
     # real-estate-business decree bind "chủ đầu tư/doanh nghiệp BĐS" selling in a business
-    # transaction, not a civil resale; evidenced social housing is excluded separately.
-    "MAU_CAN_HO": _BUSINESS_SALE,
+    # transaction (or a developer selling a newly built apartment), not a civil resale;
+    # evidenced social housing is excluded separately.
+    "MAU_CAN_HO": ({"any": [{"all": _BUSINESS_SALE}, {"all": _HOUSING_DEVELOPER_NEW_BUILD}]},),
     "ND_KDBDS": _BUSINESS_SALE,
     # Maintenance-account amendment to the housing law: the same parties as NHAO.
-    "VBPL012": (
-        {"field": "ben_ban_la_chu_dau_tu", "op": "EQ", "value": "CO"},
-        {"field": "la_nha_xay_moi", "op": "EQ", "value": "CO"},
-    ),
+    "VBPL012": _HOUSING_DEVELOPER_NEW_BUILD,
     "FAM_PRE_CERT_CAP": _FUTURE_COMMERCIAL_SALE,
     "FAM_PRE_HANDOVER_CAP": _FUTURE_COMMERCIAL_SALE,
+    "FAM_MAINTENANCE_ACCOUNT": (
+        {"field": "ben_ban_la_chu_dau_tu", "op": "EQ", "value": "CO"},
+        {"field": "ben_mua_la_ca_nhan", "op": "EQ", "value": "CO"},
+    ),
 }
 # Team policy: commercial-housing payment/content families. FAM_FIRST_PAYMENT_CAP states the
 # exclusion in the catalog (la_nha_o_xa_hoi=false, NOXH needs a separate checklist); sibling
@@ -70,6 +74,12 @@ DEFAULT_COMMERCIAL_ONLY_REQUIREMENTS = frozenset(
         "FAM_PRE_HANDOVER_CAP",
     }
 )
+_POST_2024_SOCIAL_HOUSING_EXCLUDED_GROUPS = frozenset({"MAU_CAN_HO", "ND_KDBDS"})
+_POST_2024_SOCIAL_HOUSING_EXCLUDED_FAMILIES = frozenset(
+    {"FAM_WARRANTY_RESPONSIBILITY", "FAM_WARRANTY_SCOPE"}
+)
+_SOCIAL_HOUSING_MAINTENANCE_EXCEPTION = "FAM_MAINTENANCE_ACCOUNT"
+_LAW_2024_CUTOFF = date(2024, 8, 1)
 
 
 class ScopeResolver(Protocol):
@@ -179,10 +189,16 @@ def get_field(profile: ContractProfile, name: str) -> FieldValue:
                 or (
                     f.trang_thai not in {"EXTRACTED", "VERIFIED", "HUMAN_VERIFIED"}
                     and not (
-                        name == "co_thoa_thuan_trong_tai"
-                        and value is False
-                        and f.trang_thai == "DERIVED_REVIEW_PENDING"
-                        and f.phuong_phap == "COMPLETE_DRAFT_COURT_ONLY_V1"
+                        (
+                            name == "co_thoa_thuan_trong_tai"
+                            and value is False
+                            and f.trang_thai == "DERIVED_REVIEW_PENDING"
+                            and f.phuong_phap == "COMPLETE_DRAFT_COURT_ONLY_V1"
+                        )
+                        or (
+                            f.trang_thai == "DERIVED_REVIEW_PENDING"
+                            and str(f.phuong_phap or "").startswith("GROUNDED_LLM_")
+                        )
                     )
                 )
                 for f in facts
@@ -236,6 +252,24 @@ def evaluate_check(
             None if status == "UNKNOWN" else status == "MATCH",
             tuple(dict.fromkeys(e for c in options for e in c.evidence)),
             "; ".join(c.note for c in options if c.note) or None,
+        )
+    if "all" in condition:
+        # Nested conjunction inside a clause's `any`, evaluated with three-valued AND.
+        parts = [
+            evaluate_check(item, profile, contract_types, require_evidence)
+            for item in condition["all"]
+        ]
+        status = kleene_and(
+            "UNKNOWN" if c.result is None else ("MATCH" if c.result else "NO_MATCH") for c in parts
+        )
+        return Check(
+            "all(" + ",".join(dict.fromkeys(c.field for c in parts)) + ")",
+            "ALL",
+            [c.expected for c in parts],
+            [c.actual for c in parts],
+            None if status == "UNKNOWN" else status == "MATCH",
+            tuple(dict.fromkeys(e for c in parts for e in c.evidence)),
+            "; ".join(c.note for c in parts if c.note) or None,
         )
     name, op = condition["field"], condition["op"]
     expected = normalize(condition["value"])
@@ -400,7 +434,20 @@ class CatalogScopeResolver:
             status, by_group = combine_clauses(mode, clauses) if clauses else ("UNKNOWN", {})
             scope_reason = reason(status, clauses, by_group)
             exclusion = None
-            if requirement_id in self.commercial_only_requirements:
+            clause_groups = {row.nhom_phien_ban for row in clauses}
+            post_2024_social_excluded = (
+                requirement_id != _SOCIAL_HOUSING_MAINTENANCE_EXCEPTION
+                and profile.profile.ngay_giao_ket is not None
+                and profile.profile.ngay_giao_ket >= _LAW_2024_CUTOFF
+                and (
+                    (
+                        bool(clause_groups)
+                        and clause_groups <= _POST_2024_SOCIAL_HOUSING_EXCLUDED_GROUPS
+                    )
+                    or requirement_id in _POST_2024_SOCIAL_HOUSING_EXCLUDED_FAMILIES
+                )
+            )
+            if requirement_id in self.commercial_only_requirements or post_2024_social_excluded:
                 social = get_field(profile, "la_nha_o_xa_hoi")
                 if social.value == "CO" and social.evidence:
                     exclusion = {

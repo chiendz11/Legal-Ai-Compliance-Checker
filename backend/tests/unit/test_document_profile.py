@@ -416,3 +416,147 @@ def test_justified_pdf_account_label_and_wrapped_value_preserve_literal_evidence
         "CÔNG TY TNHH MỘT THÀNH VIÊN XÂY DỰNG VÀ KINH DOANH NHÀ MÔ PHỎNG - kinh phí bảo trì"
     )
     _validate(chunks, profile)
+
+
+def test_full_header_seller_name_overrides_abbreviated_appendix_label():
+    from legal_checker.modules.documents.chunker import chunk_document
+    from legal_checker.modules.documents.parser import DocumentPage, DocumentText
+    from legal_checker.modules.documents.profile_extractor import extract_profile
+
+    body = (
+        "Bên A: BÊN BÁN NHÀ Ở (sau đây gọi tắt là Bên Bán):\n"
+        "Công ty Cổ phần Thương mại Du Lịch Vũng Tàu - Sài Gòn\n"
+    )
+    appendix = "PHỤ LỤC 01\nTên bên bán: CÔNG TY CỔ PHẦN TM – DL\n"
+    doc = DocumentText(
+        "a" * 64,
+        (DocumentPage(1, body, "TEXT", True), DocumentPage(2, appendix, "TEXT", True)),
+    )
+    chunks = chunk_document(doc, hop_dong_id=HD, version="v")
+    profile = extract_profile(chunks, hop_dong_id=HD, version="v")
+    facts = _facts(profile)
+    assert (
+        facts["ten_ben_ban"].gia_tri_chuan_json
+        == "Công ty Cổ phần Thương mại Du Lịch Vũng Tàu - Sài Gòn"
+    )
+    assert [s.ten_chu_the for s in profile.subjects if s.vai_tro == "BEN_BAN"] == [
+        "Công ty Cổ phần Thương mại Du Lịch Vũng Tàu - Sài Gòn"
+    ]
+
+    different_doc = DocumentText(
+        "a" * 64,
+        (
+            DocumentPage(1, body, "TEXT", True),
+            DocumentPage(2, "PHỤ LỤC 01\nTên bên bán: CÔNG TY TNHH ABC KHÁC\n", "TEXT", True),
+        ),
+    )
+    diff_chunks = chunk_document(different_doc, hop_dong_id=HD, version="v")
+    diff_profile = extract_profile(diff_chunks, hop_dong_id=HD, version="v")
+    assert _facts(diff_profile)["ten_ben_ban"].gia_tri_chuan_json == "CÔNG TY TNHH ABC KHÁC"
+
+
+def test_complete_draft_court_only_clause_covers_court_dispatch_variants():
+    from legal_checker.modules.documents.chunker import chunk_document
+    from legal_checker.modules.documents.parser import DocumentPage, DocumentText
+    from legal_checker.modules.documents.profile_extractor import extract_profile
+
+    for text in (
+        "Điều 18. Nếu không thương lượng được, một trong Các Bên có quyền đưa tranh chấp ra "
+        "tòa án có thẩm quyền để giải quyết.",
+        "Điều 18. Một trong hai bên có quyền yêu cầu Tòa án nhân dân có thẩm quyền giải quyết.",
+    ):
+        doc = DocumentText("a" * 64, (DocumentPage(1, text, "TEXT", True),))
+        chunks = chunk_document(doc, hop_dong_id=HD, version="v")
+        complete = extract_profile(chunks, hop_dong_id=HD, version="v", complete_draft_source=True)
+        assert complete.profile.co_thoa_thuan_trong_tai is False
+        fact = _facts(complete)["profile.co_thoa_thuan_trong_tai"]
+        assert fact.phuong_phap == "COMPLETE_DRAFT_COURT_ONLY_V1"
+
+        incomplete = extract_profile(
+            chunks, hop_dong_id=HD, version="v", complete_draft_source=False
+        )
+        assert incomplete.profile.co_thoa_thuan_trong_tai is None
+
+    arb = DocumentText(
+        "a" * 64,
+        (
+            DocumentPage(
+                1,
+                "Một trong hai bên có quyền yêu cầu Tòa án nhân dân giải quyết hoặc trọng tài.",
+                "TEXT",
+                True,
+            ),
+        ),
+    )
+    arb_chunks = chunk_document(arb, hop_dong_id=HD, version="v")
+    arb_profile = extract_profile(
+        arb_chunks, hop_dong_id=HD, version="v", complete_draft_source=True
+    )
+    assert arb_profile.profile.co_thoa_thuan_trong_tai is None
+
+
+def test_profile_extractor_handles_multiline_keywords_placeholders_and_house_rules():
+    doc = DocumentText(
+        "a" * 64,
+        (
+            DocumentPage(
+                1,
+                "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ\n"
+                "Căn cứ luật kinh\ndoanh bất động sản số 29/2023/QH15.\n"
+                "Địa chỉ bên bán: [●]\n"
+                "Địa chỉ bên bán: [Địa chỉ bên bán]\n"
+                "Địa chỉ bên bán: Số 185 Đường Mô Phỏng, Hà Nội\n"
+                "Địa chỉ bên mua: [Chưa điền]\n"
+                "ĐIỀU 2. ĐẶC ĐIỂM NHÀ Ở\n"
+                "Mua bán nhà ở hình thành trong tương\nlai theo quy định.\n"
+                "Ngày Chủ đầu tư ban hành nội quy quản lý sử dụng nhà chung cư.\n",
+                "TEXT",
+                True,
+            ),
+        ),
+    )
+    chunks = chunk_document(doc, hop_dong_id=HD, version="v")
+    profile = extract_profile(chunks, hop_dong_id=HD, version="v")
+    facts = _facts(profile)
+    assert profile.profile.tinh_trang_tai_san == "HINH_THANH_TRONG_TUONG_LAI"
+    assert profile.profile.che_do_giao_dich is None  # no seller entity extracted here
+    assert facts["dia_chi_ben_ban"].trang_thai == "EXTRACTED"
+    assert facts["dia_chi_ben_ban"].gia_tri_chuan_json == "Số 185 Đường Mô Phỏng, Hà Nội"
+    assert "dia_chi_ben_mua" not in facts
+    assert profile.profile.ben_ban_la_chu_dau_tu is None
+    # Verify real-estate law regex works with newline + seller
+    doc_with_seller = DocumentText(
+        "a" * 64,
+        (
+            DocumentPage(
+                1,
+                "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ\n"
+                "Căn cứ luật kinh\ndoanh bất động sản số 29/2023/QH15.\n"
+                "Tên bên bán: CÔNG TY CỔ PHẦN MÔ PHỎNG\n",
+                "TEXT",
+                True,
+            ),
+        ),
+    )
+    seller_chunks = chunk_document(doc_with_seller, hop_dong_id=HD, version="v")
+    seller_profile = extract_profile(seller_chunks, hop_dong_id=HD, version="v")
+    assert seller_profile.profile.che_do_giao_dich == "KINH_DOANH_BDS"
+    assert seller_profile.profile.ben_ban_la_chu_dau_tu is None
+    # Corporate seller + apartment SPA + investor house rules -> ben_ban_la_chu_dau_tu=True
+    doc_investor_house_rules = DocumentText(
+        "a" * 64,
+        (
+            DocumentPage(
+                1,
+                "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ\n"
+                "Tên bên bán: CÔNG TY CỔ PHẦN MÔ PHỎNG\n"
+                "Ngày Chủ đầu tư ban hành nội quy quản lý sử dụng nhà chung cư.\n",
+                "TEXT",
+                True,
+            ),
+        ),
+    )
+    investor_chunks = chunk_document(doc_investor_house_rules, hop_dong_id=HD, version="v")
+    investor_profile = extract_profile(investor_chunks, hop_dong_id=HD, version="v")
+    assert investor_profile.profile.ben_ban_la_ca_nhan is False
+    assert investor_profile.profile.ben_ban_la_chu_dau_tu is True

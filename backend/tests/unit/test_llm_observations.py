@@ -717,6 +717,32 @@ def test_a_blank_template_field_never_supports_a_finding(reasoning_case, blank):
     assert batch.observations[0].proposed_finding == "UNKNOWN"
 
 
+def test_violated_clause_beside_template_blank_is_not_suppressed(reasoning_case):
+    knowledge, data = reasoning_case
+    text = "Bên Bán có quyền cắt điện, nước nếu Bên Mua chậm thanh toán quá .... ngày."
+    data["payload"]["chunks"][0]["noi_dung"] = text
+    proposal = semantic(data, proposed_finding="VIOLATED") | {
+        "evidence": [{"doan_id": "CHUNK_1", "trich_dan": text, "ky_tu_bat_dau": 0}]
+    }
+    data["payload"]["observations"] = []
+    batch = LLMObservationProvider(FakeClient([proposal])).analyze(
+        ReasoningRequest.model_validate(data), knowledge
+    )
+    assert batch.analyses[0].error_code is None
+    assert batch.analyses[0].observation_proposal.proposed_finding == "VIOLATED"
+
+
+@pytest.mark.parametrize("value,expected", [(None, 1), ("1", 1), ("2", 2)])
+def test_agreement_defaults_to_single_pass_unless_configured(monkeypatch, value, expected):
+    from legal_checker.core.config import Settings
+
+    if value is None:
+        monkeypatch.delenv("ASSESSMENT_LLM_AGREEMENT", raising=False)
+    else:
+        monkeypatch.setenv("ASSESSMENT_LLM_AGREEMENT", value)
+    assert Settings.from_env().assessment_llm_agreement == expected
+
+
 def test_hint_only_criteria_get_no_call_when_hints_are_off(reasoning_case):
     """Nothing could accept the answer (no review, attestation or automatic review)."""
     knowledge, data = reasoning_case
@@ -1173,6 +1199,35 @@ def test_batch_accepts_compacted_source_but_rejects_foreign_quote_ids(reasoning_
             request.payload.chunks[0].noi_dung[evidence.ky_tu_bat_dau : evidence.ky_tu_ket_thuc]
             == evidence.trich_dan
         )
+
+
+def test_proposal_schema_enforces_openai_strict_required_fields_and_nullable_quote_id(
+    reasoning_case,
+):
+    from legal_checker.modules.compliance.llm_observations import _proposal_schema
+
+    _, data = reasoning_case
+    request = ReasoningRequest.model_validate(data)
+    chunk = request.payload.chunks[0]
+    chunk.noi_dung = "Một dòng điều khoản hợp đồng đủ dài để tạo quote ID hợp lệ.\n"
+    pkg = {"criterion": {"tieu_chi_id": "CRITERION_1"}, "external_registry_metadata_only": []}
+
+    empty_schema = _proposal_schema(pkg, {})
+    empty_pq = empty_schema["$defs"]["ProposedQuote"]
+    assert set(empty_pq["required"]) == set(empty_pq["properties"].keys())
+    assert "quote_id" in empty_pq["required"]
+    assert empty_pq["properties"]["quote_id"]["anyOf"] == [{"type": "null"}]
+    assert "default" not in empty_pq["properties"]["quote_id"]
+
+    pop_schema = _proposal_schema(pkg, {chunk.doan_id: chunk})
+    pop_pq = pop_schema["$defs"]["ProposedQuote"]
+    assert set(pop_pq["required"]) == set(pop_pq["properties"].keys())
+    assert "quote_id" in pop_pq["required"]
+    assert {"type": "null"} in pop_pq["properties"]["quote_id"]["anyOf"]
+    assert any(
+        entry.get("type") == "string" and entry.get("enum") == ["Q1"]
+        for entry in pop_pq["properties"]["quote_id"]["anyOf"]
+    )
 
 
 def test_no_requested_criterion_still_returns_records(reasoning_case):

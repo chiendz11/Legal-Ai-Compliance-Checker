@@ -196,12 +196,33 @@ class CatalogTemporalResolver:
             details["version"] = (
                 f"{marker_type} date unknown; another marker is not used as a substitute"
             )
+        elif (
+            (not any(in_force(v, day) for v in candidates))
+            and all(
+                (end := as_date(v.get("hieu_luc_den"))) is not None and day >= end
+                for v in candidates
+            )
+            and (
+                all(p.grandfathering == "NONE" for p in policies)
+                or (
+                    profile.profile.la_nha_o_xa_hoi is True
+                    and len(family_versions) == len(candidates)
+                )
+            )
+        ):
+            applicability = "NOT_APPLICABLE"
+            ends = [as_date(v.get("hieu_luc_den")) for v in candidates]
+            details["version"] = (
+                f"requirement expired on {max(e for e in ends if e is not None)}, "
+                f"before {day}; not in force"
+            )
         elif policy_issue:
             details["version"] = policy_issue
         else:
             active = [v for v in candidates if in_force(v, basis_day)]
             confirmed = [v for v in active if group_of(v) == "MATCH"]
             starts = [as_date(v.get("hieu_luc_tu")) for v in candidates]
+            ends = [as_date(v.get("hieu_luc_den")) for v in candidates]
             if len(active) == 1 or (len(confirmed) == 1 and not policies):
                 version = active[0] if len(active) == 1 else confirmed[0]
                 version_status = "RESOLVED"
@@ -226,6 +247,12 @@ class CatalogTemporalResolver:
                         f"Article 83(5): signing/event date {day}; grandfathered regime "
                         f"selected at {basis_day}; no substitute for performance evidence"
                     )
+            elif not active and all(e is not None and day >= e for e in ends):
+                applicability = "NOT_APPLICABLE"
+                details["version"] = (
+                    f"requirement expired on {max(e for e in ends if e is not None)}, "
+                    f"before {day}; not in force"
+                )
             elif not active and all(s is not None and day < s for s in starts):
                 if len(family_versions) == 1:
                     # The family's only version introduced the requirement: it did not exist yet.

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from legal_checker.shared.contracts.common import Context
+from legal_checker.shared.llm import orchestration
 from legal_checker.shared.llm.audit import LlmAuditSink, audit_llm_call
 from legal_checker.shared.llm.types import LlmClientError, LlmResponse
 
@@ -71,7 +72,7 @@ class OllamaComplianceClient:
     def _request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict:
         try:
             with httpx.Client(
-                timeout=self.settings.timeout_seconds,
+                timeout=orchestration.timeout(self.settings.timeout_seconds, path, LlmClientError),
                 trust_env=False,
                 follow_redirects=False,
                 transport=self.transport,
@@ -79,6 +80,7 @@ class OllamaComplianceClient:
                 with client.stream(
                     method, self.settings.base_url.rstrip("/") + path, json=payload
                 ) as response:
+                    orchestration.observe_http(response, LlmClientError)
                     response.raise_for_status()
                     data = bytearray()
                     for part in response.iter_bytes():
@@ -91,6 +93,12 @@ class OllamaComplianceClient:
             return value
         except LlmClientError:
             raise
+        except httpx.ConnectTimeout:
+            raise orchestration.connect_failure(LlmClientError("TIMEOUT", retryable=True)) from None
+        except httpx.ConnectError:
+            raise orchestration.connect_failure(
+                LlmClientError("CONNECTION_ERROR", retryable=True)
+            ) from None
         except httpx.TimeoutException:
             raise LlmClientError("TIMEOUT", retryable=True) from None
         except httpx.HTTPError:
@@ -119,6 +127,7 @@ class OllamaComplianceClient:
             self._digest = row["digest"]
         return self._digest
 
+    @orchestration.retry_connect
     def complete(
         self,
         context: Context,
@@ -152,18 +161,30 @@ class OllamaComplianceClient:
                     "num_thread": self.settings.threads,
                 },
             }
-            with audit_llm_call(
-                self.audit_sink,
-                context=context,
-                module="COMPLIANCE",
-                provider="OLLAMA_LOCAL",
-                model_version=model_version,
-                prompt_version=prompt_version,
-                schema_version=schema_version,
-                input_payload=body,
-            ) as call:
+            with (
+                orchestration.admit(
+                    body,
+                    module="COMPLIANCE",
+                    model_version=model_version,
+                    prompt_version=prompt_version,
+                    error=LlmClientError,
+                ),
+                audit_llm_call(
+                    self.audit_sink,
+                    context=context,
+                    module="COMPLIANCE",
+                    provider="OLLAMA_LOCAL",
+                    model_version=model_version,
+                    prompt_version=prompt_version,
+                    schema_version=schema_version,
+                    input_payload=body,
+                    attempt=orchestration.audit_attempt(),
+                ) as call,
+            ):
+                orchestration.bind_audit(call)
                 try:
                     response = self._request("POST", "/api/chat", body)
+                    orchestration.observe_native(response, schema, LlmClientError)
                     if response.get("done") is not True or response.get("done_reason") != "stop":
                         raise LlmClientError("INCOMPLETE_RESPONSE")
                     if response.get("model") != self.settings.model:

@@ -92,6 +92,30 @@ def llm_client_factory(settings: Settings):
             )
 
         return build_ollama
+    if settings.assessment_llm == "gemini":
+
+        def build_gemini():
+            from legal_checker.shared.llm.config import GeminiFallbackSettings
+            from legal_checker.shared.llm.fallback import FallbackModelLlmClient
+
+            return FallbackModelLlmClient.from_gemini_settings(
+                GeminiFallbackSettings.from_env(),
+                PostgresLlmAuditSink(settings.database_url),
+            )
+
+        return build_gemini
+    if settings.assessment_llm == "hybrid_cloud":
+
+        def build_hybrid():
+            from legal_checker.shared.llm.config import HybridCloudFallbackSettings
+            from legal_checker.shared.llm.fallback import FallbackModelLlmClient
+
+            return FallbackModelLlmClient.from_hybrid_settings(
+                HybridCloudFallbackSettings.from_env(escalation=False),
+                PostgresLlmAuditSink(settings.database_url),
+            )
+
+        return build_hybrid
     if settings.assessment_llm not in {"openai", "groq"}:
         raise ValueError(f"Unknown ASSESSMENT_LLM={settings.assessment_llm!r}")
 
@@ -104,6 +128,52 @@ def llm_client_factory(settings: Settings):
         )
 
     return build
+
+
+def escalation_llm_client_factory(settings: Settings):
+    """Optional Tier-2 client for complex PROHIBITED_CLAUSE / consistency checks."""
+    if settings.assessment_llm == "gemini":
+        from legal_checker.shared.llm.config import GeminiFallbackSettings
+        from legal_checker.shared.llm.fallback import FallbackModelLlmClient
+
+        esc_settings = GeminiFallbackSettings.from_escalation_env()
+        if esc_settings is None:
+            return None
+        return lambda: FallbackModelLlmClient.from_gemini_settings(
+            esc_settings,
+            PostgresLlmAuditSink(settings.database_url),
+        )
+    if settings.assessment_llm == "hybrid_cloud":
+        from legal_checker.shared.llm.config import HybridCloudFallbackSettings
+        from legal_checker.shared.llm.fallback import FallbackModelLlmClient
+
+        esc_settings = HybridCloudFallbackSettings.from_env(escalation=True)
+        return lambda: FallbackModelLlmClient.from_hybrid_settings(
+            esc_settings,
+            PostgresLlmAuditSink(settings.database_url),
+        )
+    if settings.assessment_llm != "ollama" or not settings.c07_escalation_ollama_model:
+        return None
+
+    def build_escalation_ollama():
+        from legal_checker.shared.llm.ollama_client import (
+            OllamaComplianceClient,
+            OllamaComplianceSettings,
+        )
+
+        return OllamaComplianceClient(
+            OllamaComplianceSettings(
+                base_url=settings.c07_ollama_url,
+                model=settings.c07_escalation_ollama_model,
+                timeout_seconds=max(settings.c07_llm_timeout_seconds, 240.0),
+                context_tokens=settings.c07_escalation_context_tokens,
+                max_output_tokens=settings.c07_escalation_output_tokens,
+                threads=settings.c07_ollama_num_threads,
+            ),
+            PostgresLlmAuditSink(settings.database_url),
+        )
+
+    return build_escalation_ollama
 
 
 def document_semantic_extractor(settings: Settings):
@@ -238,6 +308,7 @@ def module_source(
             upload_dir=settings.upload_dir,
             source_cache_dir=settings.source_cache_dir,
             llm_client_factory=llm_client_factory(settings),
+            escalation_llm_client_factory=escalation_llm_client_factory(settings),
             llm_max_calls=settings.assessment_llm_max_calls,
             llm_batch_size=settings.assessment_llm_batch_size,
             llm_max_context_chars=settings.assessment_llm_max_context_chars,
@@ -247,6 +318,12 @@ def module_source(
             external_registry_provider=external_registry_provider,
             document_semantic_extractor=document_semantic_extractor(settings),
             recommendation_personalizer=recommendation_personalizer(settings),
+            retrieval_mode=settings.retrieval_mode,
+            retrieval_cache_dir=settings.retrieval_cache_dir,
+            retrieval_min_rerank_score=settings.retrieval_min_rerank_score,
+            ollama_base_url=(
+                settings.c07_ollama_url if settings.assessment_llm == "ollama" else None
+            ),
             llm_parallel=settings.assessment_llm_parallel,
             llm_agreement=settings.assessment_llm_agreement,
             llm_hints=settings.assessment_llm_hints,
@@ -271,6 +348,15 @@ def build_services(
     external_registry_provider: EvidenceRegistryProvider | None = None,
 ) -> Services:
     """Read PostgreSQL knowledge and persist all run results in the same local DB."""
+    if settings.llm_orchestration and (
+        settings.assessment_llm not in {"ollama", "offline"}
+        or settings.documents_extractor == "hybrid"
+        and settings.documents_llm_provider != "ollama"
+        or settings.c11_personalization not in {"ollama", "off"}
+    ):
+        raise ValueError("The configured LLM orchestration policy supports native Ollama only")
+    if settings.llm_orchestration and settings.assessment_llm_batch_size != 1:
+        raise ValueError("The measured orchestration profile requires semantic batch size one")
     knowledge = Knowledge(settings.database_url, settings.knowledge_snapshot_sha256)
     assessment_store = Store(settings.database_url)
     cases = CaseRepository(settings.database_url)
@@ -296,6 +382,7 @@ def build_services(
         knowledge=knowledge,
         source=source,
         lease=timedelta(seconds=settings.run_lease_seconds),
+        llm_policy=settings.llm_orchestration,
     )
     if settings.assessment_queue == "celery":
         from legal_checker.worker.queues import CeleryQueue

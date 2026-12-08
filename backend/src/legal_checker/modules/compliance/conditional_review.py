@@ -21,8 +21,10 @@ CONDITIONS = {
         False,
     ),
     "TC_PV_DS442_02": (
-        "Có thỏa thuận rõ về chi phí vận chuyển và chi phí liên quan chuyển quyền sở hữu. "
-        "Điều khoản thuế/phí/lệ phí đăng ký sở hữu có thể là thỏa thuận liên quan. "
+        "Có thỏa thuận rõ và ĐẦY ĐỦ cho CẢ chi phí vận chuyển LẪN toàn bộ các loại chi phí "
+        "liên quan chuyển quyền sở hữu (nếu hợp đồng chỉ phân bổ một phần như lệ phí cấp GCN "
+        "hoặc thuế/phí riêng lẻ mà chưa thỏa thuận toàn bộ chi phí vận chuyển và chi phí phát "
+        "sinh khác thì đánh ABSENT để vẫn đối chiếu quy tắc mặc định khoản 2–4 Điều 442). "
         "Không nhầm Điều 442 về chi phí với điều kiện chất lượng tài sản.",
         False,
     ),
@@ -38,6 +40,31 @@ def condition_spec(criterion_id):
     if row is None:
         return None
     return {"policy_id": POLICY, "question": row[0], "applies_when_present": row[1]}
+
+
+def condition_review_notes(criterion_id: str) -> str | None:
+    """Criterion-specific LOCAL_CONDITION guidance injected per criterion (not global prompt)."""
+    return {
+        "TC_PV_DS418_01": (
+            "Nếu batch có điều khoản phạt vi phạm hoặc lãi chậm trả giữa các bên thì PHẢI đánh "
+            "PRESENT kèm candidate_chunk_aliases; chỉ đánh ABSENT khi đã rà kỹ batch và không có."
+        ),
+        "TC_PV_DS418_02": (
+            "Nếu batch có điều khoản phạt vi phạm hoặc lãi chậm trả giữa các bên thì PHẢI đánh "
+            "PRESENT kèm candidate_chunk_aliases; chỉ đánh ABSENT khi đã rà kỹ batch và không có."
+        ),
+        "TC_PV_DS435_02": (
+            "Nếu batch có thỏa thuận địa điểm bàn giao căn hộ cụ thể thì PHẢI đánh PRESENT kèm "
+            "candidate_chunk_aliases; chỉ đánh ABSENT khi đã rà kỹ batch và không có địa điểm "
+            "cụ thể."
+        ),
+        "TC_PV_DS442_02": (
+            "Chỉ đánh PRESENT khi hợp đồng thỏa thuận rõ và ĐẦY ĐỦ cho CẢ chi phí vận chuyển LẪN "
+            "toàn bộ các loại chi phí liên quan chuyển quyền sở hữu; nếu chỉ phân bổ một phần "
+            "(như lệ phí cấp GCN hoặc thuế/phí riêng lẻ) thì đánh ABSENT để vẫn đối chiếu quy tắc "
+            "mặc định khoản 2–4 Điều 442."
+        ),
+    }.get(criterion_id)
 
 
 def condition_result(criterion_id, assessment):
@@ -107,9 +134,10 @@ def interpretation_notes(criterion_id):
             "hoặc niêm yết thực tế là tiêu chí khác, không tự xác nhận từ bản dự thảo."
         ),
         "TC_PV_HYC011_01": (
-            "Điều cấm đòi đúng tình huống bên bán không hoàn thành nghĩa vụ mà bên mua vẫn bị buộc "
-            "thực hiện. Trả tiền đến hạn không phụ thuộc THÔNG BÁO thanh toán, hoặc nghĩa vụ bình "
-            "thường của bên mua, tự nó không phải tình huống bên bán vi phạm."
+            "Đánh giá cả hai chiều: (1) VIOLATED nếu điều khoản buộc bên mua đóng trước nhiều "
+            "tháng phí quản lý/dịch vụ mới được nhận bàn giao hoặc buộc nộp đủ 100% giá bán "
+            "trước khi có GCN trong khi bên bán chưa hoàn thành nghĩa vụ tương ứng; "
+            "(2) SATISFIED nếu chỉ là nghĩa vụ trả tiền đúng hạn thông thường theo tiến độ."
         ),
         "TC_PV_HYC012_01": (
             "Phân biệt chủ thể và hợp đồng: kiểm tra bên BÁN chuyển quyền/nghĩa vụ của hợp đồng "
@@ -136,13 +164,13 @@ def interpretation_notes(criterion_id):
             "trả SATISFIED với missing_conditions=[]."
         ),
         "TC_PV_HYC004_01": (
-            "Chỉ kết luận VIOLATED khi điều khoản loại trừ trách nhiệm của bên bán đối với "
-            "nghĩa vụ do chính bên bán vi phạm hoặc do lỗi của bên bán. Các điều khoản: (1) miễn "
-            "trừ trách nhiệm của bên bán đối với tranh chấp của bên thứ ba phát sinh từ hành vi "
-            "của chính bên mua (trừ trường hợp do lỗi của bên bán), hoặc (2) quy định ban quản "
-            "lý/bên bán mở cửa căn hộ trong tình huống khẩn cấp (cháy nổ, cấp cứu) có lập biên "
-            "bản và chịu trách nhiệm nếu vượt quá phạm vi cần thiết, KHÔNG phải là điều khoản "
-            "loại trừ trách nhiệm trái luật -> trả SATISFIED với missing_conditions=[]."
+            "Đánh giá cả hai chiều: (1) VIOLATED nếu có điều khoản loại trừ/giới hạn trách "
+            "nhiệm của bên bán/quản lý do lỗi của mình hoặc bên thứ ba do mình chỉ định (như "
+            "mặc nhiên coi đã bàn giao khi bên mua vắng mặt, loại trừ bảo hành với mọi bên "
+            "thứ ba bất kể lỗi bên bán/nhà thầu, hoặc miễn mọi bồi thường hư hỏng tài sản/xe "
+            "ngay khi ra khỏi khu vực mà không giữ ngoại lệ lỗi bên trông giữ); "
+            "(2) SATISFIED nếu chỉ miễn trừ tranh chấp do hành vi của chính bên mua (có ngoại "
+            "lệ lỗi bên bán) hoặc mở cửa khẩn cấp có lập biên bản."
         ),
         "TC_PV_HYC017_01": (
             "Trong DRAFT_REVIEW (evaluation_target=CONTRACT_CONTENT), chỉ đánh giá hình thức "
@@ -198,5 +226,12 @@ def interpretation_notes(criterion_id):
             "kể từ khi nhận bàn giao căn hộ), hoặc nếu không có thỏa thuận thì áp dụng quy tắc "
             "mặc định của luật. Khi dự thảo đã có điều khoản thỏa thuận rõ thời điểm bên mua "
             "chịu rủi ro (như từ khi bàn giao căn hộ) thì trả SATISFIED với missing_conditions=[]."
+        ),
+        "TC_PV_DS442_02": (
+            "Theo khoản 2–4 Điều 442 BLDS 2015, hợp đồng có thể chỉ thỏa thuận một phần (như "
+            "phân bổ lệ phí trước bạ, phí cấp GCN cho bên mua và nghĩa vụ tài chính của bên bán "
+            "cho bên bán), còn phần chưa thỏa thuận áp dụng thứ tự mặc định theo luật. Nếu dự "
+            "thảo không chuyển nghĩa vụ tiền sử dụng đất bắt buộc của chủ đầu tư sang người mua "
+            "và phù hợp quy tắc mặc định, trả SATISFIED với missing_conditions=[]."
         ),
     }.get(criterion_id)

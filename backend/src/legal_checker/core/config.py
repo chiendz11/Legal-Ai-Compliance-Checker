@@ -4,6 +4,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from legal_checker.shared.llm.orchestration import DEPLOYMENTS, Policy
+
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 PROJECT_ROOT = BACKEND_ROOT.parent
 DEFAULT_DATABASE_URL = (
@@ -55,13 +57,20 @@ class Settings:
     c07_ollama_num_threads: int = 4
     c07_llm_timeout_seconds: float = 240
     c07_llm_max_output_tokens: int = 3000
+    c07_escalation_ollama_model: str | None = None
+    c07_escalation_context_tokens: int = 14336
+    c07_escalation_output_tokens: int = 2048
+    retrieval_mode: str = "lexical"
+    retrieval_cache_dir: Path = PROJECT_ROOT / "data/private/embedding_cache"
+    retrieval_min_rerank_score: float = 0.15
     # Explicit, hash-bound study sources. None keeps ordinary source-only checks.
     synthetic_scenario_path: Path | None = None
     assessment_full_document_review: bool = True
     # Concurrent C07 requests per run; 1 keeps calls sequential.
     assessment_llm_parallel: int = 4
-    # A decisive AI answer is asked again; the answers must agree to count.
-    assessment_llm_agreement: int = 2
+    # Repeat a decisive AI answer N times and require agreement (1 = ask once; 2 = double-check,
+    # ~2x LLM calls/latency; opt-in when using non-deterministic endpoints without adverse recheck).
+    assessment_llm_agreement: int = 1
     # Also ask the AI about criteria that can never become a finding without a verified
     # fact (conditional, prohibited-clause, performance): its answer is only a hint for the
     # reviewer. Off by default: those calls were about 90% of the cost of a run.
@@ -89,13 +98,25 @@ class Settings:
     auth_mode: str = "off"
     auth_secret: str | None = None
     auth_session_hours: int = 8
+    llm_orchestration: Policy | None = None
 
     @classmethod
     def from_env(cls):
         load_dotenv(PROJECT_ROOT / ".env", override=False)
         cache_dir = _project_path(os.getenv("SOURCE_CACHE_DIR", "data/private/source_cache"))
+        orchestration_path = os.getenv("LLM_ORCHESTRATION_CONFIG")
+        policy = Policy.load(_project_path(orchestration_path)) if orchestration_path else None
+        profile_name = os.getenv("LLM_DEPLOYMENT_PROFILE") or (
+            policy.deployment if policy else None
+        )
+        if profile_name and profile_name not in DEPLOYMENTS:
+            raise ValueError("Unknown LLM_DEPLOYMENT_PROFILE")
+        if policy and profile_name != policy.deployment:
+            raise ValueError("LLM_DEPLOYMENT_PROFILE does not match the orchestration policy")
+        profile = DEPLOYMENTS.get(profile_name)
         return cls(
             database_url=os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL),
+            llm_orchestration=policy,
             knowledge_snapshot_sha256=os.getenv("KNOWLEDGE_SNAPSHOT_SHA256") or None,
             source_cache_dir=cache_dir,
             source_download_timeout_seconds=float(
@@ -105,7 +126,9 @@ class Settings:
             documents_extractor=os.getenv("DOCUMENTS_EXTRACTOR", "rules"),
             documents_llm_provider=os.getenv("DOCUMENTS_LLM_PROVIDER", "ollama"),
             documents_ollama_url=os.getenv("DOCUMENTS_OLLAMA_URL", "http://127.0.0.1:11434"),
-            documents_ollama_model=os.getenv("DOCUMENTS_OLLAMA_MODEL", "qwen3.5:9b-q4_K_M"),
+            documents_ollama_model=os.getenv(
+                "DOCUMENTS_OLLAMA_MODEL", profile.model if profile else "qwen3.5:9b-q4_K_M"
+            ),
             documents_llm_max_calls=int(os.getenv("DOCUMENTS_LLM_MAX_CALLS", "2")),
             documents_llm_timeout_seconds=float(os.getenv("DOCUMENTS_LLM_TIMEOUT_SECONDS", "240")),
             documents_llm_recheck_existing=os.getenv(
@@ -114,10 +137,14 @@ class Settings:
             in {"on", "true", "1"},
             c11_personalization=os.getenv("C11_PERSONALIZATION", "off"),
             c11_ollama_url=os.getenv("C11_OLLAMA_URL", "http://127.0.0.1:11434"),
-            c11_ollama_model=os.getenv("C11_OLLAMA_MODEL", "qwen3.5:9b-q4_K_M"),
+            c11_ollama_model=os.getenv(
+                "C11_OLLAMA_MODEL", profile.model if profile else "qwen3.5:9b-q4_K_M"
+            ),
             c11_llm_timeout_seconds=float(os.getenv("C11_LLM_TIMEOUT_SECONDS", "240")),
             c11_llm_context_tokens=int(os.getenv("C11_LLM_CONTEXT_TOKENS", "4096")),
-            c11_llm_output_tokens=int(os.getenv("C11_LLM_OUTPUT_TOKENS", "512")),
+            c11_llm_output_tokens=int(
+                os.getenv("C11_LLM_OUTPUT_TOKENS", str(profile.c11_output if profile else 512))
+            ),
             c11_llm_num_threads=int(os.getenv("C11_LLM_NUM_THREADS", "4")),
             c11_llm_max_calls=int(os.getenv("C11_LLM_MAX_CALLS", "10")),
             c11_llm_max_input_chars=int(os.getenv("C11_LLM_MAX_INPUT_CHARS", "12000")),
@@ -127,14 +154,47 @@ class Settings:
             assessment_llm_max_calls=int(os.getenv("ASSESSMENT_LLM_MAX_CALLS", "20")),
             assessment_llm_batch_size=int(os.getenv("ASSESSMENT_LLM_BATCH_SIZE", "1")),
             assessment_llm_max_context_chars=int(
-                os.getenv("ASSESSMENT_LLM_MAX_CONTEXT_CHARS", "80000")
+                os.getenv(
+                    "ASSESSMENT_LLM_MAX_CONTEXT_CHARS", str(profile.c07_chars if profile else 80000)
+                )
             ),
             c07_ollama_url=os.getenv("C07_OLLAMA_URL", "http://127.0.0.1:11434"),
-            c07_ollama_model=os.getenv("C07_OLLAMA_MODEL", "qwen3:4b-q4_K_M"),
-            c07_ollama_context_tokens=int(os.getenv("C07_OLLAMA_CONTEXT_TOKENS", "8192")),
+            c07_ollama_model=os.getenv(
+                "C07_OLLAMA_MODEL", profile.model if profile else "qwen3:4b-q4_K_M"
+            ),
+            c07_ollama_context_tokens=int(
+                os.getenv(
+                    "C07_OLLAMA_CONTEXT_TOKENS", str(profile.c07_context if profile else 8192)
+                )
+            ),
             c07_ollama_num_threads=int(os.getenv("C07_OLLAMA_NUM_THREADS", "4")),
-            c07_llm_timeout_seconds=float(os.getenv("C07_LLM_TIMEOUT_SECONDS", "240")),
-            c07_llm_max_output_tokens=int(os.getenv("C07_LLM_MAX_OUTPUT_TOKENS", "3000")),
+            c07_llm_timeout_seconds=float(
+                os.getenv("C07_LLM_TIMEOUT_SECONDS", str(profile.c07_timeout if profile else 240))
+            ),
+            c07_llm_max_output_tokens=int(
+                os.getenv("C07_LLM_MAX_OUTPUT_TOKENS", str(profile.c07_output if profile else 3000))
+            ),
+            c07_escalation_ollama_model=(
+                os.getenv("C07_ESCALATION_OLLAMA_MODEL")
+                or (profile.escalation_model if profile else None)
+            ),
+            c07_escalation_context_tokens=int(
+                os.getenv(
+                    "C07_ESCALATION_CONTEXT_TOKENS",
+                    str(profile.escalation_context if profile else 14336),
+                )
+            ),
+            c07_escalation_output_tokens=int(
+                os.getenv(
+                    "C07_ESCALATION_OUTPUT_TOKENS",
+                    str(profile.escalation_output if profile else 2048),
+                )
+            ),
+            retrieval_mode=os.getenv("RETRIEVAL_MODE", "lexical"),
+            retrieval_cache_dir=_project_path(
+                os.getenv("RETRIEVAL_CACHE_DIR", "data/private/embedding_cache")
+            ),
+            retrieval_min_rerank_score=float(os.getenv("RETRIEVAL_MIN_RERANK_SCORE", "0.15")),
             synthetic_scenario_path=(
                 _project_path(os.environ["SYNTHETIC_SCENARIO_PATH"])
                 if os.getenv("SYNTHETIC_SCENARIO_PATH")
@@ -145,7 +205,7 @@ class Settings:
             ).lower()
             in {"on", "true", "1"},
             assessment_llm_parallel=int(os.getenv("ASSESSMENT_LLM_PARALLEL", "4")),
-            assessment_llm_agreement=int(os.getenv("ASSESSMENT_LLM_AGREEMENT", "2")),
+            assessment_llm_agreement=int(os.getenv("ASSESSMENT_LLM_AGREEMENT", "1")),
             assessment_llm_hints=os.getenv("ASSESSMENT_LLM_HINTS", "off").strip().lower()
             in {"1", "true", "yes", "on"},
             assessment_queue=os.getenv("ASSESSMENT_QUEUE", "inline"),

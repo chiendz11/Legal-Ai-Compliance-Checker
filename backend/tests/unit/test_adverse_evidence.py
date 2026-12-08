@@ -72,3 +72,36 @@ def test_support_check_cannot_approve_backend_gates(reasoning_case):
     assert result.observation.proposed_finding == "UNKNOWN"  # No trusted backend review.
     assert not result.observation.gates.source_verified
     assert len(result.adverse_evidence_review["input_sha256"]) == 64
+
+
+def test_adverse_recheck_receives_surrounding_chunk_context_and_repairs_once(reasoning_case):
+    knowledge, data = reasoning_case
+    client = FakeClient(
+        [
+            semantic(data, proposed_finding="VIOLATED"),
+            {
+                "verdict": "UNCERTAIN",
+                "supporting_quote_ids": [],
+                "explanation": "Cần thêm câu trước để rõ chủ thể.",
+            },
+            semantic(
+                data,
+                proposed_finding="VIOLATED",
+                giai_thich="Đầy đủ chủ thể Bên Bán và hành vi bị cấm.",
+            ),
+            {
+                "verdict": "SUPPORTED",
+                "supporting_quote_ids": ["E1"],
+                "explanation": "Đoạn gốc xác nhận đủ chủ thể và hành vi.",
+            },
+        ]
+    )
+    batch = LLMObservationProvider(
+        client, verify_adverse_evidence=True, repair_invalid_batches=True, max_calls=5
+    ).analyze(ReasoningRequest.model_validate(data), knowledge)
+    assert batch.analyses[0].error_code is None
+    assert len(client.calls) == 4
+    recheck_payload = client.calls[1][1]["payload"]
+    assert "surrounding_chunk_context" in recheck_payload
+    assert "CHUNK_1" in recheck_payload["surrounding_chunk_context"]
+    assert "ADVERSE_EVIDENCE_NOT_SUPPORTED" in client.calls[2][1]["instructions"]

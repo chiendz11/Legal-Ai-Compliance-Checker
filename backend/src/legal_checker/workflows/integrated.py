@@ -5,6 +5,7 @@ modules_di_reference may use frozen DI when bytes are not local, with a distinct
 C07 verification and external source registration are separately injected trust boundaries.
 """
 
+import os
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -32,8 +33,12 @@ from legal_checker.modules.recommendations.personalization.contracts import (
     RecommendationPersonalizer,
 )
 from legal_checker.modules.retrieval.coverage import add_review_candidates
+from legal_checker.modules.retrieval.embedding import release_models, unload_ollama_models
 from legal_checker.modules.retrieval.repository import RetrievalDatasetRepository
-from legal_checker.modules.retrieval.service import LexicalRetrievalService
+from legal_checker.modules.retrieval.service import (
+    LexicalRetrievalService,
+    semantic_retrieval_service,
+)
 from legal_checker.shared.contracts.assessment import AssessmentCase, SourceDocument
 from legal_checker.shared.contracts.common import Context
 from legal_checker.shared.contracts.document_intelligence import DocumentReadCoverage
@@ -42,6 +47,7 @@ from legal_checker.shared.contracts.reasoning import (
     Observation,
     ReasoningRequest,
 )
+from legal_checker.shared.llm import orchestration
 from legal_checker.shared.llm.types import LlmClientError
 from legal_checker.shared.storage.http import SourceIntegrityError, SourceStorageError
 from legal_checker.shared.storage.source import SourceStorage
@@ -50,6 +56,75 @@ from legal_checker.workflows.assessment_workflow import DraftModules
 
 MODULE_SOURCE = "MODULES"
 REFERENCE_DI_SOURCE = "MODULES_DI_REFERENCE"
+
+
+def select_fdr_absent_fallbacks(
+    document_observations,
+    selected_cids: set[str],
+    fdr_decisions: dict[str, dict] | None,
+    knowledge,
+    *,
+    client_configured: bool,
+    escalation_configured: bool = False,
+) -> tuple[dict[str, Observation], dict[str, Observation]]:
+    """Defer FDR ABSENT observations that have selected C06 witnesses to semantic verification."""
+    fdr_absent_predicates = {
+        cid
+        for cid, dec in (fdr_decisions or {}).items()
+        if dec.get("review_target") == "LEGAL_PREDICATE" and dec.get("assessment") == "ABSENT"
+    }
+    prohibited_fallbacks = {}
+    if client_configured or escalation_configured:
+        prohibited_fallbacks = {
+            o.tieu_chi_id: o
+            for o in document_observations
+            if o.proposed_finding == "SATISFIED"
+            and o.tieu_chi_id in selected_cids
+            and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
+        }
+    mandatory_fallbacks = {}
+    if client_configured:
+        mandatory_fallbacks = {
+            o.tieu_chi_id: o
+            for o in document_observations
+            if o.tieu_chi_id in selected_cids
+            and o.tieu_chi_id in fdr_absent_predicates
+            and o.prompt_version != "VISUAL_SOURCE_INSPECTION_20261108"
+            and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra") != "PROHIBITED_CLAUSE"
+        }
+    return prohibited_fallbacks, mandatory_fallbacks
+
+
+def strip_deferred_external_excerpts(verifications, deferred_criterion_ids: set[str]):
+    """Strip FDR ABSENT excerpts from criteria deferred to semantic review while keeping gates."""
+    return [
+        v.model_copy(update={"external_excerpts": []})
+        if v.tieu_chi_id in deferred_criterion_ids
+        else v
+        for v in verifications
+    ]
+
+
+def resolve_fdr_fallback_observation(
+    obs: Observation,
+    *,
+    row_err: str | None,
+    prohibited_fallbacks: dict[str, Observation],
+    mandatory_fallbacks: dict[str, Observation],
+) -> Observation:
+    """Keep grounded semantic findings on deferred FDR criteria; fall back to FDR otherwise."""
+    if obs.tieu_chi_id in prohibited_fallbacks:
+        if row_err is None and obs.proposed_finding in {"VIOLATED", "UNKNOWN"}:
+            return obs
+        return prohibited_fallbacks[obs.tieu_chi_id]
+    if obs.tieu_chi_id in mandatory_fallbacks:
+        if row_err is None and (
+            obs.proposed_finding in {"SATISFIED", "VIOLATED"}
+            or (obs.proposed_finding == "UNKNOWN" and bool(obs.evidence))
+        ):
+            return obs
+        return mandatory_fallbacks[obs.tieu_chi_id]
+    return obs
 
 
 class DocumentIntelligenceUnavailable(LookupError):
@@ -79,6 +154,7 @@ class IntegratedModulesSource:
         upload_dir: Path | None = None,
         source_cache_dir: Path | None = None,
         llm_client_factory: Callable[[], object] | None = None,
+        escalation_llm_client_factory: Callable[[], object] | None = None,
         llm_max_calls: int = 0,
         llm_batch_size: int = 1,
         llm_max_context_chars: int = 80000,
@@ -87,6 +163,10 @@ class IntegratedModulesSource:
         verification_provider: CriterionVerificationProvider | None = None,
         external_registry_provider: EvidenceRegistryProvider | None = None,
         recommendation_personalizer: RecommendationPersonalizer | None = None,
+        retrieval_mode: str = "lexical",
+        retrieval_cache_dir: Path | None = None,
+        retrieval_min_rerank_score: float = 0.25,
+        ollama_base_url: str | None = None,
         llm_parallel: int = 1,
         llm_agreement: int = 1,
         llm_hints: bool = False,
@@ -99,6 +179,7 @@ class IntegratedModulesSource:
         self.upload_dir = upload_dir
         self.source_cache_dir = source_cache_dir
         self.llm_client_factory = llm_client_factory
+        self.escalation_llm_client_factory = escalation_llm_client_factory
         self.llm_max_calls = llm_max_calls
         self.llm_batch_size = llm_batch_size
         self.llm_max_context_chars = llm_max_context_chars
@@ -107,10 +188,53 @@ class IntegratedModulesSource:
         self.verification_provider = verification_provider
         self.external_registry_provider = external_registry_provider
         self.recommendation_personalizer = recommendation_personalizer
+        self.retrieval_mode = retrieval_mode
+        self.retrieval_cache_dir = retrieval_cache_dir
+        self.retrieval_min_rerank_score = retrieval_min_rerank_score
+        self.ollama_base_url = ollama_base_url
+        self.rerank_criterion_ids: set[str] | None = None
         self.llm_parallel = llm_parallel
         self.llm_agreement = llm_agreement
         self.llm_hints = llm_hints
         self.ocr = ocr
+
+    def _build_retrieval_service(self, section_paths, fact_evidence):
+        """Construct configured C06 retrieval service and release GPU weights when non-lexical."""
+        mode = self.retrieval_mode
+        if mode == "lexical":
+            return LexicalRetrievalService(
+                section_paths=section_paths,
+                fact_evidence=fact_evidence,
+                select_k=4,
+                min_term_coverage=0.30,
+                min_relative_score=0.55,
+            )
+        if mode not in {"hybrid", "bm25_rerank", "rerank"}:
+            raise ValueError(f"Unknown RETRIEVAL_MODE={mode!r}")
+        is_rerank = mode in {"bm25_rerank", "rerank"}
+        service = semantic_retrieval_service(
+            section_paths=section_paths,
+            fact_evidence=fact_evidence,
+            cache_dir=self.retrieval_cache_dir,
+            dense=mode in {"hybrid", "rerank"},
+            rerank=is_rerank,
+            select_k=7 if is_rerank else 4,
+            ensure_top_k=2 if is_rerank else 0,
+            min_term_coverage=0.0,
+            min_relative_score=0.55,
+            min_rerank_score=self.retrieval_min_rerank_score,
+            rerank_criterion_ids=self.rerank_criterion_ids,
+        )
+
+        def retrieve(ctx, requirements, chunks, knowledge):
+            unload_ollama_models(self.ollama_base_url)
+            try:
+                return service.retrieve(ctx, requirements, chunks, knowledge)
+            finally:
+                if os.environ.get("LEGAL_CHECKER_KEEP_RETRIEVAL_MODELS") != "1":
+                    release_models()
+
+        return SimpleNamespace(retrieve=retrieve)
 
     def has_local_bytes(self, source: SourceDocument) -> bool:
         """The exact source is on this server, so reading it needs no network."""
@@ -218,6 +342,9 @@ class IntegratedModulesSource:
                 external_registry_provider = None
         repository = RetrievalDatasetRepository(self.database_url)
         client = self.llm_client_factory() if self.llm_client_factory else None
+        escalation_client = (
+            self.escalation_llm_client_factory() if self.escalation_llm_client_factory else None
+        )
         registry_candidates = (
             [
                 ExternalEvidenceRegistration.model_validate(row.model_dump())
@@ -352,17 +479,18 @@ class IntegratedModulesSource:
                         "criterion_ids": sorted(completed_content),
                     }
                 )
+            is_local_ollama = (
+                getattr(getattr(client, "settings", None), "provider", None) == "OLLAMA_LOCAL"
+            )
             if self.full_document_review and client and self.source_cache_dir:
-                is_local_ollama = (
-                    getattr(getattr(client, "settings", None), "provider", None) == "OLLAMA_LOCAL"
-                )
-                fdr_batch_cap = 8000 if is_local_ollama else 24000
+                fdr_batch_cap = 9600 if is_local_ollama else 14000
                 reviewer = FullDocumentReviewer(
                     client,
                     self.source_cache_dir / "evidence",
                     max_batch_chars=min(fdr_batch_cap, max(4000, self.llm_max_context_chars)),
                     max_calls=self.llm_max_calls,
-                    max_criteria_per_call=12,
+                    max_criteria_per_call=8,
+                    prohibited_max_criteria=3 if is_local_ollama else 4,
                 )
                 try:
                     bundle = reviewer.review(
@@ -378,7 +506,7 @@ class IntegratedModulesSource:
                 except LlmClientError as error:
                     diagnostics.append({"module": "C07", "code": error.code})
                     bundle = None
-                prepared["review_cost"] = reviewer.cost
+                prepared["review_cost"] = 0 if orchestration.workload_enabled() else reviewer.cost
                 if bundle:
                     registry.extend(bundle.registrations)
                     updated = {v.tieu_chi_id: v for v in bundle.verifications}
@@ -396,6 +524,112 @@ class IntegratedModulesSource:
                         knowledge,
                         review_sha256=bundle.diagnostic["artifact_sha256"],
                     )
+            if self.full_document_review and client and self.source_cache_dir:
+                from legal_checker.modules.compliance.document_risk_scan import (
+                    DocumentRiskScanner,
+                )
+
+                scanner = DocumentRiskScanner(
+                    client,
+                    self.source_cache_dir / "evidence",
+                    max_batch_chars=min(
+                        9600 if is_local_ollama else 14000,
+                        max(4000, self.llm_max_context_chars),
+                    ),
+                    max_calls=max(1, self.llm_max_calls - prepared.get("review_cost", 0)),
+                )
+                try:
+                    risk_map = scanner.scan(ctx, profile, chunks, read_coverage)
+                except LlmClientError as error:
+                    diagnostics.append({"module": "C07", "code": error.code})
+                    risk_map = None
+                if not orchestration.workload_enabled():
+                    prepared["review_cost"] = prepared.get("review_cost", 0) + scanner.calls
+                if risk_map:
+                    diagnostics.append(risk_map.diagnostic)
+                    risk_candidates, risk_signals = risk_map.match_criteria(
+                        requirements, knowledge, chunks=chunks
+                    )
+                    prepared["document_risk_signals"] = risk_signals
+                    chunk_map_risk = {c.doan_id: c for c in chunks}
+                    trimmed_risk_candidates: dict[tuple[str, str], list[str]] = {}
+                    for (req_id, cid), cand_ids in risk_candidates.items():
+                        sel_ids = {
+                            r.doan_id
+                            for r in retrieval
+                            if r.yeu_cau_ca_id == req_id
+                            and r.tieu_chi_id == cid
+                            and r.duoc_chon
+                            and r.giai_doan == "FINAL"
+                            and r.doan_id in chunk_map_risk
+                        }
+                        room = max(0, 10 - len(sel_ids))
+                        add_ids = [d for d in cand_ids if d in chunk_map_risk and d not in sel_ids][
+                            : min(2, room)
+                        ]
+                        if add_ids:
+                            trimmed_risk_candidates[(req_id, cid)] = add_ids
+                    if trimmed_risk_candidates:
+                        retrieval = add_review_candidates(
+                            ctx,
+                            requirements,
+                            chunks,
+                            retrieval,
+                            trimmed_risk_candidates,
+                            knowledge,
+                            review_sha256=(
+                                read_coverage.source_sha256 if read_coverage else "REFERENCE"
+                            ),
+                            retrieval_version="DOCUMENT_RISK_SCAN_V1",
+                            score_key="document_risk_scan",
+                        )
+            from legal_checker.modules.compliance.consistency_context import (
+                build_consistency_context,
+            )
+
+            consistency_candidates: dict[tuple[str, str], list[str]] = {}
+            chunk_map = {c.doan_id: c for c in chunks}
+            stub_request = ReasoningRequest(
+                **ctx.model_dump(),
+                payload={
+                    "hop_dong_id": profile.hop_dong_id,
+                    "requirements": requirements,
+                    "retrieval": retrieval,
+                    "chunks": chunks,
+                    "external_evidence_registry": registry,
+                },
+            )
+            selected_by_key = {}
+            for r in retrieval:
+                if r.duoc_chon and r.giai_doan == "FINAL" and r.doan_id in chunk_map:
+                    selected_by_key.setdefault((r.yeu_cau_ca_id, r.tieu_chi_id), {})[r.doan_id] = (
+                        chunk_map[r.doan_id]
+                    )
+            for req in requirements:
+                if req.version_status != "RESOLVED" or not req.requirement_version_id:
+                    continue
+                for crit in knowledge.criteria_for(req.requirement_version_id):
+                    cid = crit["tieu_chi_id"]
+                    sel_ids = selected_by_key.get((req.yeu_cau_ca_id, cid), {})
+                    _, _, _, _, extra_ids = build_consistency_context(
+                        stub_request, profile, sel_ids, crit
+                    )
+                    room = max(0, 10 - len(sel_ids))
+                    add_ids = [d for d in extra_ids if d in chunk_map and d not in sel_ids][:room]
+                    if add_ids:
+                        consistency_candidates[(req.yeu_cau_ca_id, cid)] = add_ids
+            if consistency_candidates:
+                retrieval = add_review_candidates(
+                    ctx,
+                    requirements,
+                    chunks,
+                    retrieval,
+                    consistency_candidates,
+                    knowledge,
+                    review_sha256=read_coverage.source_sha256 if read_coverage else "REFERENCE",
+                    retrieval_version="CONSISTENCY_CONTEXT_V1",
+                    score_key="consistency_context",
+                )
             return retrieval
 
         def analyze(ctx, profile, requirements, retrieval, chunks, knowledge):
@@ -453,6 +687,25 @@ class IntegratedModulesSource:
                         "criterion_ids": sorted(visual),
                     }
                 )
+            is_local_ollama = (
+                getattr(getattr(client, "settings", None), "provider", None) == "OLLAMA_LOCAL"
+            )
+            selected_cids = {
+                r.tieu_chi_id for r in retrieval if r.duoc_chon and r.giai_doan == "FINAL"
+            }
+            prohibited_fallbacks, mandatory_fallbacks = select_fdr_absent_fallbacks(
+                document_observations,
+                selected_cids,
+                bundle.decisions if bundle else None,
+                knowledge,
+                client_configured=client is not None,
+                escalation_configured=escalation_client is not None,
+            )
+            deferred_to_semantic = set(prohibited_fallbacks) | set(mandatory_fallbacks)
+            if deferred_to_semantic:
+                document_observations = [
+                    o for o in document_observations if o.tieu_chi_id not in deferred_to_semantic
+                ]
             completed = {v.tieu_chi_id for v in document_observations}
             from legal_checker.modules.compliance.review_scope import OUTSIDE, scope_receipt
 
@@ -516,6 +769,14 @@ class IntegratedModulesSource:
                 - outside_ids
                 - {o.tieu_chi_id for o in deferred}
             )
+            provider_verifications = strip_deferred_external_excerpts(
+                verifications, deferred_to_semantic
+            )
+            escalation_chars = (
+                min(self.llm_max_context_chars, 22500)
+                if is_local_ollama
+                else self.llm_max_context_chars
+            )
             provider = LLMObservationProvider(
                 client=client,
                 max_calls=max(0, self.llm_max_calls - prepared.get("review_cost", 0))
@@ -523,11 +784,19 @@ class IntegratedModulesSource:
                 else 0,
                 automatic_draft_review=True,
                 verify_adverse_evidence=True,
-                verifications=verifications,
+                verifications=provider_verifications,
                 batch_size=self.llm_batch_size,
                 max_context_chars=self.llm_max_context_chars,
                 repair_invalid_batches=True,
                 criterion_ids=sorted(remaining),
+                escalation_client=escalation_client,
+                escalation_max_context_chars=escalation_chars,
+                escalate_all_semantic=(
+                    os.environ.get("C07_ESCALATE_ALL_SEMANTIC", "").strip().lower()
+                    in {"1", "true", "yes", "on"}
+                ),
+                compact_source_view=not is_local_ollama,
+                document_risk_signals=prepared.get("document_risk_signals"),
                 max_parallel_calls=max(1, self.llm_parallel),
                 agreement_calls=max(1, self.llm_agreement),
                 call_unconcludable=self.llm_hints,
@@ -542,33 +811,50 @@ class IntegratedModulesSource:
                 for row in batch.analyses
                 if row.error_code and row.tieu_chi_id in remaining
             )
+            analysis_by_id = {row.tieu_chi_id: row for row in batch.analyses}
+            escalated_observations = []
+            for v in batch.observations:
+                if v.tieu_chi_id not in remaining:
+                    continue
+                row_err = (
+                    analysis_by_id[v.tieu_chi_id].error_code
+                    if v.tieu_chi_id in analysis_by_id
+                    else None
+                )
+                escalated_observations.append(
+                    resolve_fdr_fallback_observation(
+                        v,
+                        row_err=row_err,
+                        prohibited_fallbacks=prohibited_fallbacks,
+                        mandatory_fallbacks=mandatory_fallbacks,
+                    )
+                )
             from legal_checker.modules.compliance.language_check import apply_language_check
 
             # Measured, not judged: decided after the AI so a disagreement is caught.
             return apply_language_check(
                 request,
                 knowledge,
-                document_observations
-                + deferred
-                + [v for v in batch.observations if v.tieu_chi_id in remaining],
+                document_observations + deferred + escalated_observations,
             )
 
         def observe(ctx, profile, requirements, retrieval, chunks, knowledge):
             try:
                 return analyze(ctx, profile, requirements, retrieval, chunks, knowledge)
             finally:
-                close = getattr(client, "close", None)
-                if close:
-                    close()
+                for active in (client, escalation_client):
+                    close = getattr(active, "close", None)
+                    if close:
+                        close()
+                if escalation_client is not None and self.ollama_base_url:
+                    unload_ollama_models(self.ollama_base_url, force=True)
 
         modules = DraftModules(
             intake=SimpleNamespace(register=lambda item: item),
             documents=SimpleNamespace(extract=extract),
             scope=CatalogScopeResolver(),
             temporal=CatalogTemporalResolver(case=case),
-            retrieval=LexicalRetrievalService(
-                section_paths=section_paths, fact_evidence=fact_evidence
-            ),
+            retrieval=self._build_retrieval_service(section_paths, fact_evidence),
             citations=CatalogCitationValidator(),
             observations=SimpleNamespace(observe=observe),
             diagnostics=diagnostics,

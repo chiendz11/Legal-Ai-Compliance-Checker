@@ -13,6 +13,7 @@ _LY_DO = {
     "cần năm/số hiệu hoặc dẫn chiếu cùng tên đến số hiệu rõ ràng trong hợp đồng.",
     "TITLE_YEAR_IDENTITY_UNRESOLVED": "Tên và năm chưa khớp duy nhất một văn bản trong catalog.",
     "NUMBER_YEAR_MISMATCH": "Năm viện dẫn mâu thuẫn với năm trong số hiệu văn bản.",
+    "MALFORMED_DOCUMENT_NUMBER": "Số hiệu văn bản sai định dạng năm ban hành.",
     "NUMBER_NOT_IN_CATALOG": "Số hiệu không có trong danh mục văn bản đã thu thập; chưa xác minh "
     "được, không kết luận là sai.",
     "MULTIPLE_CATALOG_CANDIDATES": "Số hiệu khớp nhiều văn bản trong danh mục; chưa chọn được.",

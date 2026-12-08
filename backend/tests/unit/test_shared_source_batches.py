@@ -119,3 +119,27 @@ def test_single_item_over_joint_limit_does_not_call_provider():
         max_chars=1,
     )
     assert result["C1"].code == "CONTEXT_LIMIT"
+
+
+@pytest.mark.parametrize("aliases", [("C1",), ("C1", "C1"), ("C1", "C3")])
+def test_experimental_cardinality_schema_retains_deterministic_alias_checks(aliases):
+    class Client:
+        def complete(self, context, **kwargs):
+            array = kwargs["schema"]["properties"]["proposals"]
+            assert array["minItems"] == array["maxItems"] == 2
+            assert array["items"]["properties"]["item_id"]["enum"] == ["C1", "C2"]
+            return LlmResponse(
+                json.dumps({"proposals": [{"item_id": alias} for alias in aliases]}),
+                "OFFLINE_TEST",
+            )
+
+    with pytest.raises(LlmClientError, match="INVALID_BATCH_RESPONSE"):
+        complete_batch(
+            Client(),
+            None,
+            [package(), package("C2")],
+            instructions="TEST",
+            prompt_version="TEST",
+            schema_version="TEST",
+            exact_cardinality=True,
+        )

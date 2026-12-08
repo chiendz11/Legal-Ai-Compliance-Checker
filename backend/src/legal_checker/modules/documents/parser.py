@@ -19,9 +19,21 @@ class DocumentPage:
 
 
 @dataclass(frozen=True)
+class DocumentTypography:
+    """Deterministic PDF visual typography & WCAG text-background contrast metrics."""
+
+    body_min_font_size_pt: float
+    median_font_size_pt: float
+    contrast_p05_ratio: float
+    contrast_ok: bool
+    sampled_chars: int
+
+
+@dataclass(frozen=True)
 class DocumentText:
     source_sha256: str
     pages: tuple[DocumentPage, ...]
+    typography: DocumentTypography | None = None
 
 
 class DocumentReader(Protocol):
@@ -182,10 +194,117 @@ def _is_readable(text: str) -> bool:
     return len(visible) >= MIN_READABLE_CHARS and garbled <= MAX_GARBLED_RATIO * len(visible)
 
 
+def _vi_split_glyph_re():
+    import re
+
+    return re.compile(
+        r"(?:\b(?:ch|gh|kh|ng|ngh|nh|ph|qu|th|tr|[bcdfghklmnpqrstvwxzđ])\s+"
+        r"(?:[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]{1,2}"
+        r"[a-zàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]{1,4}|ong|inh|anh)\b"
+        r"|\b\w*[uư]\s+[ơờớởỡợ][a-z]{0,3}\b"
+        r"|\b\w*i\s+[êềếểễệ][a-z]{0,3}\b)",
+        re.IGNORECASE,
+    )
+
+
+def _corruption_score(raw: str, normalized: str) -> int:
+    """Count split glyphs, orphaned combining marks, kerning gaps, and replacement chars."""
+    import re
+
+    return (
+        2 * len(re.findall(r"\s[\u0300-\u036f]", raw))
+        + 2 * normalized.count("\ufffd")
+        + len(_vi_split_glyph_re().findall(normalized))
+        + len(re.findall(r"\bm\s+[23]\b", normalized))
+        + len(re.findall(r"[A-Za-zÀ-ỹ0-9]\s+[,.;:)]", normalized))
+        + len(re.findall(r"[“(]\s+[A-Za-zÀ-ỹ0-9]", normalized))
+    )
+
+
+def _srgb_luminance(color_int: int) -> float:
+    """Compute WCAG 2.1 relative luminance from a 24-bit 0xRRGGBB integer color."""
+
+    def _lin(ch: float) -> float:
+        return ch / 12.92 if ch <= 0.03928 else ((ch + 0.055) / 1.055) ** 2.4
+
+    r = _lin(((color_int >> 16) & 0xFF) / 255.0)
+    g = _lin(((color_int >> 8) & 0xFF) / 255.0)
+    b = _lin((color_int & 0xFF) / 255.0)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _weighted_percentile(weighted_values: list[tuple[float, int]], q: float) -> float:
+    """Character-weighted percentile for deterministic PDF body typography stats."""
+    ordered = sorted(weighted_values, key=lambda item: item[0])
+    total = sum(w for _, w in ordered)
+    target = total * q
+    acc = 0.0
+    for val, w in ordered:
+        acc += w
+        if acc >= target:
+            return val
+    return ordered[-1][0]
+
+
+def _extract_pdf_typography(content: bytes) -> DocumentTypography | None:
+    """Measure PDF body font size (pt) and WCAG text/background contrast via PyMuPDF."""
+    try:
+        import pymupdf
+    except ImportError:
+        return None
+    font_weights: list[tuple[float, int]] = []
+    contrast_weights: list[tuple[float, int]] = []
+    high_contrast_chars = 0
+    total_chars = 0
+    try:
+        with pymupdf.open(stream=content, filetype="pdf") as doc:
+            for page in doc:
+                info = page.get_text("dict")
+                for block in info.get("blocks", ()):
+                    if block.get("type") != 0:
+                        continue
+                    for line in block.get("lines", ()):
+                        for span in line.get("spans", ()):
+                            text = "".join((span.get("text") or "").split())
+                            if len(text) < 2:
+                                continue
+                            size = float(span.get("size") or 0.0)
+                            if size < 4.0:
+                                continue
+                            n = len(text)
+                            color_int = int(span.get("color", 0))
+                            lum = _srgb_luminance(color_int)
+                            ratio = (1.0 + 0.05) / (lum + 0.05)
+                            font_weights.append((size, n))
+                            contrast_weights.append((ratio, n))
+                            total_chars += n
+                            if ratio >= 4.5:
+                                high_contrast_chars += n
+    except Exception:
+        return None
+    if total_chars < MIN_READABLE_CHARS or not font_weights:
+        return None
+    return DocumentTypography(
+        body_min_font_size_pt=round(_weighted_percentile(font_weights, 0.05), 1),
+        median_font_size_pt=round(_weighted_percentile(font_weights, 0.50), 1),
+        contrast_p05_ratio=round(_weighted_percentile(contrast_weights, 0.05), 1),
+        contrast_ok=(high_contrast_chars / total_chars) >= 0.95,
+        sampled_chars=total_chars,
+    )
+
+
+def _pymupdf_page_texts(content: bytes) -> tuple[str, list[str]]:
+    import pymupdf
+
+    with pymupdf.open(stream=content, filetype="pdf") as doc:
+        return f"pymupdf-{pymupdf.__version__}", [page.get_text("text") or "" for page in doc]
+
+
 class PdfTextReader:
-    """DocumentReader cho PDF và DOCX. PDF: trang có lớp chữ đọc bằng pypdf; trang scan được
-    OCR khi có ``ocr`` (không có thì giữ readable=False như trước). DOCX: đọc thân văn bản
-    (đoạn, bảng) theo thứ tự; DOCX không có trang, chỉ ngắt trang tường minh mới tách trang."""
+    """DocumentReader cho PDF và DOCX. PDF: trang có lớp chữ đọc bằng pypdf (sửa trang lỗi
+    font chọn lọc qua PyMuPDF); trang scan được OCR khi có ``ocr`` (không có thì giữ
+    readable=False như trước). DOCX: đọc thân văn bản (đoạn, bảng) theo thứ tự; DOCX không
+    có trang, chỉ ngắt trang tường minh mới tách trang."""
 
     def __init__(self, ocr: OcrEngine | None = None, *, max_ocr_pages: int = DEFAULT_MAX_PAGES):
         self.ocr = ocr
@@ -206,10 +325,32 @@ class PdfTextReader:
         if mime != PDF_MIME:
             raise UnsupportedDocumentError(f"No reader for MIME type {mime_type!r}")
         self.parser_version, raw_pages = _raw_pdf_pages(content)
+        normalized_pages = [
+            (_normalize(raw), _corruption_score(raw, _normalize(raw))) for raw in raw_pages
+        ]
+        needs_repair = [
+            idx
+            for idx, (text, score) in enumerate(normalized_pages)
+            if not _is_readable(text) or score >= 1
+        ]
+        repaired_texts: list[str] | None = None
+        mu_ver: str | None = None
+        if needs_repair:
+            mu_ver, mu_pages = _pymupdf_page_texts(content)
+            if len(mu_pages) == len(raw_pages):
+                repaired_texts = mu_pages
         pages = []
-        for number, raw in enumerate(raw_pages, start=1):
-            text = _normalize(raw)
-            pages.append(DocumentPage(number, text, "TEXT", _is_readable(text)))
+        used_pymupdf = False
+        for idx, (text, score) in enumerate(normalized_pages):
+            if repaired_texts is not None and idx in needs_repair:
+                cand = _normalize(repaired_texts[idx])
+                cand_score = _corruption_score(repaired_texts[idx], cand)
+                if _is_readable(cand) and (not _is_readable(text) or cand_score < score):
+                    text = cand
+                    used_pymupdf = True
+            pages.append(DocumentPage(idx + 1, text, "TEXT", _is_readable(text)))
+        if used_pymupdf and mu_ver:
+            self.parser_version = f"{self.parser_version}+{mu_ver}"
         scanned = [p.page_number for p in pages if not p.readable][: self.max_ocr_pages]
         if self.ocr is not None and scanned:
             for number, png in render_pages(content, scanned):
@@ -217,4 +358,7 @@ class PdfTextReader:
                 pages[number - 1] = DocumentPage(number, text, "OCR", _is_readable(text))
             # Kết quả phụ thuộc engine OCR → version trích xuất (và mọi ID) đổi theo.
             self.parser_version += f"+{self.ocr.version}"
-        return DocumentText(hashlib.sha256(content).hexdigest(), tuple(pages))
+        typography = _extract_pdf_typography(content)
+        return DocumentText(
+            hashlib.sha256(content).hexdigest(), tuple(pages), typography=typography
+        )

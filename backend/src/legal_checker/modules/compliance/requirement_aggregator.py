@@ -129,6 +129,16 @@ def requirement_exclusion_reason(
 
             if requirement.moc_ap_dung < as_date(family[0]["hieu_luc_tu"]):
                 return "C05 before requirement introduction: " + explanation
+        if (
+            requirement.scope_status in {"MATCH", "UNKNOWN"}
+            and requirement.moc_ap_dung
+            and family
+            and all(v.get("hieu_luc_den") for v in family)
+            and all(requirement.moc_ap_dung >= as_date(v["hieu_luc_den"]) for v in family)
+        ):
+            from legal_checker.modules.applicable_law.temporal_resolver import as_date
+
+            return "C05 after requirement expiration: " + explanation
     version = knowledge.versions.get(requirement.requirement_version_id)
     if (
         requirement.applicability_status != "NOT_APPLICABLE"

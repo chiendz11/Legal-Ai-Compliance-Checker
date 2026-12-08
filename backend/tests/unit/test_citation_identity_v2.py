@@ -114,3 +114,13 @@ def test_reviewed_title_alias_can_match_an_observed_year_but_not_an_unrelated_ti
     assert validate([item], documents=docs)[0].normalized_van_ban_id == "CONSUMER"
     item.normalized.ten_van_ban = "Luật Bảo vệ"
     assert validate([item], documents=docs)[0].status == "UNKNOWN"
+
+
+def test_title_year_preamble_anchors_static_same_title_reference():
+    preamble = citation(title="Luật Nhà ở", status="EXTRACTED", vien_dan_id="PREAMBLE")
+    preamble.normalized.nam = 2014
+    short = citation(title="Luật Nhà ở", status="AMBIGUOUS", vien_dan_id="BODY")
+    [_, result] = validate([preamble, short], signed=date(2025, 1, 1))
+    assert result.status == "STALE" and result.finding_verified
+    assert result.normalized_van_ban_id == "LNO_2014"
+    assert result.source_snapshot_json["checks"]["identity"]["anchor_citation_ids"] == ["PREAMBLE"]

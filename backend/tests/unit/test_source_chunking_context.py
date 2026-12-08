@@ -133,6 +133,57 @@ def test_internal_reference_expands_exact_unique_contract_target_only():
     # Nonadjacent duplicate targets must remain ambiguous.
     assert "B" not in context_chunks(chunks, paths, ["A"])
 
+    annex_chunks = [
+        c("A1", "Chi tiết vật liệu theo Phụ lục 01 đính kèm Hợp đồng."),
+        c("P1", "PHỤ LỤC 1. DANH MỤC VẬT LIỆU"),
+        c("P2", "Sàn gỗ công nghiệp 12mm; thiết bị vệ sinh."),
+    ]
+    annex_paths = {"A1": "ĐIỀU 3", "P1": "PHỤ LỤC 1", "P2": "PHỤ LỤC 1"}
+    annex_expanded = context_chunks(annex_chunks, annex_paths, ["A1"])
+    assert annex_expanded["P1"]["internal_reference_context"] == 1
+    assert annex_expanded["P2"]["internal_reference_context"] == 1
+
+
+def test_structural_context_expands_long_annex_subclause_and_defined_terms():
+    # 1. Multi-chunk annex > 350 chars still expands chunk 2 & 3 (payment tables, etc.)
+    long_intro = "PHỤ LỤC 2. TIẾN ĐỘ THANH TOÁN\n" + ("Mô tả chung về căn hộ. " * 25)
+    annex_chunks = [
+        c("BODY", "Tiến độ thanh toán thực hiện theo Phụ lục 2 của Hợp đồng."),
+        c("P1", long_intro),
+        c("P2", "Đợt 1: 30% giá bán. Đợt 2: 40% giá bán."),
+        c("P3", "Đợt cuối: 5% khi nhận Giấy chứng nhận."),
+    ]
+    annex_paths = {"BODY": "ĐIỀU 3", "P1": "PHỤ LỤC 2", "P2": "PHỤ LỤC 2", "P3": "PHỤ LỤC 2"}
+    res_annex = context_chunks(annex_chunks, annex_paths, ["BODY"], max_chunks=3, max_chars=8000)
+    assert set(res_annex) == {"P1", "P2", "P3"}
+
+    # 2. Sub-clause reference ("khoản 2 Điều 8") pulls the matching sub-clause chunk directly
+    art_chunks = [
+        c("A", "Thực hiện theo quy định tại khoản 2 Điều 8 Hợp đồng này."),
+        c("D8_1", "Điều 8. Bàn giao căn hộ.\n1. Thông báo bàn giao trước 15 ngày."),
+        c("D8_2", "2. Điều kiện bàn giao và biên bản nghiệm thu căn hộ."),
+        c("D8_3", "3. Xử lý chậm bàn giao căn hộ."),
+    ]
+    art_paths = {"A": "ĐIỀU 3", "D8_1": "ĐIỀU 8", "D8_2": "ĐIỀU 8", "D8_3": "ĐIỀU 8"}
+    res_sub = context_chunks(art_chunks, art_paths, ["A"], max_chunks=1)
+    assert set(res_sub) == {"D8_2"}
+
+    # 3. Defined-term resolution pulls Điều 1 (Giải thích từ ngữ) for substantive defined terms,
+    #    never for generic nouns like "Bên Bán".
+    def_chunks = [
+        c(
+            "DEF",
+            "ĐIỀU 1. GIẢI THÍCH TỪ NGỮ\n“Bên Bán” là Công ty A.\n"
+            "“Ngày Bàn Giao Dự Kiến” là ngày 30/06/2027.",
+        ),
+        c("USE", "Việc giao căn hộ diễn ra vào Ngày Bàn Giao Dự Kiến."),
+        c("GEN", "Bên Bán có trách nhiệm đóng thuế theo quy định."),
+    ]
+    def_paths = {"DEF": "ĐIỀU 1", "USE": "ĐIỀU 7", "GEN": "ĐIỀU 9"}
+    res_def = context_chunks(def_chunks, def_paths, ["USE"])
+    assert res_def["DEF"]["defined_term_context"] == 1.0
+    assert context_chunks(def_chunks, def_paths, ["GEN"]) == {}
+
 
 def test_context_caps_and_contract_isolation():
     chunks = [c(str(i), "nội dung " * 10) for i in range(5)]

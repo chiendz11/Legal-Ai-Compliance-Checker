@@ -10,7 +10,7 @@ from collections import Counter
 # số hợp đồng ("070/2017/HDMB"). Vd 91/2015/QH13, 99/2015/NĐ-CP, 02/2016/TT-BXD.
 # PDF có thể xuống dòng ngay sau dấu gạch ("99/2015/NĐ-\nCP"): số hiệu chuẩn hóa bỏ khoảng trắng.
 _SO_HIEU = re.compile(
-    r"\b\d{1,4}/\d{4}/"
+    r"\b\d{1,4}/\d{3,4}/"
     r"(?:QH\d{1,2}|UBTVQH\d{0,2}|(?:NĐ|ND|TTLT|TT|QĐ|QD|NQ|PL|CT)"
     r"(?:-[ \t]*\n?[ \t]*[A-Za-zĐđ0-9]+)*)"
     r"(?![A-Za-zĐđ0-9])"
@@ -80,6 +80,17 @@ _DIEU_TRUOC = re.compile(
     r"Điều[ \t]+(?P<dieu>\d+[a-z]?)[ \t,]+(?:của[ \t]+)?$",
     re.IGNORECASE,
 )
+_LOWER_STATUTE_ALIASES = re.compile(
+    r"(?<![A-Za-zÀ-ỹ])(?P<loai>[Ll]uật)(?P<body_gap>[ \t]+|[ \t]*\n[ \t]*)"
+    r"(?P<tail>PCCC|phòng(?:[ \t]+|[ \t]*\n[ \t]*)cháy"
+    r"(?:(?:[ \t]+|[ \t]*\n[ \t]*)và)?(?:[ \t]+|[ \t]*\n[ \t]*)chữa"
+    r"(?:[ \t]+|[ \t]*\n[ \t]*)cháy)"
+    r"(?![A-Za-zÀ-ỹ])"
+)
+_SHORT_DECISION = re.compile(
+    r"(?<![A-Za-zÀ-ỹ])(?P<loai>Nghị\s+[Đđ]ịnh|Thông\s+[Tt]ư)"
+    r"(?:\s+số)?\s+(?P<num>\d{1,4})/(?P<nam>(?:19|20)\d{2})(?![/\d])"
+)
 
 
 def _loai_tu_so_hieu(so_hieu: str) -> str | None:
@@ -134,6 +145,8 @@ def find_citation_spans(text: str) -> list[dict]:
         if loai_m:
             start -= len(before) - loai_m.start()
         loai = _LOAI_CHUAN[loai_m.group("loai").lower()] if loai_m else None
+        raw_year = int(m.group(0).split("/")[1])
+        valid_year = 1945 <= raw_year <= 2100
         spans.append(
             {
                 "start": start,
@@ -141,9 +154,9 @@ def find_citation_spans(text: str) -> list[dict]:
                 "so_hieu": re.sub(r"\s+", "", m.group(0)),
                 "loai": loai or _loai_tu_so_hieu(m.group(0)),
                 "ten": None,
-                "nam": int(m.group(0).split("/")[1]),
+                "nam": raw_year if valid_year else None,
                 "status": "EXTRACTED",
-                "rule": "SO_HIEU",
+                "rule": "SO_HIEU" if valid_year else "MALFORMED_SO_HIEU",
             }
         )
     for m in _LOAI.finditer(text):
@@ -206,6 +219,38 @@ def find_citation_spans(text: str) -> list[dict]:
                 "nam": nam,
                 "status": "EXTRACTED" if nam and luat else "AMBIGUOUS",
                 "rule": "TEN_NAM" if nam else "TEN_ONLY",
+            }
+        )
+    for m in _LOWER_STATUTE_ALIASES.finditer(text):
+        if any(s["start"] <= m.start() < s["end"] for s in spans):
+            continue
+        tail = " ".join(m.group("tail").split())
+        spans.append(
+            {
+                "start": m.start(),
+                "end": m.end(),
+                "so_hieu": None,
+                "loai": "Luật",
+                "ten": f"Luật {tail}",
+                "nam": None,
+                "status": "AMBIGUOUS",
+                "rule": "TEN_ONLY",
+            }
+        )
+    for m in _SHORT_DECISION.finditer(text):
+        if any(s["start"] <= m.start() < s["end"] for s in spans):
+            continue
+        loai = _LOAI_CHUAN.get(" ".join(m.group("loai").lower().split()))
+        spans.append(
+            {
+                "start": m.start(),
+                "end": m.end(),
+                "so_hieu": None,
+                "loai": loai,
+                "ten": loai,
+                "nam": int(m.group("nam")),
+                "status": "EXTRACTED",
+                "rule": "SHORTHAND_NUMBER",
             }
         )
     for s in spans:

@@ -10,6 +10,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from legal_checker.modules.compliance.automatic_review import automatic_review
+from legal_checker.modules.compliance.consistency_context import _cross_clause_signals
 from legal_checker.modules.compliance.reviewed_observations import build_verified_observation
 from legal_checker.modules.retrieval.fact_evidence import fold
 from legal_checker.shared.contracts.common import Context
@@ -36,6 +37,33 @@ RECIPES = {
     "TC_PV_HYC043_01": ("PV_HYC043", ("ngay_ban_giao_du_kien",)),
 }
 VERSION = "C07_EXACT_CONTENT_V3"
+_PLACEHOLDER_RE = re.compile(r"\[[^\]]*\]|…+|\.{3,}|_{3,}")
+_HANDOVER_LINE_RE = re.compile(r"\b(?:ban giao|cham ban giao|gia han|cham dut|qua han)\b")
+_LAND_LABEL_LINE_RE = re.compile(
+    r"(?:thua dat so|so thua dat|to ban do so|vi tri thua dat|dien tich thua dat)\s*:"
+)
+
+
+def _has_unfilled_handover_placeholder(chunks) -> bool:
+    """Detect unfilled blanks in handover/delay clauses so annex dates cannot short-circuit."""
+    for chunk in chunks:
+        for line in chunk.noi_dung.splitlines():
+            if _HANDOVER_LINE_RE.search(fold(line)) and _PLACEHOLDER_RE.search(line):
+                return True
+    return False
+
+
+def _has_unfilled_land_placeholder(chunks) -> bool:
+    """Detect unfilled land description fields in body text despite annex values."""
+    for chunk in chunks:
+        for line in chunk.noi_dung.splitlines():
+            folded = fold(line)
+            if _LAND_LABEL_LINE_RE.search(folded) and ":" in line:
+                _, value_part = line.split(":", 1)
+                if _PLACEHOLDER_RE.search(value_part):
+                    return True
+    return False
+
 
 SOURCE_LABELS = {
     "maintenance_account_number": ("tai khoan bao tri", "so tai khoan bao tri"),
@@ -199,6 +227,15 @@ def _predicate(key, values):
 
 def content_candidates(profile, requirements, chunks, knowledge):
     sources = fact_sources(profile, chunks)
+    land_conflict_signal_types: set[str] | None = None
+    has_land_fact_conflict = any(
+        row.trang_thai == "CONFLICT"
+        and (
+            row.ten_truong.removeprefix("profile.").startswith("land_")
+            or row.ten_truong.removeprefix("profile.") == "project_name"
+        )
+        for row in (profile.facts if profile else [])
+    )
     owners = {
         c["tieu_chi_id"]: r
         for r in requirements
@@ -218,6 +255,21 @@ def content_candidates(profile, requirements, chunks, knowledge):
             continue
         if not _predicate(key, {n: sources[n][0] for n in names}):
             continue
+        if key in {"TC_PV_HYC022_01", "TC_PV_HYC043_01"} and _has_unfilled_handover_placeholder(
+            chunks
+        ):
+            continue
+        if key == "TC_PV_HYC040_02":
+            if _has_unfilled_land_placeholder(chunks) or has_land_fact_conflict:
+                continue
+            if land_conflict_signal_types is None:
+                signals, _ = _cross_clause_signals(chunks, {})
+                land_conflict_signal_types = {s["type"] for s in signals}
+            if land_conflict_signal_types & {
+                "LAND_OR_AREA_CONFLICT",
+                "LOCATION_OR_JURISDICTION_CONFLICT",
+            }:
+                continue
         result[(owner.yeu_cau_ca_id, key)] = list(
             dict.fromkeys(e.doan_id for n in names for e in sources[n][1])
         )

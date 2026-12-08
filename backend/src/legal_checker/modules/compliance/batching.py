@@ -93,7 +93,15 @@ def pack_batches(items, *, max_items, max_chars):
 
 
 def complete_batch(
-    client, context, packages, *, instructions, prompt_version, schema_version, max_chars=None
+    client,
+    context,
+    packages,
+    *,
+    instructions,
+    prompt_version,
+    schema_version,
+    max_chars=None,
+    exact_cardinality=False,
 ):
     """Model returns short aliases; backend restores real IDs and exact source quotes."""
     by_alias = {f"C{index}": p for index, p in enumerate(packages, 1)}
@@ -161,6 +169,8 @@ def complete_batch(
             }
         },
     }
+    if exact_cardinality:
+        schema["properties"]["proposals"].update(minItems=len(by_alias), maxItems=len(by_alias))
     response = client.complete(
         context,
         instructions=instructions + "\nSchema batch dùng item_id C1/C2/... thay criterion ID dài. "
@@ -176,7 +186,9 @@ def complete_batch(
         payload=payload,
         schema=schema,
         prompt_version=prompt_version,
-        schema_version=schema_version + "_BATCH_SHARED_SOURCE_V3",
+        schema_version=schema_version
+        + "_BATCH_SHARED_SOURCE_V3"
+        + ("_EXACT_CARDINALITY" if exact_cardinality else ""),
     )
     try:
         data = parse_json_object(response.content)
@@ -187,6 +199,7 @@ def complete_batch(
         actual = [r[key] for r in rows]
         if (
             set(data) != {"proposals"}
+            or (exact_cardinality and not alias_mode)
             or len(actual) != len(set(actual))
             or set(actual) != set(owners)
         ):

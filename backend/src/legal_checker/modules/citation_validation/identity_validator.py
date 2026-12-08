@@ -1,5 +1,6 @@
 """Resolve citation identity without silently choosing a law version by today's date."""
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -15,6 +16,8 @@ IDENTITY_POLICY = "C09_CATALOG_IDENTITY_V2"
 # Exact, reviewable aliases; no fuzzy subset matching for name-only identity.
 TITLE_ALIASES = {
     "luat bao ve nguoi tieu dung": "luat bao ve quyen loi nguoi tieu dung",
+    "luat phong chay chua chay": "luat phong chay va chua chay",
+    "luat pccc": "luat phong chay va chua chay",
 }
 IdentityStatus = Literal["MATCHED", "MISMATCH", "UNKNOWN"]
 
@@ -49,10 +52,12 @@ def _titles_conflict(cited: str | None, catalog: str | None) -> bool:
 
 
 def numbered_anchors(citations, documents):
-    """Only explicit, source-extracted numbers with verified catalog identity anchor references."""
+    """Anchor references via verified number or title+year citations in the same contract."""
     anchors = {}
     for citation in citations:
-        if citation.normalized.so_hieu is None or citation.extraction.status != "EXTRACTED":
+        if (
+            citation.normalized.so_hieu is None and citation.normalized.nam is None
+        ) or citation.extraction.status != "EXTRACTED":
             continue
         result = validate_identity(citation, documents)
         if result.status != "MATCHED" or result.document.get("identity_verified") is not True:
@@ -60,6 +65,21 @@ def numbered_anchors(citations, documents):
         title = canonical_title(result.document.get("ten_van_ban"))
         anchors.setdefault(title, []).append((result.document["van_ban_id"], citation.vien_dan_id))
     return anchors
+
+
+def _issuer_root(segment: str) -> str:
+    return re.sub(r"\d+$", "", segment) if segment.startswith("QH") else segment
+
+
+def _shares_two_number_parts(cited_key: str, catalog_key: str | None) -> bool:
+    if not catalog_key:
+        return False
+    a, b = cited_key.split("/"), catalog_key.split("/")
+    if len(a) < 3 or len(b) < 3:
+        return False
+    return (
+        int(a[0] == b[0]) + int(a[1] == b[1]) + int(_issuer_root(a[2]) == _issuer_root(b[2]))
+    ) >= 2
 
 
 def validate_identity(
@@ -72,7 +92,42 @@ def validate_identity(
     """
     normalized = citation.normalized
     key = number_key(normalized.so_hieu)
+    if key is not None:
+        parts = key.split("/")
+        if len(parts) >= 3 and (not parts[1].isdigit() or not (1945 <= int(parts[1]) <= 2100)):
+            return IdentityResult(
+                "MISMATCH",
+                "MALFORMED_DOCUMENT_NUMBER",
+                detail=f"invalid promulgation year in {normalized.so_hieu}",
+            )
     if key is None:
+        short_match = re.search(
+            r"\b(nghi dinh|thong tu)\s+(?:so\s+)?(\d{1,4})/(\d{4})\b",
+            fold(citation.raw_text),
+        )
+        if short_match:
+            doc_kind, num, year = short_match.groups()
+            suffix_roots = ("ND",) if doc_kind == "nghi dinh" else ("TT", "TTLT")
+            prefix = f"{num}/{year}/"
+            short_cands = [
+                doc_id
+                for doc_id, doc in documents.items()
+                if any(
+                    (nk := number_key(doc.get("so_hieu_chuan") or doc.get("so_hieu")))
+                    and nk.startswith(prefix)
+                    and nk.rsplit("/", 1)[-1].split("-")[0] in suffix_roots
+                    for _ in (0,)
+                )
+            ]
+            if len(short_cands) == 1:
+                document = documents[short_cands[0]]
+                return IdentityResult(
+                    "MATCHED",
+                    "CATALOG_SHORT_NUMBER_MATCH",
+                    document,
+                    short_cands,
+                    f"unique catalog {doc_kind} matching {num}/{year}",
+                )
         title = canonical_title(normalized.ten_van_ban)
         candidates = sorted(
             doc_id
@@ -128,6 +183,26 @@ def validate_identity(
         if key in {number_key(doc.get("so_hieu_chuan")), number_key(doc.get("so_hieu"))}
     ]
     if not matches:
+        if normalized.ten_van_ban:
+            title_matches = [
+                doc
+                for doc in documents.values()
+                if not _titles_conflict(normalized.ten_van_ban, doc.get("ten_van_ban"))
+                and (
+                    _shares_two_number_parts(key, number_key(doc.get("so_hieu_chuan")))
+                    or _shares_two_number_parts(key, number_key(doc.get("so_hieu")))
+                )
+            ]
+            if len(title_matches) == 1:
+                candidate = title_matches[0]
+                return IdentityResult(
+                    "MISMATCH",
+                    "NUMBER_TITLE_MISMATCH",
+                    candidate,
+                    [candidate["van_ban_id"]],
+                    f"cited number {normalized.so_hieu} conflicts with catalog number "
+                    f"for '{candidate['ten_van_ban']}'",
+                )
         return IdentityResult(
             "UNKNOWN", "NUMBER_NOT_IN_CATALOG", detail=f"{normalized.so_hieu} not in catalog"
         )

@@ -66,7 +66,30 @@ DEFAULT_FACT_PATTERNS: Mapping[str, str] = {
 # A criterion can describe its legal predicate without repeating its topic name.
 # These explicit bindings prevent lexical guesses from replacing known C02 sources.
 CRITERION_FACT_FIELDS = {
+    "TC_PV_DS433_01": ("gia_tri_hop_dong", "don_gia", "phuong_thuc_thanh_toan"),
+    "TC_PV_DS434_02": ("phuong_thuc_thanh_toan",),
+    "TC_PV_DS435_01": ("land_address", "ma_can_ho"),
+    "TC_PV_DS435_02": ("ma_can_ho", "land_address"),
+    "TC_PV_DS440_01": ("gia_tri_hop_dong", "phuong_thuc_thanh_toan"),
     "TC_PV_DS446_02": ("warranty_months", "warranty_start"),
+    "TC_PV_GYC005_01": ("ten_ben_ban", "ten_ben_mua"),
+    "TC_PV_GYC006_01": ("ma_can_ho", "dien_tich_thong_thuy"),
+    "TC_PV_GYC007_01": ("dien_tich_thong_thuy", "gross_area_m2"),
+    "TC_PV_GYC007_03": ("gia_tri_hop_dong", "don_gia"),
+    "TC_PV_GYC009_01": ("ngay_ban_giao_du_kien",),
+    "TC_PV_GYC009_02": ("land_address", "ma_can_ho"),
+    "TC_PV_GYC015_01": ("ngay_hieu_luc_hop_dong", "ngay_giao_ket"),
+    "TC_PV_GYC035_01": ("ten_ben_ban",),
+    "TC_PV_HYC001_01": ("gia_tri_hop_dong", "dia_chi_ben_ban", "land_address"),
+    "TC_PV_HYC002_01": ("ten_ben_ban",),
+    "TC_PV_HYC010_01": ("ten_ben_ban",),
+    "TC_PV_HYC018_02": ("dia_chi_ben_ban", "dia_chi_ben_mua"),
+    "TC_PV_HYC020_01": ("gia_tri_hop_dong", "don_gia"),
+    "TC_PV_HYC022_01": ("ngay_ban_giao_du_kien",),
+    "TC_PV_HYC039_02": ("dia_chi_ben_ban", "dia_chi_ben_mua"),
+    "TC_PV_HYC041_01": ("gia_tri_hop_dong", "don_gia"),
+    "TC_PV_HYC043_01": ("ngay_ban_giao_du_kien",),
+    "TC_PV_HYC049_02": ("maintenance_amount", "maintenance_percent", "gia_tri_hop_dong"),
 }
 
 

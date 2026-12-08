@@ -16,6 +16,7 @@ from legal_checker.modules.recommendations.personalization.prompt import (
     SCHEMA_VERSION,
 )
 from legal_checker.shared.contracts.common import Context
+from legal_checker.shared.llm import orchestration
 from legal_checker.shared.llm.audit import (
     AuditPersistenceError,
     LlmAuditSink,
@@ -54,7 +55,7 @@ class OllamaRecommendationClient:
 
         try:
             with httpx.Client(
-                timeout=self.options.timeout_seconds,
+                timeout=orchestration.timeout(self.options.timeout_seconds, path, C11ModelError),
                 trust_env=False,
                 follow_redirects=False,
                 transport=self.transport,
@@ -62,6 +63,7 @@ class OllamaRecommendationClient:
                 with client.stream(
                     method, self.options.base_url.rstrip("/") + path, json=payload
                 ) as response:
+                    orchestration.observe_http(response, C11ModelError)
                     response.raise_for_status()
                     data = bytearray()
                     for part in response.iter_bytes():
@@ -74,6 +76,10 @@ class OllamaRecommendationClient:
             return value
         except C11ModelError:
             raise
+        except httpx.ConnectTimeout as error:
+            raise orchestration.connect_failure(C11ModelError("C11_MODEL_TIMEOUT")) from error
+        except httpx.ConnectError as error:
+            raise orchestration.connect_failure(C11ModelError("C11_MODEL_UNAVAILABLE")) from error
         except httpx.TimeoutException as error:
             raise C11ModelError("C11_MODEL_TIMEOUT") from error
         except httpx.HTTPError as error:
@@ -99,6 +105,7 @@ class OllamaRecommendationClient:
             self._digest = row["digest"]
         return self._digest
 
+    @orchestration.retry_connect
     def complete(
         self,
         context: Context,
@@ -132,18 +139,30 @@ class OllamaRecommendationClient:
                 },
             }
             try:
-                with audit_llm_call(
-                    self.audit,
-                    context=context,
-                    module="C11",
-                    provider="OLLAMA_LOCAL",
-                    model_version=model_version,
-                    prompt_version=PROMPT_VERSION,
-                    schema_version=SCHEMA_VERSION,
-                    input_payload=body,
-                ) as call:
+                with (
+                    orchestration.admit(
+                        body,
+                        module="C11",
+                        model_version=model_version,
+                        prompt_version=PROMPT_VERSION,
+                        error=C11ModelError,
+                    ),
+                    audit_llm_call(
+                        self.audit,
+                        context=context,
+                        module="C11",
+                        provider="OLLAMA_LOCAL",
+                        model_version=model_version,
+                        prompt_version=PROMPT_VERSION,
+                        schema_version=SCHEMA_VERSION,
+                        input_payload=body,
+                        attempt=orchestration.audit_attempt(),
+                    ) as call,
+                ):
+                    orchestration.bind_audit(call)
                     try:
                         response = self._request("POST", "/api/chat", body)
+                        orchestration.observe_native(response, schema, C11ModelError)
                         if (
                             response.get("done") is not True
                             or response.get("done_reason") != "stop"

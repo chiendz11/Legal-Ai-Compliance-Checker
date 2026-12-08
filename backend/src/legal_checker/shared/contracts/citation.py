@@ -62,11 +62,23 @@ class CitationPosition(Model):
     doan_id: str
     page_start: int = Field(ge=1)
     page_end: int = Field(ge=1)
+    ky_tu_bat_dau: int | None = Field(default=None, ge=0)
+    ky_tu_ket_thuc: int | None = Field(default=None, ge=1)
+    mention_text: str | None = None
+    observed_so_hieu: str | None = None
 
     @model_validator(mode="after")
     def page_range(self):
         if self.page_end < self.page_start:
             raise ValueError("Invalid citation page range")
+        if (self.ky_tu_bat_dau is None) != (self.ky_tu_ket_thuc is None):
+            raise ValueError("Citation character offsets must provide both start and end")
+        if (
+            self.ky_tu_bat_dau is not None
+            and self.ky_tu_ket_thuc is not None
+            and self.ky_tu_ket_thuc <= self.ky_tu_bat_dau
+        ):
+            raise ValueError("Citation character offsets must define a nonempty interval")
         return self
 
 

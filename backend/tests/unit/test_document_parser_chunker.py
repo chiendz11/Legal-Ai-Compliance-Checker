@@ -252,3 +252,33 @@ def test_rerun_gives_same_ids_and_new_version_gives_new_ids():
     changed = [c.doan_id for c in chunk_document(document, hop_dong_id="HD", version=other)]
     assert first == again
     assert set(first).isdisjoint(changed)
+
+
+def test_selective_pymupdf_repairs_only_split_glyph_pages(monkeypatch):
+    import legal_checker.modules.documents.parser as parser_mod
+
+    corrupted = (
+        "ĐIỀU 10. Trư ờng h ợp một tr ong ha i b ên yêu cầu đư ợc chuyển như ợng "
+        "theo đi ều khoản này cho ngư ời nhận."
+    )
+    repaired = (
+        "ĐIỀU 10. Trường hợp một trong hai bên yêu cầu được chuyển nhượng "
+        "theo điều khoản này cho người nhận."
+    )
+    clean_p1 = "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ\nSố: 01/2025/HDMB\n" + ("Nội dung chuẩn. " * 6)
+    monkeypatch.setattr(
+        parser_mod,
+        "_raw_pdf_pages",
+        lambda content: ("pypdf-mock", [clean_p1, corrupted]),
+    )
+    monkeypatch.setattr(
+        parser_mod,
+        "_pymupdf_page_texts",
+        lambda content: ("pymupdf-mock", ["DIFFERENT_P1_SHOULD_NOT_BE_USED", repaired]),
+    )
+    reader = parser_mod.PdfTextReader()
+    doc = reader.extract(b"%PDF-1.4 mock", "application/pdf")
+    assert reader.parser_version == "pypdf-mock+pymupdf-mock"
+    assert len(doc.pages) == 2
+    assert doc.pages[0].text.startswith("HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ")
+    assert "một trong hai bên" in doc.pages[1].text
