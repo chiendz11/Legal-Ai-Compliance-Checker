@@ -33,8 +33,19 @@ services:
       dockerfile: backend/Dockerfile
     image: legal-checker-backend:local
     environment: &backend-env
+      APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: postgresql://legal_checker:${POSTGRES_PASSWORD:-legal_checker_local_only}@postgres:5432/${POSTGRES_APP_DB:-legal_checker_dev_pdfv4r2_20261110}
+      DB_POOL_ENABLED: ${DB_POOL_ENABLED:-on}
+      DB_POOL_MIN_SIZE: ${DB_POOL_MIN_SIZE:-0}
+      DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-10}
       KNOWLEDGE_SNAPSHOT_SHA256: ${KNOWLEDGE_SNAPSHOT_SHA256:-}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      S3_PREFIX: ${S3_PREFIX:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       ASSESSMENT_MODULES: ${ASSESSMENT_MODULES:-none}
       ASSESSMENT_LLM: ${ASSESSMENT_LLM:-offline}
       ASSESSMENT_LLM_MAX_CALLS: ${ASSESSMENT_LLM_MAX_CALLS:-500}
@@ -57,6 +68,9 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       AUTH_MODE: ${AUTH_MODE:-off}
       AUTH_SECRET: ${AUTH_SECRET:-}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-off}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
+      METRICS_LLM_CACHE_TTL_SECONDS: ${METRICS_LLM_CACHE_TTL_SECONDS:-30}
       ASSESSMENT_QUEUE: celery
       REDIS_URL: redis://redis:6379/0
       REPORT_EXPORT_DIR: /data/report_exports
@@ -75,13 +89,46 @@ services:
   worker:
     profiles: ["app"]
     image: legal-checker-backend:local
-    command: ["celery", "-A", "legal_checker.worker.celery_app", "worker", "--beat", "--loglevel=INFO"]
+    command: ["celery", "-A", "legal_checker.worker.celery_app", "worker", "--loglevel=INFO"]
     environment: *backend-env
     volumes:
       - app_data:/data
     depends_on:
       api:
         condition: service_started
+
+  beat:
+    profiles: ["app"]
+    image: legal-checker-backend:local
+    command:
+      [
+        "celery",
+        "-A",
+        "legal_checker.worker.celery_app",
+        "beat",
+        "--loglevel=INFO",
+        "-s",
+        "/tmp/celerybeat-schedule",
+      ]
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  minio:
+    profiles: ["app"]
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    environment:
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:-minioadmin}
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio_data:/data
 
   frontend:
     profiles: ["app"]
@@ -97,3 +144,4 @@ services:
 volumes:
   postgres_data:
   app_data:
+  minio_data:
