@@ -68,7 +68,7 @@ numeric/aggregation engines. Người 5 nối provider trước C07.
 | Review/report | C12, versioning, publish, export PDF/DOCX/JSON | Auth/tenant và REVIEW_ALL_FINDINGS_V1 cần nghiệm thu phát hành |
 
 Các function C07/C08/C10/C11 là API Python nội bộ; không tạo lại routes POST chạy
-riêng bước 5–7 cho frontend. HTTP có 26 operations trong
+riêng bước 5–7 cho frontend. HTTP có 39 operations trong
 [OpenAPI](openapi.design.json); runtime `/openapi.json`, Swagger `/docs`.
 
 ## 4. Dữ liệu và version

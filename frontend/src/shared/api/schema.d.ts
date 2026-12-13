@@ -305,7 +305,7 @@ export interface paths {
         put?: never;
         /**
          * Publish an authorized reviewed report
-         * @description Require publish permission and expected_review_revision matching both the run's current reviews and this report version (rebuild the report after new reviews). Reject with 409 REVIEW_REQUIRED when there is no review, a REQUEST_MORE_EVIDENCE/REJECT decision is open, or a NON_COMPLIANT/PARTIAL requirement or HIGH/CRITICAL risk is not confirmed. Publication is a new immutable PUBLISHED version; repeating the call returns it. A review of an older run cannot approve this report.
+         * @description Require publish permission and expected_review_revision matching both the run's current reviews and this report version (rebuild the report after new reviews). Reject with 409 REVIEW_REQUIRED when there is no review, a REQUEST_MORE_EVIDENCE/REJECT decision is open, or a NON_COMPLIANT/PARTIAL requirement or HIGH/CRITICAL risk is not confirmed. Publication is a new immutable PUBLISHED version; repeating the call returns it. A review of an older run cannot approve this report. Optional lawyer_summary_note completes the case's IN_REVIEW review request (COMPLETED, published_bao_cao_id) and notifies the client; the notification e-mail is queued after the publication commits and its failure never undoes it.
          */
         post: operations["publishReport"];
         delete?: never;
@@ -474,6 +474,246 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public sign-in options
+         * @description Lets the sign-in page show the Google button before anyone signs in (no session needed).
+         */
+        get: operations["authConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start Google sign-in
+         * @description AUTH_MODE=on and Google configured, else 409. Sets a signed HttpOnly SameSite=Lax cookie with state, PKCE verifier and nonce (10 min) and redirects to Google (scope openid email profile, S256).
+         */
+        get: operations["googleSignInStart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Finish Google sign-in
+         * @description Checks state against the cookie (CSRF), exchanges the code with the PKCE verifier, verifies the ID token (signature, issuer, audience, expiry, email_verified), then links an existing account by Google subject or e-mail (tenant/roles kept) or creates a client account (viewer, uploader). Sets the session cookie and redirects to '/'; failures redirect to '/?auth_error=state|google|disabled|cancelled'.
+         */
+        get: operations["googleSignInCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{ca_id}/review-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share a case with the law office for review
+         * @description Case owner with uploader role; consent_shared must be true (422). Needs a COMPLETED run and no open request (409). Creates a SUBMITTED request and notifies the office's lawyers.
+         */
+        post: operations["submitReviewRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{ca_id}/review-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest review request of a case
+         * @description null when the case was never shared; subject to the same case visibility rules.
+         */
+        get: operations["latestReviewRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/review-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Law office review queue with KPI counts
+         * @description reviewer or publisher. Filters status, mine (assigned to me), q; summary_counts gives submitted, my_in_review, ready_to_publish (in review with at least one C12 event) and completed_this_month.
+         */
+        get: operations["listReviewQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/review-requests/{request_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept after the conflict check
+         * @description reviewer or publisher; only SUBMITTED (else 409). Becomes IN_REVIEW, assigned to the caller; the client is notified.
+         */
+        post: operations["acceptReviewRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/review-requests/{request_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a review request
+         * @description reviewer or publisher; SUBMITTED or IN_REVIEW (else 409); reason of at least 5 characters. The client is notified with the reason and may submit again.
+         */
+        post: operations["declineReviewRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{ca_id}/runs/{run_id}/reviews/bulk-confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a non-adverse group of findings at once
+         * @description reviewer. Appends one CONFIRM event (with its target_sha256) per unreviewed finding of the scope under the run's review lock. Never includes VIOLATED/MISSING criteria, NON_COMPLIANT/PARTIAL requirements, HIGH/CRITICAL/REVIEW_REQUIRED risks or priorities, or INVALID/STALE citations.
+         */
+        post: operations["bulkConfirmReviews"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My notifications
+         * @description Only the caller's own notifications, newest first, with unread_count.
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark all my notifications read
+         * @description Returns how many changed.
+         */
+        post: operations["markAllNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/{notification_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark one notification read
+         * @description 404 for a notification of another user.
+         */
+        post: operations["markNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -604,6 +844,14 @@ export interface components {
             requirement_status_counts?: {
                 [key: string]: number;
             };
+            /**
+             * Review Request Status
+             * @default NONE
+             * @enum {string}
+             */
+            review_request_status: "NONE" | "SUBMITTED" | "IN_REVIEW" | "DECLINED" | "COMPLETED";
+            /** Latest Report Status */
+            latest_report_status?: ("DRAFT" | "REVIEW_REQUIRED" | "PUBLISHED") | null;
         };
         /** Chunk */
         Chunk: {
@@ -1046,6 +1294,8 @@ export interface components {
         Input_PublishRequest: {
             /** Expected Review Revision */
             expected_review_revision: string;
+            /** Lawyer Summary Note */
+            lawyer_summary_note?: string | null;
         };
         /** ReviewCreate */
         Input_ReviewCreate: {
@@ -1143,6 +1393,14 @@ export interface components {
             requirement_status_counts?: {
                 [key: string]: number;
             };
+            /**
+             * Review Request Status
+             * @default NONE
+             * @enum {string}
+             */
+            review_request_status: "NONE" | "SUBMITTED" | "IN_REVIEW" | "DECLINED" | "COMPLETED";
+            /** Latest Report Status */
+            latest_report_status?: ("DRAFT" | "REVIEW_REQUIRED" | "PUBLISHED") | null;
         };
         /** ContractRecord */
         Output_ContractRecord: {
@@ -1308,6 +1566,21 @@ export interface components {
             roles: string[];
             /** Auth Mode */
             auth_mode: string;
+            /** Email */
+            email?: string | null;
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /**
+             * Workspace Mode
+             * @default client
+             * @enum {string}
+             */
+            workspace_mode: "client" | "lawyer";
+            /**
+             * Google Oauth Enabled
+             * @default false
+             */
+            google_oauth_enabled: boolean;
         };
         /** PipelineResponse */
         PipelineResponse: {
@@ -2406,6 +2679,361 @@ export interface components {
             title: string;
             /** Obligation Group */
             obligation_group?: string | null;
+        };
+        /** AuthConfig */
+        Output_AuthConfig: {
+            /**
+             * Auth Mode
+             * @enum {string}
+             */
+            auth_mode: "on" | "off";
+            /** Google Oauth Enabled */
+            google_oauth_enabled: boolean;
+        };
+        /** BulkConfirmRequest */
+        Input_BulkConfirmRequest: {
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "COMPLIANT_ONLY" | "TRANSITION_UNKNOWN" | "ALL_UNREVIEWED_NON_VIOLATED";
+            /** Reason */
+            reason: string;
+        };
+        /** BulkConfirmResult */
+        Output_BulkConfirmResult: {
+            /** Confirmed Count */
+            confirmed_count: number;
+            /** Skipped Count */
+            skipped_count: number;
+            /** Review Revision */
+            review_revision: string;
+        };
+        /** ReviewRequestCreate */
+        Input_ReviewRequestCreate: {
+            /** Run Id */
+            run_id?: string | null;
+            /**
+             * Client Note
+             * @default
+             */
+            client_note: string;
+            /** Consent Shared */
+            consent_shared: boolean;
+        };
+        /** ReviewRequestRecord */
+        Output_ReviewRequestRecord: {
+            /** Request Id */
+            request_id: string;
+            /** Ca Id */
+            ca_id: string;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "SUBMITTED" | "IN_REVIEW" | "DECLINED" | "COMPLETED";
+            /** Requested By */
+            requested_by: string;
+            /** Client Note */
+            client_note: string;
+            /** Consent Shared */
+            consent_shared: boolean;
+            /** Assigned Reviewer Id */
+            assigned_reviewer_id?: string | null;
+            /** Conflict Check Note */
+            conflict_check_note?: string | null;
+            /** Conflict Checked By */
+            conflict_checked_by?: string | null;
+            /** Conflict Checked At */
+            conflict_checked_at?: string | null;
+            /** Lawyer Summary Note */
+            lawyer_summary_note?: string | null;
+            /** Published Bao Cao Id */
+            published_bao_cao_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AcceptRequest */
+        Input_AcceptRequest: {
+            /** Conflict Check Note */
+            conflict_check_note?: string | null;
+        };
+        /** DeclineRequest */
+        Input_DeclineRequest: {
+            /** Reason */
+            reason: string;
+        };
+        /** ReviewQueueItem */
+        Output_ReviewQueueItem: {
+            /** Request Id */
+            request_id: string;
+            /** Ca Id */
+            ca_id: string;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "SUBMITTED" | "IN_REVIEW" | "DECLINED" | "COMPLETED";
+            /** Requested By */
+            requested_by: string;
+            /** Client Note */
+            client_note: string;
+            /** Consent Shared */
+            consent_shared: boolean;
+            /** Assigned Reviewer Id */
+            assigned_reviewer_id?: string | null;
+            /** Conflict Check Note */
+            conflict_check_note?: string | null;
+            /** Conflict Checked By */
+            conflict_checked_by?: string | null;
+            /** Conflict Checked At */
+            conflict_checked_at?: string | null;
+            /** Lawyer Summary Note */
+            lawyer_summary_note?: string | null;
+            /** Published Bao Cao Id */
+            published_bao_cao_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Ten Tai Lieu */
+            ten_tai_lieu: string;
+            /** Requester Name */
+            requester_name?: string | null;
+            /** Requester Email */
+            requester_email?: string | null;
+            /** Latest Report Id */
+            latest_report_id?: string | null;
+            /** Latest Report Status */
+            latest_report_status?: string | null;
+            /** Latest Run Id */
+            latest_run_id: string;
+            /**
+             * Non Compliant Count
+             * @default 0
+             */
+            non_compliant_count: number;
+            /**
+             * High Risk Count
+             * @default 0
+             */
+            high_risk_count: number;
+        };
+        /** ReviewQueueSummary */
+        Output_ReviewQueueSummary: {
+            /**
+             * Submitted
+             * @default 0
+             */
+            submitted: number;
+            /**
+             * My In Review
+             * @default 0
+             */
+            my_in_review: number;
+            /**
+             * Ready To Publish
+             * @default 0
+             */
+            ready_to_publish: number;
+            /**
+             * Completed This Month
+             * @default 0
+             */
+            completed_this_month: number;
+        };
+        /** ReviewQueuePage */
+        Output_ReviewQueuePage: {
+            /** Items */
+            items: components["schemas"]["ReviewQueueItem"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            summary_counts: components["schemas"]["ReviewQueueSummary"];
+        };
+        /** ReviewQueueSummary */
+        ReviewQueueSummary: {
+            /**
+             * Submitted
+             * @default 0
+             */
+            submitted: number;
+            /**
+             * My In Review
+             * @default 0
+             */
+            my_in_review: number;
+            /**
+             * Ready To Publish
+             * @default 0
+             */
+            ready_to_publish: number;
+            /**
+             * Completed This Month
+             * @default 0
+             */
+            completed_this_month: number;
+        };
+        /** ReviewQueueItem */
+        ReviewQueueItem: {
+            /** Request Id */
+            request_id: string;
+            /** Ca Id */
+            ca_id: string;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "SUBMITTED" | "IN_REVIEW" | "DECLINED" | "COMPLETED";
+            /** Requested By */
+            requested_by: string;
+            /** Client Note */
+            client_note: string;
+            /** Consent Shared */
+            consent_shared: boolean;
+            /** Assigned Reviewer Id */
+            assigned_reviewer_id?: string | null;
+            /** Conflict Check Note */
+            conflict_check_note?: string | null;
+            /** Conflict Checked By */
+            conflict_checked_by?: string | null;
+            /** Conflict Checked At */
+            conflict_checked_at?: string | null;
+            /** Lawyer Summary Note */
+            lawyer_summary_note?: string | null;
+            /** Published Bao Cao Id */
+            published_bao_cao_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Ten Tai Lieu */
+            ten_tai_lieu: string;
+            /** Requester Name */
+            requester_name?: string | null;
+            /** Requester Email */
+            requester_email?: string | null;
+            /** Latest Report Id */
+            latest_report_id?: string | null;
+            /** Latest Report Status */
+            latest_report_status?: string | null;
+            /** Latest Run Id */
+            latest_run_id: string;
+            /**
+             * Non Compliant Count
+             * @default 0
+             */
+            non_compliant_count: number;
+            /**
+             * High Risk Count
+             * @default 0
+             */
+            high_risk_count: number;
+        };
+        /** NotificationRecord */
+        Output_NotificationRecord: {
+            /** Notification Id */
+            notification_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "NEW_REVIEW_REQUEST" | "REVIEW_ACCEPTED" | "REVIEW_DECLINED" | "REPORT_PUBLISHED";
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Ca Id */
+            ca_id?: string | null;
+            /** Bao Cao Id */
+            bao_cao_id?: string | null;
+            /** Request Id */
+            request_id?: string | null;
+            /** Read At */
+            read_at?: string | null;
+            /**
+             * Email Status
+             * @enum {string}
+             */
+            email_status: "PENDING" | "SENT" | "SKIPPED" | "FAILED";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** NotificationList */
+        Output_NotificationList: {
+            /** Items */
+            items: components["schemas"]["NotificationRecord"][];
+            /** Unread Count */
+            unread_count: number;
+        };
+        /** NotificationRecord */
+        NotificationRecord: {
+            /** Notification Id */
+            notification_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "NEW_REVIEW_REQUEST" | "REVIEW_ACCEPTED" | "REVIEW_DECLINED" | "REPORT_PUBLISHED";
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Ca Id */
+            ca_id?: string | null;
+            /** Bao Cao Id */
+            bao_cao_id?: string | null;
+            /** Request Id */
+            request_id?: string | null;
+            /** Read At */
+            read_at?: string | null;
+            /**
+             * Email Status
+             * @enum {string}
+             */
+            email_status: "PENDING" | "SENT" | "SKIPPED" | "FAILED";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** MarkedRead */
+        Output_MarkedRead: {
+            /** Updated */
+            updated: number;
         };
     };
     responses: never;
@@ -4205,6 +4833,680 @@ export interface operations {
             };
             /** @description Invalid input */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    authConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_AuthConfig"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    googleSignInStart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description State/revision conflict or result not ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    googleSignInCallback: {
+        parameters: {
+            query?: {
+                code?: string | null;
+                state?: string | null;
+                error?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description State/revision conflict or result not ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    submitReviewRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ca_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Input_ReviewRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_ReviewRequestRecord"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description No permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Object not found in the caller's permitted scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description State/revision conflict or result not ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    latestReviewRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ca_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_ReviewRequestRecord"] | null;
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Object not found in the caller's permitted scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    listReviewQueue: {
+        parameters: {
+            query?: {
+                status?: ("SUBMITTED" | "IN_REVIEW" | "DECLINED" | "COMPLETED") | null;
+                mine?: boolean;
+                q?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_ReviewQueuePage"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description No permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    acceptReviewRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Input_AcceptRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_ReviewRequestRecord"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description No permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Object not found in the caller's permitted scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description State/revision conflict or result not ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    declineReviewRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Input_DeclineRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_ReviewRequestRecord"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description No permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Object not found in the caller's permitted scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description State/revision conflict or result not ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    bulkConfirmReviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ca_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Input_BulkConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_BulkConfirmResult"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description No permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Object not found in the caller's permitted scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description State/revision conflict or result not ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                unread_only?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_NotificationList"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    markAllNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_MarkedRead"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    markNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_NotificationRecord"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Object not found in the caller's permitted scope */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

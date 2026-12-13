@@ -88,7 +88,7 @@ seed DB local mới của đợt 07/11. Đã được thay bởi [release PDF360
 ### 2. Kiến trúc & Thiết kế Kỹ thuật (`architecture/`)
 * **[Kiến trúc Tổng thể Hệ thống](architecture/system_architecture.md)**: Mô hình thành phần, luồng xử lý hai nhánh (Legal Scope vs Citation Validation), quy chuẩn CI/CD và ranh giới hệ thống.
 * **[Luồng Dữ liệu & Lưu trữ PDF](architecture/data_flow_and_storage.md)**: Cơ chế đọc file PDF/DOCX từ HTTP(S), kiểm tra SHA-256 và cache cục bộ.
-* **[Bản Thiết kế OpenAPI](architecture/openapi.design.json)**: Đặc tả 26 operations API RESTful đã có handler cho frontend và backend.
+* **[Bản Thiết kế OpenAPI](architecture/openapi.design.json)**: Đặc tả 39 operations API RESTful đã có handler cho frontend và backend.
 
 ### 3. Quy chuẩn Hợp đồng Dữ liệu (`contracts/`)
 * **[Đặc tả tích hợp INTEGRATION_V1](contracts/integration_spec.md)**: quyết định chung, H01–H24, owner năm người, nguồn live/reference và policy review.

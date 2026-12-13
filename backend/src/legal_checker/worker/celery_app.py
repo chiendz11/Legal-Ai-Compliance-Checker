@@ -18,7 +18,10 @@ settings = Settings.from_env()
 app = Celery(
     "legal_checker",
     broker=settings.redis_url,
-    include=["legal_checker.worker.tasks.analysis_tasks"],
+    include=[
+        "legal_checker.worker.tasks.analysis_tasks",
+        "legal_checker.worker.tasks.notification_tasks",
+    ],
 )
 app.conf.update(
     task_serializer="json",

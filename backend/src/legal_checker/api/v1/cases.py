@@ -1,7 +1,9 @@
 """Cases, full-assessment runs, progress, pinned results and report versions.
 
 Every route resolves the caller (api.auth) and only touches cases of the caller's tenant;
-a case of another tenant is reported as not found.
+a case of another tenant is reported as not found. With AUTH_MODE=on, privacy by default also
+applies: a client sees only their own cases, a lawyer sees a client's case only after the
+client shared it with a review request; a hidden case is reported as not found too.
 """
 
 import asyncio
@@ -11,7 +13,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
-from legal_checker.api.auth import ActorDependency, ServicesDependency, require_role
+from legal_checker.api.auth import ActorDependency, ServicesDependency, require_role, viewer_of
 from legal_checker.api.errors import ApiProblem
 from legal_checker.api.v1.schemas import (
     ApiErrorDetail,
@@ -43,6 +45,8 @@ def _case_record(row: CaseRow) -> CaseRecord:
         ten_tai_lieu=row.ten_tai_lieu,
         latest_report_id=row.latest_report_id,
         requirement_status_counts=row.requirement_status_counts,
+        review_request_status=row.review_request_status,
+        latest_report_status=row.latest_report_status,
     )
 
 
@@ -71,8 +75,8 @@ def _progress(record: RunRecord) -> RunProgress:
 
 
 def accessible_case(services, actor: Actor, ca_id: str) -> CaseRow:
-    """The case if it belongs to the caller's tenant; otherwise 404 (no existence leak)."""
-    row = services.cases.get(ca_id, actor.tenant_id)
+    """The case if the caller may see it (tenant + privacy); otherwise 404 (no existence leak)."""
+    row = services.cases.get(ca_id, actor.tenant_id, viewer_of(services, actor))
     if row is None:
         raise ApiProblem("NOT_FOUND", f"Case {ca_id} not found")
     return row
@@ -106,6 +110,7 @@ def list_cases(
         date_from=date_from,
         date_to=date_to,
         sort=sort,
+        viewer=viewer_of(services, actor),
     )
     rows, total = services.cases.list(filters, offset=(page - 1) * page_size, limit=page_size)
     return Page[CaseRecord](
@@ -116,7 +121,8 @@ def list_cases(
 @router.post("/cases", response_model=CaseRecord, status_code=201, tags=["cases"])
 def create_case(body: CaseCreate, services: ServicesDependency, actor: ActorDependency):
     require_role(actor, "uploader", "Creating cases")
-    if services.contracts.get(body.hop_dong_id, actor.tenant_id) is None:
+    viewer = viewer_of(services, actor)
+    if services.contracts.get(body.hop_dong_id, actor.tenant_id, viewer) is None:
         raise ApiProblem("NOT_FOUND", f"Contract {body.hop_dong_id} not found")
     try:
         deployment = services.deployments.resolve(body.phien_ban_id)

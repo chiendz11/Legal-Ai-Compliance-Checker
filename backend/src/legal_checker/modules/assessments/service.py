@@ -21,6 +21,7 @@ from legal_checker.modules.reviews.repository import ReviewRepository
 from legal_checker.modules.reviews.service import (
     TARGETS,
     TargetState,
+    bulk_confirm_selection,
     check_review,
     digest,
     publication_blockers,
@@ -60,6 +61,13 @@ class ReviewState:
     revision: str
     states: dict[tuple[str, str], TargetState]
     events: list[tuple[HumanReview, str]]
+
+
+@dataclass(frozen=True)
+class BulkConfirmResult:
+    confirmed_count: int
+    skipped_count: int
+    review_revision: str
 
 
 @dataclass
@@ -152,6 +160,44 @@ class AssessmentService:
             check,
         )
         return event, expected_target_sha256
+
+    def bulk_confirm(
+        self, ca_id: str, run_id: str, actor: Actor, scope: str, reason: str
+    ) -> BulkConfirmResult:
+        """CONFIRM every unreviewed, non-adverse finding in `scope`, one append-only event per
+        finding with its own target hash, all under the run's review lock."""
+        record, draft = self._draft(ca_id, run_id)
+        skipped = 0
+
+        def plan(existing: list[HumanReview]):
+            nonlocal skipped
+            selected, skipped = bulk_confirm_selection(target_states(draft, existing), scope)
+            rows = []
+            for state in selected:
+                check_review(state, "CONFIRM", {}, state.sha256)
+                editable = TARGETS[state.kind].editable
+                before = {name: state.effective.get(name) for name in editable}
+                rows.append(
+                    (
+                        ReviewTarget(doi_tuong_loai=state.kind, doi_tuong_id=state.target_id),
+                        {**before, "target_sha256": state.sha256, "bulk_scope": scope},
+                        state.sha256,
+                    )
+                )
+            return rows
+
+        written = self.reviews.append_batch(
+            ca_id,
+            run_id,
+            actor.tenant_id,
+            actor.actor_id,
+            record.context.phien_ban_id,
+            "CONFIRM",
+            reason,
+            plan,
+        )
+        revision = review_revision([event for event, _ in self._events(ca_id, run_id)])
+        return BulkConfirmResult(len(written), skipped, revision)
 
     def _variant(self, report: FinalReport, *parts: str) -> str:
         context = Context.model_validate(report.report_json.audit["context"])

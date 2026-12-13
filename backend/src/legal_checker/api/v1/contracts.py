@@ -1,11 +1,12 @@
 """Contract upload and source access. Upload stores bytes and metadata only: no extraction,
-no assessment. Reads are scoped to the caller's tenant."""
+no assessment. Reads are scoped to the caller's tenant and, with AUTH_MODE=on, to what the
+caller may see (a client's upload stays private until shared through a review request)."""
 
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Query, Response, UploadFile
 
-from legal_checker.api.auth import ActorDependency, ServicesDependency, require_role
+from legal_checker.api.auth import ActorDependency, ServicesDependency, require_role, viewer_of
 from legal_checker.api.errors import ApiProblem
 from legal_checker.api.v1.schemas import ContractRecord, Page
 from legal_checker.modules.assessments.contracts import ContractRow
@@ -46,7 +47,11 @@ async def upload_contract(
     except SourceFormatError as error:
         raise ApiProblem("UNSUPPORTED_MEDIA_TYPE", str(error)) from error
     title = (ten_tai_lieu or file.filename or stored.sha256[:12]).strip()
-    return _record(services.contracts.register(stored, title, file.filename, actor))
+    viewer = viewer_of(services, actor)
+    private = viewer is not None and not viewer.lawyer  # a client's upload is theirs alone
+    return _record(
+        services.contracts.register(stored, title, file.filename, actor, private=private)
+    )
 
 
 @router.get("/contracts", response_model=Page[ContractRecord], tags=["contracts"])
@@ -57,7 +62,10 @@ def list_contracts(
     page_size: PageSize = 20,
 ):
     rows, total = services.contracts.list(
-        actor.tenant_id, offset=(page - 1) * page_size, limit=page_size
+        actor.tenant_id,
+        offset=(page - 1) * page_size,
+        limit=page_size,
+        viewer=viewer_of(services, actor),
     )
     return Page[ContractRecord](
         items=[_record(r) for r in rows], page=page, page_size=page_size, total=total
@@ -65,7 +73,7 @@ def list_contracts(
 
 
 def _contract(services, actor, hop_dong_id: str) -> ContractRow:
-    row = services.contracts.get(hop_dong_id, actor.tenant_id)
+    row = services.contracts.get(hop_dong_id, actor.tenant_id, viewer_of(services, actor))
     if row is None:
         raise ApiProblem("NOT_FOUND", f"Contract {hop_dong_id} not found")
     return row

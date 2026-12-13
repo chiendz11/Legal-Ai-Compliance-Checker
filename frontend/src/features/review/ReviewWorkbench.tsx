@@ -11,11 +11,13 @@ import {
 } from "../../shared/api/client";
 import {
   useAddReview,
+  useBulkConfirm,
   usePublishReport,
   useRebuildReport,
   useReviewState,
 } from "../../shared/api/queries";
 import { useCan } from "../../shared/auth";
+import { Dialog } from "../../shared/components/Dialog";
 import {
   Disclosure,
   Empty,
@@ -205,6 +207,7 @@ export function ReviewWorkbench({ record }: { record: ReportRecord }) {
         : true,
   );
   const reviewed = targets.filter((t) => t.latest_decision != null).length;
+  const locked = record.report.report_status === "PUBLISHED";
 
   return (
     <Section
@@ -218,6 +221,9 @@ export function ReviewWorkbench({ record }: { record: ReportRecord }) {
         reviewed={reviewed}
         total={targets.length}
       />
+      {!locked && reviewed < targets.length && (
+        <BulkConfirm caId={caId} runId={record.run_id} open={targets.length - reviewed} />
+      )}
       <div className="filters" role="group" aria-label="Lọc mục rà soát">
         {(
           [
@@ -290,9 +296,59 @@ function PublishPanel({
   const ready = current && revision !== "none" && blockers === 0 && !published;
   const open = (id: string) => navigate(`/reports/${encodeURIComponent(id)}?tab=review`);
   const error = rebuild.error ?? publish.error;
+  const [confirming, setConfirming] = useState(false);
+  const [note, setNote] = useState("");
 
   return (
     <div className="card-flat review-panel">
+      <Dialog
+        open={confirming}
+        title="Phát hành báo cáo chính thức"
+        onClose={() => setConfirming(false)}
+        footer={
+          <>
+            <button type="button" className="button ghost" onClick={() => setConfirming(false)}>
+              Hủy
+            </button>
+            <button
+              type="button"
+              className="button primary"
+              disabled={publish.isPending}
+              onClick={() =>
+                publish.mutate(
+                  { baoCaoId: record.report.bao_cao_id, revision, note: note.trim() || undefined },
+                  {
+                    onSuccess: (next) => {
+                      setConfirming(false);
+                      open(next.report.bao_cao_id);
+                    },
+                  },
+                )
+              }
+            >
+              {publish.isPending ? "Đang phát hành…" : "Phát hành và báo cho khách"}
+            </button>
+          </>
+        }
+      >
+        <p>
+          Sau khi phát hành, phiên bản này <b>không sửa hay rút lại được nữa</b>. Nếu hồ sơ do khách gửi,
+          khách nhận thông báo kèm đường dẫn xem báo cáo (email không đính kèm tệp hợp đồng).
+        </p>
+        <label className="field">
+          <span>Ý kiến tóm tắt gửi khách hàng (tùy chọn)</span>
+          <textarea
+            rows={5}
+            maxLength={4000}
+            value={note}
+            placeholder="Ví dụ: Hợp đồng nhìn chung đáp ứng quy định; cần đàm phán lại điều 8 về phạt chậm bàn giao trước khi ký."
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </label>
+        {publish.error && (
+          <Notice tone="bad">{apiErrorMessage(publish.error) ?? "Không phát hành được."}</Notice>
+        )}
+      </Dialog>
       <p>
         Đã rà soát <strong>{reviewed}</strong>/{total} mục
         {reviewed > 0 && !current && " · có rà soát mới chưa đưa vào báo cáo"}
@@ -334,23 +390,124 @@ function PublishPanel({
             className="button primary"
             disabled={!ready || publish.isPending}
             title={ready ? undefined : "Chưa đủ điều kiện phát hành"}
-            onClick={() => {
-              if (
-                !window.confirm(
-                  "Phát hành báo cáo chính thức?\n\nSau khi phát hành, phiên bản này không sửa hay rút lại được nữa.",
-                )
-              )
-                return;
-              publish.mutate(
-                { baoCaoId: record.report.bao_cao_id, revision },
-                { onSuccess: (next) => open(next.report.bao_cao_id) },
-              );
-            }}
+            onClick={() => setConfirming(true)}
           >
             {publish.isPending ? "Đang phát hành…" : "Phát hành báo cáo"}
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+const BULK_SCOPES = [
+  {
+    id: "COMPLIANT_ONLY",
+    text: "Chỉ các mục máy kết luận đạt / hợp lệ",
+    hint: "An toàn nhất: tiêu chí đáp ứng, yêu cầu tuân thủ, trích dẫn còn hiệu lực.",
+  },
+  {
+    id: "TRANSITION_UNKNOWN",
+    text: "Các mục chưa đủ căn cứ (chuyển tiếp / chưa xác định)",
+    hint: "Xác nhận rằng chưa đủ dữ liệu để kết luận, không phải xác nhận là đạt.",
+  },
+  {
+    id: "ALL_UNREVIEWED_NON_VIOLATED",
+    text: "Mọi mục chưa rà soát và không có dấu hiệu vi phạm",
+    hint: "Bao gồm cả hai nhóm trên và các mục thông tin khác không bất lợi.",
+  },
+] as const;
+
+/**
+ * Confirm many non-adverse findings at once. The server picks the items and never includes a
+ * violation, a non-compliant requirement or a high risk; each one still gets its own audited
+ * review event quoting the hash it confirmed.
+ */
+function BulkConfirm({ caId, runId, open }: { caId: string; runId: string; open: number }) {
+  const can = useCan();
+  const bulk = useBulkConfirm(caId, runId);
+  const [show, setShow] = useState(false);
+  const [scope, setScope] = useState<(typeof BULK_SCOPES)[number]["id"]>("COMPLIANT_ONLY");
+  const [reason, setReason] = useState("Đã đối chiếu, đồng ý với kết luận của máy cho nhóm không vi phạm.");
+  if (!can("reviewer")) return null;
+  const close = () => {
+    setShow(false);
+    bulk.reset();
+  };
+  return (
+    <div className="bulk-bar">
+      <span className="small muted">{open} mục chưa rà soát.</span>
+      <button type="button" className="button" onClick={() => setShow(true)}>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M3 12l4 4 8-8M11 16l1 1 9-9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Duyệt nhanh nhóm không vi phạm
+      </button>
+      <Dialog
+        open={show}
+        title="Duyệt nhanh nhóm không vi phạm"
+        onClose={close}
+        footer={
+          bulk.data ? (
+            <button type="button" className="button primary" onClick={close}>
+              Xong
+            </button>
+          ) : (
+            <>
+              <button type="button" className="button ghost" onClick={close}>
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="button primary"
+                disabled={bulk.isPending || reason.trim().length < 5}
+                onClick={() => bulk.mutate({ scope, reason: reason.trim() })}
+              >
+                {bulk.isPending ? "Đang xác nhận…" : "Xác nhận hàng loạt"}
+              </button>
+            </>
+          )
+        }
+      >
+        {bulk.data ? (
+          <Notice tone="info">
+            Đã xác nhận <b>{bulk.data.confirmed_count}</b> mục
+            {bulk.data.skipped_count > 0 && `; bỏ qua ${bulk.data.skipped_count} mục có dấu hiệu bất lợi hoặc ngoài phạm vi đã chọn`}
+            . Tạo phiên bản báo cáo mới để đưa các rà soát này vào trước khi phát hành.
+          </Notice>
+        ) : (
+          <>
+            <p className="small">
+              Hệ thống <b>không bao giờ</b> tự xác nhận mục vi phạm, chưa đạt hoặc rủi ro cao — những mục
+              đó vẫn cần luật sư xem từng mục. Mỗi mục được ghi nhật ký rà soát riêng.
+            </p>
+            <fieldset className="scope-list">
+              <legend>Phạm vi</legend>
+              {BULK_SCOPES.map((option) => (
+                <label key={option.id} className="check">
+                  <input
+                    type="radio"
+                    name="bulk-scope"
+                    checked={scope === option.id}
+                    onChange={() => setScope(option.id)}
+                  />
+                  <span>
+                    <b>{option.text}</b>
+                    <span className="small muted block">{option.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <label className="field">
+              <span>Lý do (ghi vào nhật ký rà soát)</span>
+              <textarea rows={3} maxLength={4000} value={reason} onChange={(e) => setReason(e.target.value)} />
+            </label>
+            {bulk.error && (
+              <Notice tone="bad">{apiErrorMessage(bulk.error) ?? "Không xác nhận được. Thử lại."}</Notice>
+            )}
+          </>
+        )}
+      </Dialog>
     </div>
   );
 }

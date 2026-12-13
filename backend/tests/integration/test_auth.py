@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 from legal_checker.api.v1 import auth as auth_routes
+from legal_checker.core.postgres import connect_postgres
 from legal_checker.modules.accounts.repository import UserRepository
 from legal_checker.modules.accounts.security import SessionSigner
 from test_assessment_runs import CASE, env  # noqa: F401  (fixture re-export)
@@ -41,7 +42,7 @@ def test_cookie_session_scopes_reads_to_the_users_tenant(secured):
     response = login(secured.client, "reviewer1")
     assert response.status_code == 200
     cookie = response.headers["set-cookie"].lower()
-    assert "httponly" in cookie and "samesite=strict" in cookie
+    assert "httponly" in cookie and "samesite=lax" in cookie
     me = secured.client.get("/api/v1/auth/me").json()
     assert me["actor_id"] == "reviewer1" and me["roles"] == ["reviewer", "viewer"]
     assert [i["case"]["ca_id"] for i in secured.client.get("/api/v1/cases").json()["items"]] == [
@@ -63,6 +64,13 @@ def test_roles_gate_writes(secured):
     )
     secured.client.post("/api/v1/auth/logout")
     login(secured.client, "uploader1")
+    # A viewer/uploader account is a client: it sees (and runs) only its own cases.
+    started = secured.client.post(f"/api/v1/cases/{CASE}/runs", headers={"Idempotency-Key": "k"})
+    assert started.status_code == 404
+    with connect_postgres(secured.database_url) as connection:
+        connection.execute(
+            "UPDATE runtime.ca_danh_gia SET created_by='uploader1' WHERE ca_id=%s", (CASE,)
+        )
     started = secured.client.post(f"/api/v1/cases/{CASE}/runs", headers={"Idempotency-Key": "k"})
     assert started.status_code == 202
 

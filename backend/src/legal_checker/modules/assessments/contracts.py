@@ -7,6 +7,7 @@ from datetime import datetime
 
 from legal_checker.core.postgres import connect_postgres
 from legal_checker.core.security import Actor
+from legal_checker.modules.assessments.cases import Viewer, contract_visibility
 from legal_checker.shared.contracts.assessment import SourceDocument
 from legal_checker.shared.storage.uploads import StoredUpload
 
@@ -48,9 +49,15 @@ def _row(row) -> ContractRow:
     )
 
 
-def contract_id(tenant_id: str, sha256: str) -> str:
-    """Same file, same tenant → same contract; other tenants get their own record."""
-    return "HD_UP_" + hashlib.sha256(f"{tenant_id}:{sha256}".encode()).hexdigest()[:16].upper()
+def contract_id(tenant_id: str, sha256: str, private_owner: str | None = None) -> str:
+    """Same file, same tenant → same contract; other tenants get their own record. A client's
+    private upload is keyed by its owner too, so two clients never share one record."""
+    key = (
+        f"{tenant_id}:{sha256}"
+        if private_owner is None
+        else f"{tenant_id}:{private_owner}:{sha256}"
+    )
+    return "HD_UP_" + hashlib.sha256(key.encode()).hexdigest()[:16].upper()
 
 
 class ContractRepository:
@@ -58,9 +65,17 @@ class ContractRepository:
         self.database_url = database_url
 
     def register(
-        self, stored: StoredUpload, title: str, filename: str | None, actor: Actor
+        self,
+        stored: StoredUpload,
+        title: str,
+        filename: str | None,
+        actor: Actor,
+        *,
+        private: bool = False,
     ) -> ContractRow:
-        hop_dong_id = contract_id(actor.tenant_id, stored.sha256)
+        hop_dong_id = contract_id(
+            actor.tenant_id, stored.sha256, actor.actor_id if private else None
+        )
         tep_id = f"{hop_dong_id}_SRC"
         kind = "PDF" if stored.mime_type.endswith("pdf") else "DOCX"
         with connect_postgres(self.database_url) as connection:
@@ -96,19 +111,32 @@ class ContractRepository:
         assert row is not None
         return row
 
-    def get(self, hop_dong_id: str, tenant_id: str | None) -> ContractRow | None:
+    def get(
+        self, hop_dong_id: str, tenant_id: str | None, viewer: Viewer | None = None
+    ) -> ContractRow | None:
         query = _SELECT + " WHERE h.hop_dong_id = %(id)s"
         if tenant_id is not None:
             query += " AND " + _TENANT
+        if viewer is not None:
+            query += " AND " + contract_visibility(viewer)
+        params = {"id": hop_dong_id, "tenant": tenant_id, "viewer": viewer and viewer.actor_id}
         with connect_postgres(self.database_url) as connection:
-            row = connection.execute(query, {"id": hop_dong_id, "tenant": tenant_id}).fetchone()
+            row = connection.execute(query, params).fetchone()
         return _row(row) if row else None
 
     def list(
-        self, tenant_id: str | None, *, offset: int, limit: int
+        self, tenant_id: str | None, *, offset: int, limit: int, viewer: Viewer | None = None
     ) -> tuple[list[ContractRow], int]:
-        where = (" WHERE " + _TENANT) if tenant_id is not None else ""
-        params = {"tenant": tenant_id, "limit": limit, "offset": offset}
+        clauses = [_TENANT] if tenant_id is not None else []
+        if viewer is not None:
+            clauses.append(contract_visibility(viewer))
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        params = {
+            "tenant": tenant_id,
+            "viewer": viewer and viewer.actor_id,
+            "limit": limit,
+            "offset": offset,
+        }
         with connect_postgres(self.database_url) as connection:
             total = connection.execute(
                 "SELECT count(*) AS n FROM (" + _SELECT + where + ") x", params

@@ -1,5 +1,6 @@
 """C12 human review of one run and report publication. Machine outputs are never edited."""
 
+import logging
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
@@ -14,6 +15,7 @@ from legal_checker.shared.contracts.common import Model
 from legal_checker.shared.contracts.review import HumanReview, ReviewTarget
 
 router = APIRouter(prefix="/api/v1")
+log = logging.getLogger(__name__)
 PageNumber = Annotated[int, Query(ge=1)]
 PageSize = Annotated[int, Query(ge=1, le=100)]
 
@@ -50,6 +52,19 @@ class RunReviewState(Model):
 
 class PublishRequest(Model):
     expected_review_revision: str = Field(min_length=1)
+    # Conclusion for the client who requested the review (B2B2C portal); optional.
+    lawyer_summary_note: str | None = Field(default=None, max_length=2000)
+
+
+class BulkConfirmRequest(Model):
+    scope: Literal["COMPLIANT_ONLY", "TRANSITION_UNKNOWN", "ALL_UNREVIEWED_NON_VIOLATED"]
+    reason: str = Field(min_length=5, max_length=4000)
+
+
+class BulkConfirmResult(Model):
+    confirmed_count: int = Field(ge=0)
+    skipped_count: int = Field(ge=0)
+    review_revision: str
 
 
 @router.get(
@@ -101,6 +116,30 @@ def add_review(
     return ReviewRecord(run_id=run_id, target_sha256=sha, review=event)
 
 
+@router.post(
+    "/cases/{ca_id}/runs/{run_id}/reviews/bulk-confirm",
+    response_model=BulkConfirmResult,
+    tags=["reviews"],
+)
+def bulk_confirm(
+    ca_id: str,
+    run_id: str,
+    body: BulkConfirmRequest,
+    services: ServicesDependency,
+    actor: ActorDependency,
+):
+    """Confirm all unreviewed findings of a non-adverse group at once. Violations, missing
+    clauses, non/partial compliance and high risks are never included: review them one by one."""
+    _run(services, actor, ca_id, run_id)
+    require_role(actor, "reviewer", "Reviewing findings")
+    result = services.assessment_service.bulk_confirm(ca_id, run_id, actor, body.scope, body.reason)
+    return BulkConfirmResult(
+        confirmed_count=result.confirmed_count,
+        skipped_count=result.skipped_count,
+        review_revision=result.review_revision,
+    )
+
+
 @router.get(
     "/cases/{ca_id}/runs/{run_id}/review-state", response_model=RunReviewState, tags=["reviews"]
 )
@@ -136,4 +175,25 @@ def publish_report(
     accessible_case(services, actor, stored.report.ca_id)
     require_role(actor, "publisher", "Publishing a report")
     published = services.assessment_service.publish(stored, actor, body.expected_review_revision)
+    _close_review_request(services, published.report, body.lawyer_summary_note)
     return report_record(published)
+
+
+def _close_review_request(services, report, lawyer_summary_note: str | None) -> None:
+    """The publication is committed; completing the client's request and the e-mail must never
+    undo it. Failures are logged and the client still sees the report in the app."""
+    if services.review_requests is None:
+        return
+    try:
+        done = services.review_requests.complete_on_publish(
+            report.ca_id, report.bao_cao_id, lawyer_summary_note
+        )
+    except Exception:
+        log.exception("Could not complete the review request of %s", report.ca_id)
+        return
+    if done is None or not done.email_pending or services.email_dispatcher is None:
+        return
+    try:
+        services.email_dispatcher.enqueue(done.notification.notification_id)
+    except Exception:  # broker down: the notification stays PENDING for a later retry
+        log.exception("Could not enqueue e-mail %s", done.notification.notification_id)

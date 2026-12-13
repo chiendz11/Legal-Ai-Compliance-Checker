@@ -10,7 +10,21 @@ export type ViewMode = "simple" | "advanced";
 const KEY = "lc.viewMode";
 const listeners = new Set<() => void>();
 
-const read = (): ViewMode => (localStorage.getItem(KEY) === "advanced" ? "advanced" : "simple");
+// Used until the reader picks a mode: lawyers start in "advanced", clients in "simple".
+let fallback: ViewMode = "simple";
+
+const read = (): ViewMode => {
+  const stored = localStorage.getItem(KEY);
+  return stored === "advanced" || stored === "simple" ? stored : fallback;
+};
+
+/** Default mode for this workspace when the reader never chose one. Called while rendering
+ * (before the pages read it), so already-mounted readers are told after the render. */
+export function setViewModeFallback(mode: ViewMode) {
+  if (fallback === mode) return;
+  fallback = mode;
+  queueMicrotask(() => listeners.forEach((listener) => listener()));
+}
 
 export function setViewMode(mode: ViewMode) {
   localStorage.setItem(KEY, mode);

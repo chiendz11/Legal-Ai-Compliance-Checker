@@ -73,7 +73,7 @@ Các bảng không có run ID cần cách chọn nhất quán như mục 8.4.
    thời điểm và URI nếu export. Cùng input/retry không tạo report trùng; review mới
    tạo version mới, không ghi đè report đã xuất.
 7. **API:** triển khai reader/status/report/export endpoints và quyền ở `api/v1/`.
-   Routes upload/report/review đã có. OpenAPI hiện mô tả 26 operations; xem INTEGRATION_V1 cho các điều kiện nghiệp vụ.
+   Routes upload/report/review đã có. OpenAPI hiện mô tả 39 operations; xem INTEGRATION_V1 cho các điều kiện nghiệp vụ.
 8. **UI:** gọi API, hiển thị progress và từng section; chọn finding mở đúng evidence
    và legal basis; hiển thị relevant/current citation status riêng và badge draft/review.
 9. **Orchestration:** nối services trong `workflows/assessment_workflow.py`; API/worker
