@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from fpdf import FPDF
 from legal_checker.api.dependencies import Services
 from legal_checker.core.config import Settings
+from legal_checker.core.postgres import connect_postgres
 from legal_checker.modules.accounts.repository import UserRepository
 from legal_checker.modules.accounts.security import SessionSigner
 from legal_checker.modules.assessments.cases import CaseRepository, DeploymentCatalog
@@ -148,6 +149,11 @@ def _sample_pdf() -> bytes:
 def test_b2b2c_end_to_end_s3_privacy_review_publish_and_export_cache(
     app_factory, database_url, knowledge, request_factory, tmp_path
 ):
+    with connect_postgres(database_url) as connection:
+        connection.execute(
+            "INSERT INTO knowledge.phien_ban_trien_khai (phien_ban_id) VALUES ('DEPLOY_TEST') "
+            "ON CONFLICT DO NOTHING"
+        )
     s3 = _InMemoryS3()
     uploads = S3UploadStorage("e2e-bucket", max_bytes=5 * 1024 * 1024, client=s3)
     report_exports = S3ReportExportStorage("e2e-bucket", client=s3)
