@@ -17,12 +17,23 @@ def _settings() -> Settings:
 
 @app.task(
     name="legal_checker.send_notification_email",
-    autoretry_for=(ConnectionError,),
+    bind=True,
+    autoretry_for=(
+        ConnectionError,
+        TimeoutError,
+        smtplib.SMTPServerDisconnected,
+        smtplib.SMTPResponseException,
+    ),
     retry_backoff=10,
     max_retries=3,
 )
-def send_notification_email(notification_id: str) -> str:
+def send_notification_email(self, notification_id: str) -> str:
     settings = _settings()
+    raise_transient = self.request.retries < (self.max_retries or 0)
     return deliver_notification_email(
-        settings, NotificationRepository(settings.database_url), notification_id, smtplib.SMTP
+        settings,
+        NotificationRepository(settings.database_url),
+        notification_id,
+        smtplib.SMTP,
+        raise_transient=raise_transient,
     )

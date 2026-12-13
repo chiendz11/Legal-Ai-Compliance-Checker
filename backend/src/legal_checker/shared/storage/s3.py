@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Protocol
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from legal_checker.shared.contracts.assessment import SourceDocument
@@ -39,6 +40,8 @@ def _build_s3_client(region_name: str | None = None, endpoint_url: str | None = 
         kwargs["region_name"] = region_name
     if endpoint_url:
         kwargs["endpoint_url"] = endpoint_url
+        # Custom S3-compatible endpoints (LocalStack/MinIO) require path-style addressing.
+        kwargs["config"] = Config(s3={"addressing_style": "path"})
     return boto3.client("s3", **kwargs)
 
 
