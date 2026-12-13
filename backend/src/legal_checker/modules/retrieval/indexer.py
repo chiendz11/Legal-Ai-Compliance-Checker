@@ -23,18 +23,22 @@ STOPWORDS = frozenset(
     "đến hoặc nếu do bởi để như mà sẽ phải đó ra vào trên dưới lại cũng".split()
 )
 _WORD = re.compile(r"\w+", re.UNICODE)
+_PERCENT = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*%")
 
 
 def tokenize(text: str) -> list[str]:
-    """Lower-cased NFC syllables (minus stopwords) plus adjacent-syllable bigrams.
+    """Lower-cased NFC syllables (minus stopwords), adjacent bigrams, and legal percentages.
 
     Vietnamese words are mostly two syllables, so bigrams approximate word segmentation
-    without an external segmenter.
+    without an external segmenter. Explicit percentage tokens (e.g. ``95%``, ``2%``) keep
+    quantitative thresholds searchable in BM25.
     """
-    syllables = _WORD.findall(unicodedata.normalize("NFC", text).lower())
+    lowered = unicodedata.normalize("NFC", text).lower()
+    syllables = _WORD.findall(lowered)
     unigrams = [s for s in syllables if s not in STOPWORDS and not s.isdigit()]
     bigrams = [f"{a}_{b}" for a, b in zip(syllables, syllables[1:], strict=False)]
-    return unigrams + bigrams
+    percents = [f"{m.group(1).replace(',', '.')}%" for m in _PERCENT.finditer(lowered)]
+    return unigrams + bigrams + percents
 
 
 class BM25Index:

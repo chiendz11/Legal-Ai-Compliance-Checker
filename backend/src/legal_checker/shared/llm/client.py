@@ -19,6 +19,7 @@ import httpx
 from legal_checker.shared.contracts.common import Context
 from legal_checker.shared.llm.audit import LlmAuditSink, audit_llm_call
 from legal_checker.shared.llm.config import OpenAISettings
+from legal_checker.shared.llm.context import get_tenant_for_run
 from legal_checker.shared.llm.types import LlmClient, LlmClientError, LlmResponse
 
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
@@ -130,6 +131,9 @@ def _http_error(response: httpx.Response) -> LlmClientError:
         "usage_limit_reached",
     }:
         return LlmClientError("QUOTA_EXHAUSTED")
+    if status == 402:
+        # OpenRouter: insufficient credits / key spend limit reached.
+        return LlmClientError("QUOTA_EXHAUSTED")
     if status == 401:
         return LlmClientError("AUTHENTICATION")
     if status == 403:
@@ -176,6 +180,25 @@ def _http_error(response: httpx.Response) -> LlmClientError:
             retry_after=retry_after,
         )
     return LlmClientError("INVALID_REQUEST")
+
+
+def _embedded_error(data) -> LlmClientError | None:
+    """OpenRouter may return HTTP 200 with only an upstream ``error`` object."""
+    if not isinstance(data, dict) or "choices" in data or "output" in data:
+        return None
+    detail = data.get("error")
+    if not isinstance(detail, dict):
+        return None
+    code = detail.get("code")
+    try:
+        status = int(code)
+    except (TypeError, ValueError):
+        status = 0
+    if status == 402:
+        return LlmClientError("QUOTA_EXHAUSTED")
+    if status in {401, 403}:
+        return LlmClientError("AUTHENTICATION" if status == 401 else "PERMISSION_DENIED")
+    return LlmClientError("RATE_LIMIT" if status == 429 else "TEMPORARY_HTTP_ERROR", retryable=True)
 
 
 def _strip_schema_titles(node: Any) -> Any:
@@ -315,6 +338,7 @@ class OpenAIResponsesClient:
     ) -> LlmResponse:
         """Call Responses with strict JSON schema and no server-side response storage."""
         context = Context.model_validate(context.model_dump())
+        tenant_id = get_tenant_for_run(context.run_id)
         is_chat = self.settings.api_mode == "chat_completions"
         try:
             if is_chat:
@@ -363,6 +387,10 @@ class OpenAIResponsesClient:
                     "max_output_tokens": self.settings.max_output_tokens,
                     "store": False,
                 }
+                if self.settings.reasoning_effort is not None:
+                    body["reasoning"] = {"effort": self.settings.reasoning_effort}
+            if tenant_id:
+                body["user"] = tenant_id
             json.dumps(body, allow_nan=False)
         except (TypeError, ValueError):
             raise LlmClientError("INVALID_INPUT") from None
@@ -442,14 +470,20 @@ class OpenAIResponsesClient:
             input_payload=body,
             attempt=attempt,
         ) as call:
+            request_headers = {
+                "Authorization": f"Bearer {self.settings.api_key}",
+                "User-Agent": "legal-checker-backend/1.0",
+                "X-LiteLLM-Run-Id": context.run_id,
+                "X-LiteLLM-Case-Id": context.ca_id,
+            }
+            tenant_id = get_tenant_for_run(context.run_id)
+            if tenant_id:
+                request_headers["X-LiteLLM-Tenant-Id"] = tenant_id
             try:
                 response = self._http.post(
                     url,
                     json=body,
-                    headers={
-                        "Authorization": f"Bearer {self.settings.api_key}",
-                        "User-Agent": "legal-checker-backend/1.0",
-                    },
+                    headers=request_headers,
                     timeout=timeout,
                     follow_redirects=False,
                 )
@@ -467,6 +501,10 @@ class OpenAIResponsesClient:
                 data = response.json()
             except ValueError:
                 data = None
+            embedded = _embedded_error(data)
+            if embedded is not None:
+                call.set_error_code(embedded.code)
+                raise embedded
             input_tokens, output_tokens = _usage(data)
             # A completed HTTP call is audited even if its semantic result is later
             # refused, incomplete or malformed. No response body is persisted.

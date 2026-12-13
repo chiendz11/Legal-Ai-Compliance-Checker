@@ -433,3 +433,195 @@ def test_strict_schema_lists_every_property_and_keeps_optional_fields_nullable()
     quote = strict["$defs"]["ProposedQuote"]["properties"]["quote_id"]
     assert {"type": "null"} in quote["anyOf"]  # optional stays nullable
     assert "default" in str(original)  # the input schema itself is not modified
+
+
+def test_openai_settings_parses_reasoning_effort_and_escalation_env():
+    base_env = {
+        "OPENAI_API_KEY": "sk-test-primary",
+        "OPENAI_MODEL": "anthropic/claude-haiku-5.5",
+        "OPENAI_BASE_URL": "https://openrouter.ai/api/v1",
+        "OPENAI_REASONING_EFFORT": "none",
+    }
+    primary = OpenAISettings.from_env(base_env)
+    assert primary.model == "anthropic/claude-haiku-5.5"
+    assert primary.reasoning_effort == "none"
+    assert OpenAISettings.from_escalation_env(base_env) is None
+
+    for reset_val in ("", "default", "off"):
+        reset_settings = OpenAISettings.from_env({**base_env, "OPENAI_REASONING_EFFORT": reset_val})
+        assert reset_settings.reasoning_effort is None
+
+    esc_env = {
+        **base_env,
+        "OPENAI_ESCALATION_MODEL": "google/gemini-3.8-flash",
+        "OPENAI_ESCALATION_REASONING_EFFORT": "low",
+    }
+    esc = OpenAISettings.from_escalation_env(esc_env)
+    assert esc is not None
+    assert esc.model == "google/gemini-3.8-flash"
+    assert esc.reasoning_effort == "low"
+    assert esc.api_key == "sk-test-primary"
+    assert esc.base_url == "https://openrouter.ai/api/v1"
+
+    effort_only = OpenAISettings.from_escalation_env(
+        {**base_env, "OPENAI_ESCALATION_REASONING_EFFORT": "medium"}
+    )
+    assert effort_only is not None
+    assert effort_only.model == "anthropic/claude-haiku-5.5"
+    assert effort_only.reasoning_effort == "medium"
+
+
+def test_reasoning_effort_forwarded_for_both_responses_and_chat_completions():
+    responses_bodies = []
+
+    def responses_handler(request):
+        responses_bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=completed())
+
+    resp_client, _ = make_client(
+        responses_handler,
+        settings=OpenAISettings(
+            api_key="SECRET_TEST_KEY",
+            model="gpt-5.4-mini",
+            base_url="https://api.openai.com/v1",
+            reasoning_effort="low",
+        ),
+    )
+    complete(resp_client)
+    assert responses_bodies[0]["reasoning"] == {"effort": "low"}
+    assert "reasoning_effort" not in responses_bodies[0]
+
+    chat_bodies = []
+
+    def chat_handler(request):
+        chat_bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "model": "google/gemini-3.8-flash",
+                "choices": [{"message": {"content": '{"finding":"UNKNOWN"}'}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 5},
+            },
+        )
+
+    chat_client, _ = make_client(
+        chat_handler,
+        settings=OpenAISettings(
+            api_key="SECRET_TEST_KEY",
+            model="google/gemini-3.8-flash",
+            base_url="https://openrouter.ai/api/v1",
+            reasoning_effort="low",
+        ),
+    )
+    complete(chat_client)
+    assert chat_bodies[0]["reasoning_effort"] == "low"
+    assert "reasoning" not in chat_bodies[0]
+
+
+def test_escalation_llm_client_factory_supports_openai_provider(monkeypatch):
+    from legal_checker.api.dependencies import escalation_llm_client_factory
+    from legal_checker.core.config import Settings
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_MODEL", "anthropic/claude-haiku-5.5")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
+    monkeypatch.setenv("OPENAI_REASONING_EFFORT", "none")
+    monkeypatch.delenv("OPENAI_ESCALATION_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_ESCALATION_REASONING_EFFORT", raising=False)
+
+    settings = Settings(
+        database_url="postgresql://postgres:postgres@127.0.0.1:5432/test",
+        assessment_llm="openai",
+    )
+    assert escalation_llm_client_factory(settings) is None
+
+    monkeypatch.setenv("OPENAI_ESCALATION_MODEL", "google/gemini-3.8-flash")
+    monkeypatch.setenv("OPENAI_ESCALATION_REASONING_EFFORT", "low")
+    factory = escalation_llm_client_factory(settings)
+    assert factory is not None
+    client = factory()
+    assert isinstance(client, OpenAIResponsesClient)
+    assert client.settings.model == "google/gemini-3.8-flash"
+    assert client.settings.reasoning_effort == "low"
+
+
+def _openrouter_settings():
+    return OpenAISettings(
+        api_key="SECRET_TEST_KEY",
+        model="google/gemini-3.5-flash-lite",
+        base_url="https://openrouter.ai/api/v1",
+    )
+
+
+def _chat_completed():
+    return {
+        "model": "google/gemini-3.5-flash-lite",
+        "choices": [{"message": {"content": '{"finding":"UNKNOWN"}'}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 3},
+    }
+
+
+def test_openrouter_http_402_maps_to_quota_exhausted_without_retry():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(402, json={"error": {"code": 402, "message": "SECRET_TEST_KEY"}})
+
+    client, sink = make_client(handler, settings=_openrouter_settings())
+    with pytest.raises(LlmClientError) as caught:
+        complete(client)
+    assert caught.value.code == "QUOTA_EXHAUSTED"
+    assert len(calls) == 1 and sink.events[0].ma_loi == "QUOTA_EXHAUSTED"
+
+
+@pytest.mark.parametrize("code,expected", [(502, "TEMPORARY_HTTP_ERROR"), (429, "RATE_LIMIT")])
+def test_openrouter_embedded_200_error_is_retried_then_recovers(code, expected):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(200, json={"error": {"code": code, "message": "upstream"}})
+        return httpx.Response(200, json=_chat_completed())
+
+    client, sink = make_client(handler, settings=_openrouter_settings())
+    result = complete(client)
+    assert result.content == '{"finding":"UNKNOWN"}'
+    assert len(calls) == 2
+    assert [e.trang_thai for e in sink.events] == ["ERROR", "SUCCESS"]
+    assert sink.events[0].ma_loi == expected
+
+
+def test_openrouter_embedded_402_error_is_quota_exhausted_without_retry():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"error": {"code": 402, "message": "credits"}})
+
+    client, _ = make_client(handler, settings=_openrouter_settings())
+    with pytest.raises(LlmClientError) as caught:
+        complete(client)
+    assert caught.value.code == "QUOTA_EXHAUSTED" and len(calls) == 1
+
+
+def test_minimal_reasoning_effort_is_accepted_and_forwarded_for_mandatory_reasoning_models():
+    requests = []
+
+    def handler(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json=_chat_completed())
+
+    settings = OpenAISettings.from_env(
+        {
+            "OPENAI_API_KEY": "SECRET_TEST_KEY",
+            "OPENAI_MODEL": "google/gemini-3.5-flash-lite",
+            "OPENAI_BASE_URL": "https://openrouter.ai/api/v1",
+            "OPENAI_REASONING_EFFORT": "minimal",
+        }
+    )
+    client, _ = make_client(handler, settings=settings)
+    complete(client)
+    assert settings.reasoning_effort == "minimal"
+    assert requests[0]["reasoning_effort"] == "minimal"

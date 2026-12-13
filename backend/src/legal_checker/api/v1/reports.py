@@ -20,6 +20,7 @@ from legal_checker.modules.reports.exporter import (
 )
 from legal_checker.modules.reports.legal_basis import legal_basis_for, requirement_names_for
 from legal_checker.modules.reports.repository import report_digest
+from legal_checker.shared.storage.s3 import LocalReportExportStorage
 
 router = APIRouter(prefix="/api/v1")
 
@@ -80,32 +81,39 @@ def export(
     format: Annotated[Literal["pdf", "docx", "json"], Query()] = "pdf",
 ):
     stored = _stored(services, actor, bao_cao_id)
-    stamp = verification_stamp(
-        stored.report,
-        run_id=stored.run_id,
-        review_revision=stored.review_revision,
-        report_sha256=report_digest(stored.report),
-        exported_at=datetime.now(timezone.utc).isoformat(),
-        exported_by=actor.actor_id,
+    digest = report_digest(stored.report)
+    export_store = services.report_exports or LocalReportExportStorage(
+        services.settings.report_export_dir
     )
-    try:
-        content = export_report(stored.report, format, stamp)
-    except ExportUnavailable as error:
-        raise ApiProblem("INTERNAL_ERROR", str(error)) from error
-    # Keep a copy under the export dir and record it, so the file is traceable to the version.
-    directory = services.settings.report_export_dir
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{bao_cao_id}.{format}"
-    path.write_bytes(content)
-    services.reports.record_export(
-        bao_cao_id, format, path.as_uri(), hashlib.sha256(content).hexdigest()
-    )
+    cached = export_store.get(bao_cao_id, stored.review_revision, format)
+    cache_status = "HIT"
+    if cached is None:
+        cache_status = "MISS"
+        stamp = verification_stamp(
+            stored.report,
+            run_id=stored.run_id,
+            review_revision=stored.review_revision,
+            report_sha256=digest,
+            exported_at=datetime.now(timezone.utc).isoformat(),
+            exported_by=actor.actor_id,
+        )
+        try:
+            content = export_report(stored.report, format, stamp)
+        except ExportUnavailable as error:
+            raise ApiProblem("INTERNAL_ERROR", str(error)) from error
+        uri = export_store.put(
+            bao_cao_id, stored.review_revision, format, content, MEDIA_TYPES[format]
+        )
+        services.reports.record_export(bao_cao_id, format, uri, hashlib.sha256(content).hexdigest())
+    else:
+        content = cached
     filename = f"{bao_cao_id}_{stored.report.phien_ban_bao_cao}.{format}"
     return Response(
         content,
         media_type=MEDIA_TYPES[format],
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
-            "X-Report-SHA256": stamp["report_sha256"],
+            "X-Report-SHA256": digest,
+            "X-Export-Cache": cache_status,
         },
     )

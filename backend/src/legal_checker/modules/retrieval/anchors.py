@@ -5,15 +5,33 @@ import re
 from legal_checker.modules.retrieval.fact_evidence import fold
 
 _TOC_LEADER = re.compile(r"(?:\.{4,}|\u2026{2,})[ \t]*\d{1,4}[ \t]*$", re.M)
+_QUERY_ARTICLE_TOPIC_RE = re.compile(
+    r"\bdieu\s+\d+[.:]\s*([a-z0-9\s/,-]{4,60}?)(?:\s+(?:cua|tai|theo|trong)\b|[;.(]|$)"
+)
 
 
 def _is_toc(raw: str) -> bool:
     return fold(raw[:40]).startswith("muc luc") or len(_TOC_LEADER.findall(raw)) >= 2
 
 
+def _article_topic_heading_pattern(query_folded: str) -> str | None:
+    """Match contract article headings when a query names 'Điều N. <Topic>'."""
+    match = _QUERY_ARTICLE_TOPIC_RE.search(query_folded)
+    if not match:
+        return None
+    topic = re.sub(r"\s+", " ", match.group(1)).strip(" ,.-")
+    words = [w for w in topic.split() if len(w) >= 2]
+    if len(words) < 2:
+        return None
+    escaped = r"\s+".join(re.escape(w) for w in words[:6])
+    return rf"^dieu\s*\d+[.:]?\s*{escaped}"
+
+
 def anchored_chunks(query, chunks, limit=3):
     query = fold(query)
     rules = []
+    if topic_pat := _article_topic_heading_pattern(query):
+        rules.append(topic_pat)
     if re.search(r"dia diem giao|phuong thuc giao|giao tai san", query):
         rules.append(r"^dieu\s*\d+[.:]?\s*(?:giao nhan|ban giao).*can ho")
     if "dieu kien giao dich chung" in query:
@@ -61,7 +79,11 @@ def anchored_chunks(query, chunks, limit=3):
             r"mien.*trach nhiem|khong chiu trach nhiem|khong boi thuong|"
             r"coi nhu da nhan|gui xe.*mat mat|tang ham de xe"
         )
-    if re.search(r"tuan thu nghia vu ngay ca khi|phi quan ly|giay chung nhan", query):
+    if re.search(
+        r"tuan thu nghia vu ngay ca khi|thuc hien trach nhiem khi.*chua hoan thanh|"
+        r"phi quan ly|giay chung nhan",
+        query,
+    ):
         rules.append(r"phi quan ly|kinh phi quan ly|thanh toan 100%|ngay ban giao|tam ngung")
     if re.search(r"che tai bat loi|thien chi|mat can bang|quy dinh ban hang", query):
         rules.append(
@@ -104,7 +126,10 @@ def anchored_chunks(query, chunks, limit=3):
         )
     if re.search(r"bao ve thong tin|thu thap thong tin|du lieu/thong tin", query):
         rules.append(r"an toan,\s*an ninh thong tin|bao mat thong tin|thong tin cua ben mua")
-    if re.search(r"chuyen giao quyen,\s*nghia vu cho ben thu ba", query):
+    if re.search(
+        r"chuyen giao (?:quyen,\s*nghia vu|trach nhiem) cho ben thu ba",
+        query,
+    ):
         rules.append(r"chuyen giao.*cho ben thu ba|chuyen nhuong hop dong|chua nhan ban giao")
     skip_toc = "bo cuc va thiet ke" not in query
     non_toc = [c for c in chunks if not (skip_toc and _is_toc(c.noi_dung))]

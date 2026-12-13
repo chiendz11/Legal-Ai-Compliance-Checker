@@ -23,6 +23,7 @@ from legal_checker.api.v1.schemas import (
     RunProgress,
     StageProgress,
 )
+from legal_checker.core.rate_limit import limit_for, limiter
 from legal_checker.core.security import Actor
 from legal_checker.modules.assessments.cases import CaseFilter, CaseRow
 from legal_checker.modules.assessments.runs import RunRecord
@@ -143,7 +144,9 @@ def get_case(ca_id: str, services: ServicesDependency, actor: ActorDependency):
 
 
 @router.post("/cases/{ca_id}/runs", response_model=RunAccepted, status_code=202, tags=["runs"])
+@limiter.limit(limit_for("runs"))
 def start_run(
+    request: Request,
     ca_id: str,
     services: ServicesDependency,
     actor: ActorDependency,

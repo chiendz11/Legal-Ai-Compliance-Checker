@@ -4,7 +4,8 @@ No case/run/criterion IDs are metric labels. Worker calls live in DB, not a
 process-local API counter. Database failure is observable and not rendered as zero.
 """
 
-from time import perf_counter
+import threading
+from time import monotonic, perf_counter
 
 from fastapi import Response
 from prometheus_client import (
@@ -21,7 +22,8 @@ def install_metrics(api):
     services = getattr(api.state, "services", None)
     settings = getattr(services, "settings", None)
     if settings and settings.database_url:
-        registry.register(LlmAuditCollector(settings.database_url))
+        cache_ttl = getattr(settings, "metrics_llm_cache_ttl_seconds", 30.0)
+        registry.register(LlmAuditCollector(settings.database_url, cache_ttl_seconds=cache_ttl))
     requests = Counter(
         "legal_http_requests", "HTTP responses", ["method", "route", "status"], registry=registry
     )
@@ -58,24 +60,47 @@ class LlmAuditCollector:
     not sum the same series from each pod. Scrape failures have their own gauge.
     """
 
-    def __init__(self, database_url):
+    def __init__(self, database_url: str, *, cache_ttl_seconds: float = 30.0):
         self.database_url = database_url
+        self.cache_ttl_seconds = max(0.0, float(cache_ttl_seconds))
+        self._lock = threading.Lock()
+        self._cached_at: float | None = None
+        self._cached_rows: list[dict] | None = None
+
+    def _fetch_rows(self) -> list[dict]:
+        from legal_checker.core.postgres import connect_postgres
+
+        if self.cache_ttl_seconds > 0:
+            now = monotonic()
+            with self._lock:
+                if (
+                    self._cached_rows is not None
+                    and self._cached_at is not None
+                    and (now - self._cached_at) < self.cache_ttl_seconds
+                ):
+                    return self._cached_rows
+
+        with connect_postgres(self.database_url) as connection:
+            rows = connection.execute(
+                "SELECT CASE WHEN provider IN ('OPENAI','GROQ','GEMINI') "
+                "THEN provider ELSE 'OTHER' END AS provider, trang_thai, count(*) AS calls, "
+                "sum(latency_ms)/1000.0 AS duration, sum(input_tokens) AS inputs, "
+                "sum(output_tokens) AS outputs FROM runtime.nhat_ky_goi_llm "
+                "WHERE loai_du_lieu='LIVE_LLM_CALL' GROUP BY 1, 2"
+            ).fetchall()
+
+        if self.cache_ttl_seconds > 0:
+            with self._lock:
+                self._cached_rows = list(rows)
+                self._cached_at = monotonic()
+        return rows
 
     def collect(self):
         from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
-        from legal_checker.core.postgres import connect_postgres
-
         healthy = GaugeMetricFamily("legal_llm_audit_scrape_success", "LLM audit DB readable")
         try:
-            with connect_postgres(self.database_url) as connection:
-                rows = connection.execute(
-                    "SELECT CASE WHEN provider IN ('OPENAI','GROQ','GEMINI') "
-                    "THEN provider ELSE 'OTHER' END AS provider, trang_thai, count(*) AS calls, "
-                    "sum(latency_ms)/1000.0 AS duration, sum(input_tokens) AS inputs, "
-                    "sum(output_tokens) AS outputs FROM runtime.nhat_ky_goi_llm "
-                    "WHERE loai_du_lieu='LIVE_LLM_CALL' GROUP BY 1, 2"
-                ).fetchall()
+            rows = self._fetch_rows()
         except Exception:
             healthy.add_metric([], 0)
             yield healthy

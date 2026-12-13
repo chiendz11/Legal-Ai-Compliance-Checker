@@ -1,0 +1,73 @@
+{
+  "policy_id": "SCOPE_POLICY_V1",
+  "version": "1.0.0",
+  "law_2024_cutoff": "2024-08-01",
+  "social_housing_maintenance_exception": "FAM_MAINTENANCE_ACCOUNT",
+  "post_2024_social_housing_excluded_groups": [
+    "MAU_CAN_HO",
+    "ND_KDBDS"
+  ],
+  "post_2024_social_housing_excluded_families": [
+    "FAM_WARRANTY_RESPONSIBILITY",
+    "FAM_WARRANTY_SCOPE"
+  ],
+  "commercial_only_requirements": [
+    "FAM_APT_COMMERCIAL_CONTENT",
+    "FAM_APT_DEPOSIT",
+    "FAM_FIRST_PAYMENT_CAP",
+    "FAM_PRE_CERT_CAP",
+    "FAM_PRE_HANDOVER_CAP"
+  ],
+  "party_capacity_checks": {
+    "NHAO": [
+      {"field": "ben_ban_la_chu_dau_tu", "op": "EQ", "value": "CO"},
+      {"field": "la_nha_xay_moi", "op": "EQ", "value": "CO"}
+    ],
+    "KDBDS": [
+      {"field": "BEN_BAN.la_chu_the_kinh_doanh", "op": "EQ", "value": "CO"},
+      {"field": "che_do_giao_dich", "op": "EQ", "value": "KINH_DOANH_BDS"}
+    ],
+    "MAU_CAN_HO": [
+      {
+        "any": [
+          {
+            "all": [
+              {"field": "BEN_BAN.la_chu_the_kinh_doanh", "op": "EQ", "value": "CO"},
+              {"field": "che_do_giao_dich", "op": "EQ", "value": "KINH_DOANH_BDS"}
+            ]
+          },
+          {
+            "all": [
+              {"field": "ben_ban_la_chu_dau_tu", "op": "EQ", "value": "CO"},
+              {"field": "la_nha_xay_moi", "op": "EQ", "value": "CO"}
+            ]
+          }
+        ]
+      }
+    ],
+    "ND_KDBDS": [
+      {"field": "BEN_BAN.la_chu_the_kinh_doanh", "op": "EQ", "value": "CO"},
+      {"field": "che_do_giao_dich", "op": "EQ", "value": "KINH_DOANH_BDS"}
+    ],
+    "VBPL012": [
+      {"field": "ben_ban_la_chu_dau_tu", "op": "EQ", "value": "CO"},
+      {"field": "la_nha_xay_moi", "op": "EQ", "value": "CO"}
+    ],
+    "FAM_PRE_CERT_CAP": [
+      {"field": "BEN_BAN.la_chu_the_kinh_doanh", "op": "EQ", "value": "CO"},
+      {"field": "che_do_giao_dich", "op": "EQ", "value": "KINH_DOANH_BDS"},
+      {"field": "tinh_trang_tai_san", "op": "EQ", "value": "HINH_THANH_TRONG_TUONG_LAI"},
+      {"field": "la_nha_o_xa_hoi", "op": "EQ", "value": "KHONG"}
+    ],
+    "FAM_PRE_HANDOVER_CAP": [
+      {"field": "BEN_BAN.la_chu_the_kinh_doanh", "op": "EQ", "value": "CO"},
+      {"field": "che_do_giao_dich", "op": "EQ", "value": "KINH_DOANH_BDS"},
+      {"field": "tinh_trang_tai_san", "op": "EQ", "value": "HINH_THANH_TRONG_TUONG_LAI"},
+      {"field": "la_nha_o_xa_hoi", "op": "EQ", "value": "KHONG"}
+    ],
+    "FAM_MAINTENANCE_ACCOUNT": [
+      {"field": "ben_ban_la_chu_dau_tu", "op": "EQ", "value": "CO"},
+      {"field": "ben_mua_la_ca_nhan", "op": "EQ", "value": "CO"}
+    ]
+  }
+}

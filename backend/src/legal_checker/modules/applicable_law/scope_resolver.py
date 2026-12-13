@@ -2,10 +2,10 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date
 from typing import Any, Literal, Protocol
 
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
+from legal_checker.modules.legal_knowledge.policies import load_scope_policy
 from legal_checker.shared.contracts.common import Context
 from legal_checker.shared.contracts.document_intelligence import ContractProfile
 from legal_checker.shared.contracts.scope import ScopeResolution
@@ -23,63 +23,21 @@ _ALL_MANDATORY = "ALL_MANDATORY"
 # theo tên loại"); without a party condition such a clause cannot reach MATCH.
 _PARTY_CAPACITY_PENDING = "CAN_XAC_MINH_TU_CACH_CAC_BEN"
 _PARTY_FIELD_PREFIXES = ("BEN_BAN.", "BEN_MUA.", "ben_ban_", "ben_mua_")
-# Team policy, not catalog data: how party capacity is verified when a pending clause has no
-# party condition. Keys are a requirement_id (checked first) or a version group. The policy
-# only confirms; it never turns a clause into NO_MATCH.
-# - NHAO: housing-law obligations (maintenance fee, warranty) bind a developer selling a
-#   newly built apartment.
-# - KDBDS: real-estate-business law binds a business seller in a KINH_DOANH_BDS transaction.
-# - Payment caps before certificate/handover (Điều 25, future housing) reuse the conditions the
-#   catalog states for their sibling FAM_FIRST_PAYMENT_CAP.
-_BUSINESS_SALE = (
-    {"field": "BEN_BAN.la_chu_the_kinh_doanh", "op": "EQ", "value": "CO"},
-    {"field": "che_do_giao_dich", "op": "EQ", "value": "KINH_DOANH_BDS"},
-)
-_HOUSING_DEVELOPER_NEW_BUILD = (
-    {"field": "ben_ban_la_chu_dau_tu", "op": "EQ", "value": "CO"},
-    {"field": "la_nha_xay_moi", "op": "EQ", "value": "CO"},
-)
-_FUTURE_COMMERCIAL_SALE = (
-    *_BUSINESS_SALE,
-    {"field": "tinh_trang_tai_san", "op": "EQ", "value": "HINH_THANH_TRONG_TUONG_LAI"},
-    {"field": "la_nha_o_xa_hoi", "op": "EQ", "value": "KHONG"},
-)
+
+# Team policies loaded from versioned JSON policy packs (or KnowledgeSnapshot.tables).
+_DEFAULT_SCOPE_POLICY = load_scope_policy()
 DEFAULT_PARTY_CAPACITY_CHECKS: dict[str, tuple[dict[str, Any], ...]] = {
-    "NHAO": _HOUSING_DEVELOPER_NEW_BUILD,
-    "KDBDS": _BUSINESS_SALE,
-    # The catalog's own scope text for these groups: the model contract (Mẫu Ia/01) and the
-    # real-estate-business decree bind "chủ đầu tư/doanh nghiệp BĐS" selling in a business
-    # transaction (or a developer selling a newly built apartment), not a civil resale;
-    # evidenced social housing is excluded separately.
-    "MAU_CAN_HO": ({"any": [{"all": _BUSINESS_SALE}, {"all": _HOUSING_DEVELOPER_NEW_BUILD}]},),
-    "ND_KDBDS": _BUSINESS_SALE,
-    # Maintenance-account amendment to the housing law: the same parties as NHAO.
-    "VBPL012": _HOUSING_DEVELOPER_NEW_BUILD,
-    "FAM_PRE_CERT_CAP": _FUTURE_COMMERCIAL_SALE,
-    "FAM_PRE_HANDOVER_CAP": _FUTURE_COMMERCIAL_SALE,
-    "FAM_MAINTENANCE_ACCOUNT": (
-        {"field": "ben_ban_la_chu_dau_tu", "op": "EQ", "value": "CO"},
-        {"field": "ben_mua_la_ca_nhan", "op": "EQ", "value": "CO"},
-    ),
+    k: tuple(v) for k, v in _DEFAULT_SCOPE_POLICY.party_capacity_checks.items()
 }
-# Team policy: commercial-housing payment/content families. FAM_FIRST_PAYMENT_CAP states the
-# exclusion in the catalog (la_nha_o_xa_hoi=false, NOXH needs a separate checklist); sibling
-# families omit it. Only evidenced social housing excludes; unknown values change nothing.
-DEFAULT_COMMERCIAL_ONLY_REQUIREMENTS = frozenset(
-    {
-        "FAM_APT_COMMERCIAL_CONTENT",
-        "FAM_APT_DEPOSIT",
-        "FAM_FIRST_PAYMENT_CAP",
-        "FAM_PRE_CERT_CAP",
-        "FAM_PRE_HANDOVER_CAP",
-    }
+DEFAULT_COMMERCIAL_ONLY_REQUIREMENTS = frozenset(_DEFAULT_SCOPE_POLICY.commercial_only_requirements)
+_POST_2024_SOCIAL_HOUSING_EXCLUDED_GROUPS = frozenset(
+    _DEFAULT_SCOPE_POLICY.post_2024_social_housing_excluded_groups
 )
-_POST_2024_SOCIAL_HOUSING_EXCLUDED_GROUPS = frozenset({"MAU_CAN_HO", "ND_KDBDS"})
 _POST_2024_SOCIAL_HOUSING_EXCLUDED_FAMILIES = frozenset(
-    {"FAM_WARRANTY_RESPONSIBILITY", "FAM_WARRANTY_SCOPE"}
+    _DEFAULT_SCOPE_POLICY.post_2024_social_housing_excluded_families
 )
-_SOCIAL_HOUSING_MAINTENANCE_EXCEPTION = "FAM_MAINTENANCE_ACCOUNT"
-_LAW_2024_CUTOFF = date(2024, 8, 1)
+_SOCIAL_HOUSING_MAINTENANCE_EXCEPTION = _DEFAULT_SCOPE_POLICY.social_housing_maintenance_exception
+_LAW_2024_CUTOFF = _DEFAULT_SCOPE_POLICY.law_2024_cutoff
 
 
 class ScopeResolver(Protocol):
@@ -392,6 +350,12 @@ class CatalogScopeResolver:
         commercial_only_requirements: Iterable[str] | None = None,
     ):
         self.requirement_ids = None if requirement_ids is None else frozenset(requirement_ids)
+        self._explicit_party_capacity = party_capacity_checks
+        self._explicit_commercial_only = (
+            None
+            if commercial_only_requirements is None
+            else frozenset(commercial_only_requirements)
+        )
         self.party_capacity_checks = (
             DEFAULT_PARTY_CAPACITY_CHECKS
             if party_capacity_checks is None
@@ -406,6 +370,22 @@ class CatalogScopeResolver:
     def resolve(
         self, context: Context, profile: ContractProfile, knowledge: KnowledgeSnapshot
     ) -> list[ScopeResolution]:
+        policy = load_scope_policy(knowledge)
+        party_checks = (
+            {k: tuple(v) for k, v in policy.party_capacity_checks.items()}
+            if self._explicit_party_capacity is None
+            else self._explicit_party_capacity
+        )
+        commercial_only = (
+            frozenset(policy.commercial_only_requirements)
+            if self._explicit_commercial_only is None
+            else self._explicit_commercial_only
+        )
+        excluded_groups = frozenset(policy.post_2024_social_housing_excluded_groups)
+        excluded_families = frozenset(policy.post_2024_social_housing_excluded_families)
+        maintenance_exception = policy.social_housing_maintenance_exception
+        cutoff_date = policy.law_2024_cutoff
+
         contract_types = {r["loai_hop_dong_id"]: r for r in knowledge.tables["loai_hop_dong"]}
         families = {r["requirement_id"]: r for r in knowledge.tables["yeu_cau_phap_ly"]}
         if self.requirement_ids is not None:
@@ -425,7 +405,7 @@ class CatalogScopeResolver:
         results = []
         for requirement_id in sorted(families):
             clauses = [
-                evaluate_clause(row, profile, contract_types, self.party_capacity_checks)
+                evaluate_clause(row, profile, contract_types, party_checks)
                 for row in sorted(
                     clauses_by_family.get(requirement_id, []), key=lambda r: r["pham_vi_id"]
                 )
@@ -436,18 +416,15 @@ class CatalogScopeResolver:
             exclusion = None
             clause_groups = {row.nhom_phien_ban for row in clauses}
             post_2024_social_excluded = (
-                requirement_id != _SOCIAL_HOUSING_MAINTENANCE_EXCEPTION
+                requirement_id != maintenance_exception
                 and profile.profile.ngay_giao_ket is not None
-                and profile.profile.ngay_giao_ket >= _LAW_2024_CUTOFF
+                and profile.profile.ngay_giao_ket >= cutoff_date
                 and (
-                    (
-                        bool(clause_groups)
-                        and clause_groups <= _POST_2024_SOCIAL_HOUSING_EXCLUDED_GROUPS
-                    )
-                    or requirement_id in _POST_2024_SOCIAL_HOUSING_EXCLUDED_FAMILIES
+                    (bool(clause_groups) and clause_groups <= excluded_groups)
+                    or requirement_id in excluded_families
                 )
             )
-            if requirement_id in self.commercial_only_requirements or post_2024_social_excluded:
+            if requirement_id in commercial_only or post_2024_social_excluded:
                 social = get_field(profile, "la_nha_o_xa_hoi")
                 if social.value == "CO" and social.evidence:
                     exclusion = {

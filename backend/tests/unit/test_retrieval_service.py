@@ -542,7 +542,7 @@ def test_retrieval_mode_settings_and_integrated_source_wiring(monkeypatch, tmp_p
         svc = src._build_retrieval_service(lambda _: {}, lambda _: [])
         assert calls[-1]["dense"] is expect_dense
         assert calls[-1]["rerank"] is expect_rerank
-        assert calls[-1]["select_k"] == (7 if expect_rerank else 4)
+        assert calls[-1]["select_k"] == (9 if expect_rerank else 4)
         assert calls[-1]["ensure_top_k"] == (2 if expect_rerank else 0)
         assert svc.retrieve(CONTEXT, [], [], KNOWLEDGE) == ["OK"]
         assert unloaded[-1] == "http://127.0.0.1:11434"
@@ -1006,3 +1006,138 @@ def test_adverse_facet_query_and_slot6_injection_preserve_top5():
     assert trap_row.thu_hang == 6
     assert trap_row.duoc_chon is True
     assert "adverse_facet" in trap_row.scores
+
+
+def test_rank_calibrated_neural_blending_prevents_sigmoid_cliff_demotion():
+    """Strong lexical/RRF top-1 stays ahead of weak tail hits when reranker compresses logits."""
+    chunks = [
+        Chunk(
+            doan_id="C_LEX_TOP",
+            hop_dong_id="HD_T1",
+            noi_dung="Thời hạn bảo hành căn hộ chung cư tối thiểu 60 tháng kể từ ngày nghiệm thu.",
+            page_start=1,
+            page_end=1,
+        ),
+        *[
+            Chunk(
+                doan_id=f"C_FILL_{i}",
+                hop_dong_id="HD_T1",
+                noi_dung=f"Điều {i}. Quy định bảo hành công trình nhà ở và thời hạn bảo hành.",
+                page_start=i + 1,
+                page_end=i + 1,
+            )
+            for i in range(1, 7)
+        ],
+        Chunk(
+            doan_id="C_WEAK_TAIL",
+            hop_dong_id="HD_T1",
+            noi_dung="Điều khoản khác nhắc tới bảo hành thiết bị phụ trợ.",
+            page_start=8,
+            page_end=8,
+        ),
+    ]
+
+    class CompressedReranker:
+        is_neural = True
+
+        def rank(self, query, cands, index_version=""):
+            # Simulate compressed sigmoid on a long/multi-clause chunk (C_LEX_TOP = 0.02 vs 0.15)
+            scores_map = {"C_WEAK_TAIL": 0.15, "C_LEX_TOP": 0.02}
+            ordered = sorted(cands, key=lambda c: (-scores_map.get(c.doan_id, 0.01), c.doan_id))
+            return [
+                SearchCandidate(c.doan_id, scores_map.get(c.doan_id, 0.01), index_version)
+                for c in ordered
+            ]
+
+    svc = HybridRetrievalService(reranker=CompressedReranker(), top_k=8, select_k=5)
+    rows = svc.retrieve(CONTEXT, [requirement()], chunks, KNOWLEDGE)
+    warranty = [r for r in rows if r.tieu_chi_id == "TC_WARRANTY"]
+    assert warranty[0].doan_id == "C_LEX_TOP"
+    assert warranty[0].scores["blended"] > warranty[1].scores["blended"]
+
+
+def test_article_topic_heading_anchor_and_concise_topic_filter():
+    from legal_checker.modules.retrieval.anchors import anchored_chunks
+    from legal_checker.modules.retrieval.service import _is_concise_topic, facet_queries
+
+    chunks = [
+        CHUNKS[0].model_copy(
+            update={"doan_id": "ART_19", "noi_dung": "Điều 19. Hiệu lực của hợp đồng."}
+        ),
+        CHUNKS[0].model_copy(
+            update={
+                "doan_id": "ART_14",
+                "noi_dung": "Điều 14. Sự kiện bất khả kháng\n1. Các bên thỏa thuận...",
+            }
+        ),
+    ]
+    q = (
+        "Nội dung hợp đồng đối chiếu đúng Điều 14. Sự kiện bất khả kháng của Mẫu số 01; "
+        "phải kiểm các khoản/điểm."
+    )
+    assert anchored_chunks(q, chunks) == ["ART_14"]
+
+    knowledge = SimpleNamespace(
+        versions={"PV_M": {"requirement_id": "REQ_M"}},
+        tables={
+            "yeu_cau_phap_ly": [
+                {
+                    "requirement_id": "REQ_M",
+                    "ten_nhom_yeu_cau": (
+                        "Từ 01/03/2022, hợp đồng mua bán/thuê mua căn hộ chung cư thuộc phạm vi "
+                        "Nghị định 02/2022/NĐ-CP phải được lập theo Mẫu số 01 ban hành kèm theo."
+                    ),
+                }
+            ],
+            "quy_tac_quyet_dinh": [],
+        },
+    )
+    crit = {
+        "tieu_chi_id": "TC_M14",
+        "requirement_version_id": "PV_M",
+        "noi_dung": q,
+        "can_cu_cu_the": "02/2022/NĐ-CP; Phụ lục Mẫu số 01, Điều 14",
+    }
+    fq = facet_queries(crit, knowledge)
+    assert fq == [q]  # long decree preamble and bare statute citation do not pollute RRF
+    assert not _is_concise_topic("Từ ngày 15/10/2026, áp dụng quy định mẫu hợp đồng")
+    assert _is_concise_topic("Bảo hành căn hộ chung cư")
+
+
+def test_bm25_tokenize_preserves_legal_percentages():
+    tokens = tokenize("Thanh toán không vượt quá 95% giá bán và kinh phí bảo trì 2,5%")
+    assert "95%" in tokens
+    assert "2.5%" in tokens
+
+
+def test_contextual_heading_propagation_enriches_continuation_chunks():
+    from legal_checker.modules.retrieval.service import _contextual_titles
+
+    chunks = [
+        Chunk(
+            doan_id="A9_0",
+            hop_dong_id="HD_T1",
+            noi_dung="Điều 9. Bảo hành nhà ở\n1. Thời hạn bảo hành tối thiểu 60 tháng.",
+            page_start=1,
+            page_end=1,
+        ),
+        Chunk(
+            doan_id="A9_1",
+            hop_dong_id="HD_T1",
+            noi_dung="c) Trường hợp hư hỏng do sự kiện bất khả kháng không thuộc phạm vi.",
+            page_start=2,
+            page_end=2,
+        ),
+        Chunk(
+            doan_id="A10_0",
+            hop_dong_id="HD_T1",
+            noi_dung="Điều 10. Chuyển giao quyền và nghĩa vụ\n1. Bên mua có quyền chuyển nhượng.",
+            page_start=3,
+            page_end=3,
+        ),
+    ]
+    paths = {"A9_0": "Điều 9", "A9_1": "Điều 9", "A10_0": "Điều 10"}
+    titles = _contextual_titles(chunks, paths)
+    assert titles["A9_0"] == "Điều 9"
+    assert titles["A9_1"] == "Điều 9. Bảo hành nhà ở"
+    assert titles["A10_0"] == "Điều 10"
