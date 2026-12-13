@@ -75,7 +75,7 @@ class _OfflineWorkflowSource:
         self.request_factory = request_factory
 
     def prepare(self, context):
-        row = self.cases.get(context.ca_id, context.tenant_id)
+        row = self.cases.get(context.ca_id)
         assert row is not None
         req = self.request_factory(
             mutate=lambda data: data.update(
@@ -84,6 +84,14 @@ class _OfflineWorkflowSource:
                 trace_id=context.trace_id,
                 payload={
                     **data["payload"],
+                    "hop_dong_id": row.case.hop_dong_id,
+                    "chunks": [
+                        {**chunk, "hop_dong_id": row.case.hop_dong_id}
+                        for chunk in data["payload"]["chunks"]
+                    ],
+                    "requirements": [
+                        {**item, "ca_id": context.ca_id} for item in data["payload"]["requirements"]
+                    ],
                     "retrieval": [
                         {**item, "lan_chay_id": context.run_id}
                         for item in data["payload"]["retrieval"]
@@ -95,12 +103,12 @@ class _OfflineWorkflowSource:
             ca_id=context.ca_id,
             hop_dong_id=row.case.hop_dong_id,
             source=row.case.source,
-            assessment_context={"ngay_danh_gia": "2026-11-10"},
+            assessment_context=row.case.assessment_context,
             deployment={
                 k: getattr(context, k)
                 for k in ("phien_ban_id", "rule_version", "legal_knowledge_version")
             },
-            tenant_id=context.tenant_id,
+            tenant_id=row.case.tenant_id,
             created_by=row.case.created_by,
         )
         doc = DocumentIntelligenceResult(
@@ -251,7 +259,10 @@ def test_b2b2c_end_to_end_s3_privacy_review_publish_and_export_cache(
     run = client.post(f"/api/v1/cases/{ca_id}/runs", headers={"Idempotency-Key": "e2e-run-1"})
     assert run.status_code == 202, run.text
     run_id = run.json()["context"]["run_id"]
-    assert client.get(f"/api/v1/cases/{ca_id}/runs/{run_id}/status").json()["status"] == "COMPLETED"
+    status_body = client.get(f"/api/v1/cases/{ca_id}/runs/{run_id}/status").json()
+    assert status_body["status"] == "COMPLETED", (
+        f"error={status_body.get('error')} stages={status_body.get('stages')}"
+    )
 
     # 2. Private draft isolation: lawyer gets 404 before client shares.
     assert lawyer.get(f"/api/v1/cases/{ca_id}").status_code == 404
