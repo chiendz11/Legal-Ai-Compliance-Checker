@@ -192,3 +192,38 @@ def test_output_contracts_v2_populate_mention_offsets_and_flag_malformed_year():
     pos = malformed.evidence[0]
     assert pos.observed_so_hieu == "59/210/QH12"
     assert chunks[0].noi_dung[pos.ky_tu_bat_dau : pos.ky_tu_ket_thuc] == pos.mention_text
+
+
+def test_nbsp_wrapped_citation_housing_regulation_and_technical_standards():
+    _, wrapped = _citations(
+        "Theo Điều 36 của Nghị định \nsố\xa099/2015/NĐ-CP và quy định liên quan."
+    )
+    assert len(wrapped) == 1
+    assert wrapped[0].so_hieu == "99/2015/NĐ-CP"
+    assert wrapped[0].loai_van_ban == "Nghị định"
+    assert wrapped[0].dieu == "36"
+    assert wrapped[0].status == "EXTRACTED"
+
+    _, standalone_reg = _citations("Áp dụng theo Quy chế quản lý, sử dụng nhà chung cư.")
+    assert len(standalone_reg) == 1
+    assert standalone_reg[0].ten_van_ban == "Quy chế quản lý, sử dụng nhà chung cư"
+    assert standalone_reg[0].loai_van_ban == "Thông tư"
+    assert standalone_reg[0].status == "AMBIGUOUS"
+
+    _, attached_reg = _citations(
+        "Thông tư số 02/2016/TT-BXD ban hành Quy chế quản lý, sử dụng nhà chung cư."
+    )
+    assert len(attached_reg) == 1
+    assert attached_reg[0].so_hieu == "02/2016/TT-BXD"
+
+    _, standards = _citations(
+        "Tuân thủ TCVN 2737 : 2020 và quy chuẩn QCVN 04-1:2015/BXD trong thiết kế."
+    )
+    by_so = _by_so_hieu(standards)
+    assert set(by_so) == {"TCVN 2737:2020", "QCVN 04-1:2015/BXD"}
+    assert (by_so["TCVN 2737:2020"].loai_van_ban, by_so["TCVN 2737:2020"].nam) == ("TCVN", 2020)
+    assert (by_so["QCVN 04-1:2015/BXD"].loai_van_ban, by_so["QCVN 04-1:2015/BXD"].nam) == (
+        "QCVN",
+        2015,
+    )
+    assert all(r.status == "EXTRACTED" for r in by_so.values())

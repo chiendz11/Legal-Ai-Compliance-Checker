@@ -14,7 +14,10 @@ from legal_checker.modules.citation_validation.identity_validator import (
     numbered_anchors,
     validate_identity,
 )
-from legal_checker.modules.citation_validation.temporal_validator import validate_temporal
+from legal_checker.modules.citation_validation.temporal_validator import (
+    TemporalResult,
+    validate_temporal,
+)
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
 from legal_checker.shared.contracts.citation import (
     CitationExtraction,
@@ -71,11 +74,27 @@ class CatalogCitationValidator:
         for citation in citations:
             identity = validate_identity(citation, knowledge.documents, anchors=anchors)
             document = identity.document
-            temporal = (
-                validate_temporal(document, relations, day, cited_article=citation.normalized.dieu)
-                if document
-                else None
-            )
+            if document:
+                temporal = validate_temporal(
+                    document, relations, day, cited_article=citation.normalized.dieu
+                )
+            elif (
+                identity.status == "UNKNOWN"
+                and identity.reason_code == "NUMBER_NOT_IN_CATALOG"
+                and day is not None
+                and citation.normalized.nam is not None
+                and citation.normalized.nam > day.year
+            ):
+                temporal = TemporalResult(
+                    "NOT_YET_IN_FORCE",
+                    "NOT_YET_IN_FORCE_AT_DATE",
+                    detail=(
+                        f"promulgation year {citation.normalized.nam} "
+                        f"is after relevant date {day.isoformat()}"
+                    ),
+                )
+            else:
+                temporal = None
             domain_status, domain_detail = (
                 validate_domain(document, profile, contract_types, self.domain_prefixes)
                 if document

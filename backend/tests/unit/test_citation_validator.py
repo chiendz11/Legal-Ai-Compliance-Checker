@@ -305,3 +305,83 @@ def test_partial_amendment_emits_article_warnings_without_breaking_in_force_stat
         w["warning_code"] == "PARTIALLY_AMENDED_DOCUMENT"
         for w in doc_level.source_snapshot_json["checks"]["temporal"]["amendment_warnings"]
     )
+
+
+def test_anchored_housing_regulation_alias_and_technical_standard_anachronism():
+    documents = {
+        **DOCUMENTS,
+        "VB_TT02_2016": {
+            **DOCUMENTS["TT_OLD"],
+            "van_ban_id": "VB_TT02_2016",
+            "ten_van_ban": "Thông tư ban hành Quy chế quản lý, sử dụng nhà chung cư",
+            "so_hieu": "02/2016/TT-BXD",
+            "so_hieu_chuan": "02/2016/TT-BXD",
+        },
+    }
+    documents.pop("TT_OLD", None)
+    knowledge = SimpleNamespace(
+        sha256=CONTEXT.knowledge_snapshot_sha256,
+        documents=documents,
+        tables={
+            "quan_he_van_ban": [],
+            "loai_hop_dong": KNOWLEDGE.tables["loai_hop_dong"],
+        },
+    )
+    anchor = citation("02/2016/TT-BXD", "Thông tư ban hành Quy chế quản lý, sử dụng nhà chung cư")
+    bare_reg = CitationExtraction(
+        vien_dan_id="VD_REG",
+        hop_dong_id="HD_T1",
+        raw_text="Quy chế quản lý, sử dụng nhà chung cư",
+        normalized=CitationNormalization(
+            so_hieu=None,
+            ten_van_ban="Quy chế quản lý, sử dụng nhà chung cư",
+            loai_van_ban="Thông tư",
+            nam=None,
+        ),
+        extraction=CitationExtractionMetadata(status="AMBIGUOUS"),
+        evidence=[CitationPosition(doan_id="HD_T1_C1", page_start=1, page_end=1)],
+    )
+    [_, resolved_reg] = CatalogCitationValidator().validate(
+        CONTEXT, profile(date(2020, 1, 1)), [anchor, bare_reg], knowledge
+    )
+    assert resolved_reg.status == "VALID"
+    assert resolved_reg.normalized_van_ban_id == "VB_TT02_2016"
+    assert (
+        resolved_reg.source_snapshot_json["checks"]["identity"]["reason_code"]
+        == "CONTRACT_NUMBER_ANCHOR_MATCH"
+    )
+
+    [unanchored_reg] = CatalogCitationValidator().validate(
+        CONTEXT, profile(date(2020, 1, 1)), [bare_reg], knowledge
+    )
+    assert unanchored_reg.status == "UNKNOWN"
+
+    tcvn_future = CitationExtraction(
+        vien_dan_id="VD_TCVN",
+        hop_dong_id="HD_T1",
+        raw_text="TCVN 2737 : 2020",
+        normalized=CitationNormalization(so_hieu="TCVN 2737:2020", loai_van_ban="TCVN", nam=2020),
+        extraction=CitationExtractionMetadata(status="EXTRACTED"),
+        evidence=[CitationPosition(doan_id="HD_T1_C1", page_start=1, page_end=1)],
+    )
+    qcvn_past = CitationExtraction(
+        vien_dan_id="VD_QCVN",
+        hop_dong_id="HD_T1",
+        raw_text="QCVN 04-1:2015/BXD",
+        normalized=CitationNormalization(
+            so_hieu="QCVN 04-1:2015/BXD", loai_van_ban="QCVN", nam=2015
+        ),
+        extraction=CitationExtractionMetadata(status="EXTRACTED"),
+        evidence=[CitationPosition(doan_id="HD_T1_C1", page_start=1, page_end=1)],
+    )
+    [tcvn_finding, qcvn_finding] = CatalogCitationValidator().validate(
+        CONTEXT, profile(date(2019, 6, 1)), [tcvn_future, qcvn_past], knowledge
+    )
+    assert (tcvn_finding.status, tcvn_finding.reason_code) == (
+        "INVALID",
+        "NOT_YET_IN_FORCE_AT_DATE",
+    )
+    assert (qcvn_finding.status, qcvn_finding.reason_code) == (
+        "UNKNOWN",
+        "NUMBER_NOT_IN_CATALOG",
+    )

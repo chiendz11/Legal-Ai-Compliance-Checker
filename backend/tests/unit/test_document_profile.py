@@ -560,3 +560,14 @@ def test_profile_extractor_handles_multiline_keywords_placeholders_and_house_rul
     investor_profile = extract_profile(investor_chunks, hop_dong_id=HD, version="v")
     assert investor_profile.profile.ben_ban_la_ca_nhan is False
     assert investor_profile.profile.ben_ban_la_chu_dau_tu is True
+
+
+def test_social_housing_label_and_title_do_not_emit_duplicate_fact_ids():
+    chunks, result = _profile(
+        "HỢP ĐỒNG MUA BÁN NHÀ Ở XÃ HỘI\nLà nhà ở xã hội: Có\nBên bán: CÔNG TY CỔ PHẦN A\n"
+    )
+    assert result.profile.la_nha_o_xa_hoi is True
+    social_facts = [f for f in result.facts if f.ten_truong == "profile.la_nha_o_xa_hoi"]
+    assert len(social_facts) == 1
+    assert len({f.trich_xuat_id for f in result.facts}) == len(result.facts)
+    _validate(chunks, result)
