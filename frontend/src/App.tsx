@@ -8,10 +8,12 @@ import { CaseListPage } from "./features/cases/CaseListPage";
 import { RunPage } from "./features/cases/RunPage";
 import { HelpPage } from "./features/help/HelpPage";
 import { ReportPage } from "./features/reports/ReportPage";
+import { ReviewQueuePage } from "./features/review/ReviewQueuePage";
 import { UploadPage } from "./features/upload/UploadPage";
 import { useSession } from "./shared/api/queries";
-import { isUnauthenticated } from "./shared/auth";
+import { isUnauthenticated, useWorkspaceMode } from "./shared/auth";
 import { Empty } from "./shared/components/ui";
+import { setViewModeFallback } from "./shared/viewMode";
 
 // A 401 while signed in (expired or revoked session) re-checks /auth/me, which brings back the
 // login page. Not when already signed out: the session query would refetch itself forever and
@@ -37,20 +39,44 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <AppShell>
-          <AuthGate>
-            <Routes>
-              <Route path="/" element={<CaseListPage />} />
-              <Route path="/upload" element={<UploadPage />} />
-              <Route path="/cases/:caId/runs/:runId" element={<RunPage />} />
-              <Route path="/reports/:baoCaoId" element={<ReportPage />} />
-              <Route path="/help" element={<HelpPage />} />
-              <Route path="*" element={<Empty>Không tìm thấy trang.</Empty>} />
-            </Routes>
-          </AuthGate>
-        </AppShell>
+        <AuthGate>
+          <AppShell>
+            <WorkspaceRoutes />
+          </AppShell>
+        </AuthGate>
       </BrowserRouter>
     </QueryClientProvider>
+  );
+}
+
+/**
+ * Two workspaces on one app. Clients get the AI-assistant portal (home = upload hero, simple
+ * reports only); the law office gets the review queue, every file and the review desk.
+ */
+function WorkspaceRoutes() {
+  const workspace = useWorkspaceMode();
+  setViewModeFallback(workspace === "lawyer" ? "advanced" : "simple");
+  const shared = [
+    <Route key="run" path="/cases/:caId/runs/:runId" element={<RunPage />} />,
+    <Route key="report" path="/reports/:baoCaoId" element={<ReportPage />} />,
+    <Route key="help" path="/help" element={<HelpPage />} />,
+    <Route key="404" path="*" element={<Empty>Không tìm thấy trang.</Empty>} />,
+  ];
+  if (workspace === "client")
+    return (
+      <Routes>
+        <Route path="/" element={<UploadPage variant="hero" />} />
+        <Route path="/upload" element={<UploadPage variant="hero" />} />
+        {shared}
+      </Routes>
+    );
+  return (
+    <Routes>
+      <Route path="/" element={<ReviewQueuePage />} />
+      <Route path="/cases" element={<CaseListPage />} />
+      <Route path="/upload" element={<UploadPage variant="office" />} />
+      {shared}
+    </Routes>
   );
 }
 
@@ -58,6 +84,6 @@ export function App() {
 function AuthGate({ children }: { children: ReactNode }) {
   const session = useSession();
   if (isUnauthenticated(session.error)) return <LoginPage />;
-  if (session.isPending) return <p className="muted small">Đang kiểm tra phiên đăng nhập…</p>;
+  if (session.isPending) return <p className="muted small boot">Đang kiểm tra phiên đăng nhập…</p>;
   return <>{children}</>;
 }

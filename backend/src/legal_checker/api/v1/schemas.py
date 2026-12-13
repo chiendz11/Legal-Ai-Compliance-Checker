@@ -36,6 +36,11 @@ class CaseRecord(Model):
     ten_tai_lieu: str | None = None
     latest_report_id: str | None = None
     requirement_status_counts: dict[str, int] = Field(default_factory=dict)
+    # B2B2C portal: lawyer-review state of the case and whether its latest report is official.
+    review_request_status: Literal["NONE", "SUBMITTED", "IN_REVIEW", "DECLINED", "COMPLETED"] = (
+        "NONE"
+    )
+    latest_report_status: Literal["DRAFT", "REVIEW_REQUIRED", "PUBLISHED"] | None = None
 
 
 class CaseCreate(Model):

@@ -6,7 +6,9 @@ from legal_checker.api.v1 import (
     cases,
     contracts,
     legal_knowledge,
+    notifications,
     reports,
+    review_requests,
     reviews,
     system,
 )
@@ -20,3 +22,5 @@ router.include_router(cases.router)
 router.include_router(contracts.router, tags=["contracts"])
 router.include_router(reviews.router, tags=["reviews"])
 router.include_router(reports.router, tags=["reports"])
+router.include_router(review_requests.router)
+router.include_router(notifications.router)

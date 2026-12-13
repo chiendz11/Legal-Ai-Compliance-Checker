@@ -3,7 +3,7 @@
   "info": {
     "title": "Legal Compliance Checker — frontend API baseline",
     "version": "1.1.0",
-    "description": "Implementation-aligned FE/BE contract: 26 handlers. Runtime schema is /openapi.json. Auth on accepts HttpOnly session cookie or Bearer; auth off is local development. Structural schemas do not replace business/authorization checks. Decimal amounts may be strings."
+    "description": "Implementation-aligned FE/BE contract: 39 handlers. Runtime schema is /openapi.json. Auth on accepts HttpOnly session cookie or Bearer; auth off is local development. Structural schemas do not replace business/authorization checks. Decimal amounts may be strings."
   },
   "x-contract-status": "IMPLEMENTED_BASELINE",
   "x-authoritative-runtime-spec": "/openapi.json",
@@ -1934,7 +1934,7 @@
           "reports"
         ],
         "summary": "Publish an authorized reviewed report",
-        "description": "Require publish permission and expected_review_revision matching both the run's current reviews and this report version (rebuild the report after new reviews). Reject with 409 REVIEW_REQUIRED when there is no review, a REQUEST_MORE_EVIDENCE/REJECT decision is open, or a NON_COMPLIANT/PARTIAL requirement or HIGH/CRITICAL risk is not confirmed. Publication is a new immutable PUBLISHED version; repeating the call returns it. A review of an older run cannot approve this report.",
+        "description": "Require publish permission and expected_review_revision matching both the run's current reviews and this report version (rebuild the report after new reviews). Reject with 409 REVIEW_REQUIRED when there is no review, a REQUEST_MORE_EVIDENCE/REJECT decision is open, or a NON_COMPLIANT/PARTIAL requirement or HIGH/CRITICAL risk is not confirmed. Publication is a new immutable PUBLISHED version; repeating the call returns it. A review of an older run cannot approve this report. Optional lawyer_summary_note completes the case's IN_REVIEW review request (COMPLETED, published_bao_cao_id) and notifies the client; the notification e-mail is queued after the publication commits and its failure never undoes it.",
         "x-implementation-status": "IMPLEMENTED",
         "x-contract-status": "IMPLEMENTED",
         "x-module-contracts": [
@@ -2824,6 +2824,1116 @@
           }
         ]
       }
+    },
+    "/api/v1/auth/config": {
+      "get": {
+        "operationId": "authConfig",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Public sign-in options",
+        "description": "Lets the sign-in page show the Google button before anyone signs in (no session needed).",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_AuthConfig"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/v1/auth/google/start": {
+      "get": {
+        "operationId": "googleSignInStart",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start Google sign-in",
+        "description": "AUTH_MODE=on and Google configured, else 409. Sets a signed HttpOnly SameSite=Lax cookie with state, PKCE verifier and nonce (10 min) and redirects to Google (scope openid email profile, S256).",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01"
+        ],
+        "security": [],
+        "responses": {
+          "302": {
+            "description": "Redirect"
+          },
+          "409": {
+            "description": "State/revision conflict or result not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/v1/auth/google/callback": {
+      "get": {
+        "operationId": "googleSignInCallback",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Finish Google sign-in",
+        "description": "Checks state against the cookie (CSRF), exchanges the code with the PKCE verifier, verifies the ID token (signature, issuer, audience, expiry, email_verified), then links an existing account by Google subject or e-mail (tenant/roles kept) or creates a client account (viewer, uploader). Sets the session cookie and redirects to '/'; failures redirect to '/?auth_error=state|google|disabled|cancelled'.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01"
+        ],
+        "security": [],
+        "responses": {
+          "302": {
+            "description": "Redirect"
+          },
+          "409": {
+            "description": "State/revision conflict or result not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/cases/{ca_id}/review-requests": {
+      "post": {
+        "operationId": "submitReviewRequest",
+        "tags": [
+          "review-requests"
+        ],
+        "summary": "Share a case with the law office for review",
+        "description": "Case owner with uploader role; consent_shared must be true (422). Needs a COMPLETED run and no open request (409). Creates a SUBMITTED request and notifies the office's lawyers.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01",
+          "C12"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_ReviewRequestRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Object not found in the caller's permitted scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State/revision conflict or result not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "ca_id",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Input_ReviewRequestCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{ca_id}/review-request": {
+      "get": {
+        "operationId": "latestReviewRequest",
+        "tags": [
+          "review-requests"
+        ],
+        "summary": "Latest review request of a case",
+        "description": "null when the case was never shared; subject to the same case visibility rules.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01",
+          "C12"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Output_ReviewRequestRecord"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Object not found in the caller's permitted scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "ca_id",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/review-requests": {
+      "get": {
+        "operationId": "listReviewQueue",
+        "tags": [
+          "review-requests"
+        ],
+        "summary": "Law office review queue with KPI counts",
+        "description": "reviewer or publisher. Filters status, mine (assigned to me), q; summary_counts gives submitted, my_in_review, ready_to_publish (in review with at least one C12 event) and completed_this_month.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01",
+          "C12"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_ReviewQueuePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "SUBMITTED",
+                    "IN_REVIEW",
+                    "DECLINED",
+                    "COMPLETED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/review-requests/{request_id}/accept": {
+      "post": {
+        "operationId": "acceptReviewRequest",
+        "tags": [
+          "review-requests"
+        ],
+        "summary": "Accept after the conflict check",
+        "description": "reviewer or publisher; only SUBMITTED (else 409). Becomes IN_REVIEW, assigned to the caller; the client is notified.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01",
+          "C12"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_ReviewRequestRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Object not found in the caller's permitted scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State/revision conflict or result not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Input_AcceptRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/review-requests/{request_id}/decline": {
+      "post": {
+        "operationId": "declineReviewRequest",
+        "tags": [
+          "review-requests"
+        ],
+        "summary": "Decline a review request",
+        "description": "reviewer or publisher; SUBMITTED or IN_REVIEW (else 409); reason of at least 5 characters. The client is notified with the reason and may submit again.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01",
+          "C12"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_ReviewRequestRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Object not found in the caller's permitted scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State/revision conflict or result not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Input_DeclineRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{ca_id}/runs/{run_id}/reviews/bulk-confirm": {
+      "post": {
+        "operationId": "bulkConfirmReviews",
+        "tags": [
+          "reviews"
+        ],
+        "summary": "Confirm a non-adverse group of findings at once",
+        "description": "reviewer. Appends one CONFIRM event (with its target_sha256) per unreviewed finding of the scope under the run's review lock. Never includes VIOLATED/MISSING criteria, NON_COMPLIANT/PARTIAL requirements, HIGH/CRITICAL/REVIEW_REQUIRED risks or priorities, or INVALID/STALE citations.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "C12"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_BulkConfirmResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Object not found in the caller's permitted scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State/revision conflict or result not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "ca_id",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Input_BulkConfirmRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "listNotifications",
+        "tags": [
+          "notifications"
+        ],
+        "summary": "My notifications",
+        "description": "Only the caller's own notifications, newest first, with unread_count.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_NotificationList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "unread_only",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "operationId": "markAllNotificationsRead",
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Mark all my notifications read",
+        "description": "Returns how many changed.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_MarkedRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/v1/notifications/{notification_id}/read": {
+      "post": {
+        "operationId": "markNotificationRead",
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Mark one notification read",
+        "description": "404 for a notification of another user.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "X01"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_NotificationRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Object not found in the caller's permitted scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "notification_id",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -3185,6 +4295,34 @@
             },
             "type": "object",
             "title": "Requirement Status Counts"
+          },
+          "review_request_status": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "SUBMITTED",
+              "IN_REVIEW",
+              "DECLINED",
+              "COMPLETED"
+            ],
+            "title": "Review Request Status",
+            "default": "NONE"
+          },
+          "latest_report_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "DRAFT",
+                  "REVIEW_REQUIRED",
+                  "PUBLISHED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Report Status"
           }
         },
         "additionalProperties": false,
@@ -4335,6 +5473,18 @@
             "type": "string",
             "minLength": 1,
             "title": "Expected Review Revision"
+          },
+          "lawyer_summary_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lawyer Summary Note"
           }
         },
         "additionalProperties": false,
@@ -4718,6 +5868,34 @@
             },
             "type": "object",
             "title": "Requirement Status Counts"
+          },
+          "review_request_status": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "SUBMITTED",
+              "IN_REVIEW",
+              "DECLINED",
+              "COMPLETED"
+            ],
+            "title": "Review Request Status",
+            "default": "NONE"
+          },
+          "latest_report_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "DRAFT",
+                  "REVIEW_REQUIRED",
+                  "PUBLISHED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Report Status"
           }
         },
         "additionalProperties": false,
@@ -5181,6 +6359,42 @@
           "auth_mode": {
             "type": "string",
             "title": "Auth Mode"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "workspace_mode": {
+            "type": "string",
+            "enum": [
+              "client",
+              "lawyer"
+            ],
+            "title": "Workspace Mode",
+            "default": "client"
+          },
+          "google_oauth_enabled": {
+            "type": "boolean",
+            "title": "Google Oauth Enabled",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -8318,6 +9532,989 @@
         ],
         "title": "RequirementName",
         "description": "Plain-language name of one legal requirement, so screens never show only its code."
+      },
+      "Output_AuthConfig": {
+        "properties": {
+          "auth_mode": {
+            "type": "string",
+            "enum": [
+              "on",
+              "off"
+            ],
+            "title": "Auth Mode"
+          },
+          "google_oauth_enabled": {
+            "type": "boolean",
+            "title": "Google Oauth Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "auth_mode",
+          "google_oauth_enabled"
+        ],
+        "title": "AuthConfig"
+      },
+      "Input_BulkConfirmRequest": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "COMPLIANT_ONLY",
+              "TRANSITION_UNKNOWN",
+              "ALL_UNREVIEWED_NON_VIOLATED"
+            ],
+            "title": "Scope"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 5,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope",
+          "reason"
+        ],
+        "title": "BulkConfirmRequest"
+      },
+      "Output_BulkConfirmResult": {
+        "properties": {
+          "confirmed_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Confirmed Count"
+          },
+          "skipped_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Skipped Count"
+          },
+          "review_revision": {
+            "type": "string",
+            "title": "Review Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirmed_count",
+          "skipped_count",
+          "review_revision"
+        ],
+        "title": "BulkConfirmResult"
+      },
+      "Input_ReviewRequestCreate": {
+        "properties": {
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "client_note": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Client Note",
+            "default": ""
+          },
+          "consent_shared": {
+            "type": "boolean",
+            "title": "Consent Shared"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "consent_shared"
+        ],
+        "title": "ReviewRequestCreate"
+      },
+      "Output_ReviewRequestRecord": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "ca_id": {
+            "type": "string",
+            "title": "Ca Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "IN_REVIEW",
+              "DECLINED",
+              "COMPLETED"
+            ],
+            "title": "Status"
+          },
+          "requested_by": {
+            "type": "string",
+            "title": "Requested By"
+          },
+          "client_note": {
+            "type": "string",
+            "title": "Client Note"
+          },
+          "consent_shared": {
+            "type": "boolean",
+            "title": "Consent Shared"
+          },
+          "assigned_reviewer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Reviewer Id"
+          },
+          "conflict_check_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Check Note"
+          },
+          "conflict_checked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Checked By"
+          },
+          "conflict_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Checked At"
+          },
+          "lawyer_summary_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lawyer Summary Note"
+          },
+          "published_bao_cao_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Bao Cao Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "ca_id",
+          "run_id",
+          "status",
+          "requested_by",
+          "client_note",
+          "consent_shared",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ReviewRequestRecord"
+      },
+      "Input_AcceptRequest": {
+        "properties": {
+          "conflict_check_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Check Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AcceptRequest"
+      },
+      "Input_DeclineRequest": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "DeclineRequest"
+      },
+      "Output_ReviewQueueItem": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "ca_id": {
+            "type": "string",
+            "title": "Ca Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "IN_REVIEW",
+              "DECLINED",
+              "COMPLETED"
+            ],
+            "title": "Status"
+          },
+          "requested_by": {
+            "type": "string",
+            "title": "Requested By"
+          },
+          "client_note": {
+            "type": "string",
+            "title": "Client Note"
+          },
+          "consent_shared": {
+            "type": "boolean",
+            "title": "Consent Shared"
+          },
+          "assigned_reviewer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Reviewer Id"
+          },
+          "conflict_check_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Check Note"
+          },
+          "conflict_checked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Checked By"
+          },
+          "conflict_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Checked At"
+          },
+          "lawyer_summary_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lawyer Summary Note"
+          },
+          "published_bao_cao_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Bao Cao Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "ten_tai_lieu": {
+            "type": "string",
+            "title": "Ten Tai Lieu"
+          },
+          "requester_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Name"
+          },
+          "requester_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Email"
+          },
+          "latest_report_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Report Id"
+          },
+          "latest_report_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Report Status"
+          },
+          "latest_run_id": {
+            "type": "string",
+            "title": "Latest Run Id"
+          },
+          "non_compliant_count": {
+            "type": "integer",
+            "title": "Non Compliant Count",
+            "default": 0
+          },
+          "high_risk_count": {
+            "type": "integer",
+            "title": "High Risk Count",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "ca_id",
+          "run_id",
+          "status",
+          "requested_by",
+          "client_note",
+          "consent_shared",
+          "created_at",
+          "updated_at",
+          "ten_tai_lieu",
+          "latest_run_id"
+        ],
+        "title": "ReviewQueueItem"
+      },
+      "Output_ReviewQueueSummary": {
+        "properties": {
+          "submitted": {
+            "type": "integer",
+            "title": "Submitted",
+            "default": 0
+          },
+          "my_in_review": {
+            "type": "integer",
+            "title": "My In Review",
+            "default": 0
+          },
+          "ready_to_publish": {
+            "type": "integer",
+            "title": "Ready To Publish",
+            "default": 0
+          },
+          "completed_this_month": {
+            "type": "integer",
+            "title": "Completed This Month",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReviewQueueSummary"
+      },
+      "Output_ReviewQueuePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueueItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Page Size"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total"
+          },
+          "summary_counts": {
+            "$ref": "#/components/schemas/ReviewQueueSummary"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total",
+          "summary_counts"
+        ],
+        "title": "ReviewQueuePage"
+      },
+      "ReviewQueueSummary": {
+        "properties": {
+          "submitted": {
+            "type": "integer",
+            "title": "Submitted",
+            "default": 0
+          },
+          "my_in_review": {
+            "type": "integer",
+            "title": "My In Review",
+            "default": 0
+          },
+          "ready_to_publish": {
+            "type": "integer",
+            "title": "Ready To Publish",
+            "default": 0
+          },
+          "completed_this_month": {
+            "type": "integer",
+            "title": "Completed This Month",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReviewQueueSummary"
+      },
+      "ReviewQueueItem": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "ca_id": {
+            "type": "string",
+            "title": "Ca Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "IN_REVIEW",
+              "DECLINED",
+              "COMPLETED"
+            ],
+            "title": "Status"
+          },
+          "requested_by": {
+            "type": "string",
+            "title": "Requested By"
+          },
+          "client_note": {
+            "type": "string",
+            "title": "Client Note"
+          },
+          "consent_shared": {
+            "type": "boolean",
+            "title": "Consent Shared"
+          },
+          "assigned_reviewer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Reviewer Id"
+          },
+          "conflict_check_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Check Note"
+          },
+          "conflict_checked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Checked By"
+          },
+          "conflict_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Checked At"
+          },
+          "lawyer_summary_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lawyer Summary Note"
+          },
+          "published_bao_cao_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Bao Cao Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "ten_tai_lieu": {
+            "type": "string",
+            "title": "Ten Tai Lieu"
+          },
+          "requester_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Name"
+          },
+          "requester_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Email"
+          },
+          "latest_report_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Report Id"
+          },
+          "latest_report_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Report Status"
+          },
+          "latest_run_id": {
+            "type": "string",
+            "title": "Latest Run Id"
+          },
+          "non_compliant_count": {
+            "type": "integer",
+            "title": "Non Compliant Count",
+            "default": 0
+          },
+          "high_risk_count": {
+            "type": "integer",
+            "title": "High Risk Count",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "ca_id",
+          "run_id",
+          "status",
+          "requested_by",
+          "client_note",
+          "consent_shared",
+          "created_at",
+          "updated_at",
+          "ten_tai_lieu",
+          "latest_run_id"
+        ],
+        "title": "ReviewQueueItem"
+      },
+      "Output_NotificationRecord": {
+        "properties": {
+          "notification_id": {
+            "type": "string",
+            "title": "Notification Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "NEW_REVIEW_REQUEST",
+              "REVIEW_ACCEPTED",
+              "REVIEW_DECLINED",
+              "REPORT_PUBLISHED"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "ca_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca Id"
+          },
+          "bao_cao_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bao Cao Id"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "email_status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "SKIPPED",
+              "FAILED"
+            ],
+            "title": "Email Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "notification_id",
+          "kind",
+          "title",
+          "body",
+          "email_status",
+          "created_at"
+        ],
+        "title": "NotificationRecord"
+      },
+      "Output_NotificationList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationRecord"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unread Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "unread_count"
+        ],
+        "title": "NotificationList"
+      },
+      "NotificationRecord": {
+        "properties": {
+          "notification_id": {
+            "type": "string",
+            "title": "Notification Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "NEW_REVIEW_REQUEST",
+              "REVIEW_ACCEPTED",
+              "REVIEW_DECLINED",
+              "REPORT_PUBLISHED"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "ca_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca Id"
+          },
+          "bao_cao_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bao Cao Id"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "email_status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "SKIPPED",
+              "FAILED"
+            ],
+            "title": "Email Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "notification_id",
+          "kind",
+          "title",
+          "body",
+          "email_status",
+          "created_at"
+        ],
+        "title": "NotificationRecord"
+      },
+      "Output_MarkedRead": {
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Updated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "updated"
+        ],
+        "title": "MarkedRead"
       }
     }
   },
@@ -8326,6 +10523,9 @@
   "x-client-schema-aliases": {
     "Input_ApiError": {
       "$ref": "#/components/schemas/Input_ApiError"
+    },
+    "Input_BulkConfirmRequest": {
+      "$ref": "#/components/schemas/Input_BulkConfirmRequest"
     },
     "Input_CaseCreate": {
       "$ref": "#/components/schemas/Input_CaseCreate"
@@ -8341,6 +10541,12 @@
     },
     "Output_AssessmentDraft": {
       "$ref": "#/components/schemas/Output_AssessmentDraft"
+    },
+    "Output_AuthConfig": {
+      "$ref": "#/components/schemas/Output_AuthConfig"
+    },
+    "Output_BulkConfirmResult": {
+      "$ref": "#/components/schemas/Output_BulkConfirmResult"
     },
     "Output_CaseRecord": {
       "$ref": "#/components/schemas/Output_CaseRecord"
@@ -8369,6 +10575,12 @@
     "Output_LegalBasisItem": {
       "$ref": "#/components/schemas/Output_LegalBasisItem"
     },
+    "Output_NotificationList": {
+      "$ref": "#/components/schemas/Output_NotificationList"
+    },
+    "Output_NotificationRecord": {
+      "$ref": "#/components/schemas/Output_NotificationRecord"
+    },
     "Output_ProfileEvidence": {
       "$ref": "#/components/schemas/Output_ProfileEvidence"
     },
@@ -8384,8 +10596,17 @@
     "Output_RequirementResult": {
       "$ref": "#/components/schemas/Output_RequirementResult"
     },
+    "Output_ReviewQueueItem": {
+      "$ref": "#/components/schemas/Output_ReviewQueueItem"
+    },
+    "Output_ReviewQueuePage": {
+      "$ref": "#/components/schemas/Output_ReviewQueuePage"
+    },
     "Output_ReviewRecord": {
       "$ref": "#/components/schemas/Output_ReviewRecord"
+    },
+    "Output_ReviewRequestRecord": {
+      "$ref": "#/components/schemas/Output_ReviewRequestRecord"
     },
     "Output_RiskResult": {
       "$ref": "#/components/schemas/Output_RiskResult"

@@ -8,6 +8,7 @@ from fastapi import Request
 
 from legal_checker.core.config import Settings
 from legal_checker.core.rate_limit import LoginFailureStore
+from legal_checker.modules.accounts.google_oidc import GoogleOidcClient
 from legal_checker.modules.accounts.repository import UserRepository
 from legal_checker.modules.accounts.security import SessionSigner
 from legal_checker.modules.assessments.cases import CaseRepository, DeploymentCatalog
@@ -22,7 +23,14 @@ from legal_checker.modules.compliance.verification import (
 )
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
 from legal_checker.modules.legal_knowledge.repository import Knowledge
+from legal_checker.modules.notifications.email import (
+    CeleryEmailDispatcher,
+    EmailDispatcher,
+    InlineEmailDispatcher,
+)
+from legal_checker.modules.notifications.repository import NotificationRepository
 from legal_checker.modules.reports.repository import PostgresReportStore, ReportStore
+from legal_checker.modules.review_requests.service import ReviewRequestService
 from legal_checker.modules.reviews.repository import ReviewRepository
 from legal_checker.shared.llm.audit import LlmAuditSink, PostgresLlmAuditSink
 from legal_checker.shared.storage.http import CachedHttpSourceStorage
@@ -68,6 +76,11 @@ class Services:
     users: UserRepository | None = None
     sessions: SessionSigner | None = None  # None when AUTH_MODE=off
     login_failures: LoginFailureStore | None = None
+    # B2B2C portal: Google sign-in, client review requests, notifications and their e-mail.
+    google_oidc: GoogleOidcClient | None = None
+    review_requests: ReviewRequestService | None = None
+    notifications: NotificationRepository | None = None
+    email_dispatcher: EmailDispatcher | None = None
 
 
 def session_signer(settings: Settings) -> SessionSigner | None:
@@ -85,6 +98,20 @@ def session_signer(settings: Settings) -> SessionSigner | None:
     if not settings.auth_secret:
         raise ValueError("AUTH_MODE=on needs AUTH_SECRET (at least 32 random characters)")
     return SessionSigner(settings.auth_secret, settings.auth_session_hours * 3600)
+
+
+def google_oidc_client(settings: Settings) -> GoogleOidcClient | None:
+    if not settings.google_oauth_enabled:
+        return None
+    return GoogleOidcClient(
+        settings.google_client_id, settings.google_client_secret, settings.google_redirect_uri
+    )
+
+
+def email_dispatcher(settings: Settings, notifications: NotificationRepository) -> EmailDispatcher:
+    if settings.assessment_queue == "celery":
+        return CeleryEmailDispatcher()
+    return InlineEmailDispatcher(settings, notifications)
 
 
 def llm_client_factory(settings: Settings):
@@ -445,6 +472,7 @@ def build_services(
         queue = InlineQueue(runner)
     else:
         raise ValueError(f"Unknown ASSESSMENT_QUEUE={settings.assessment_queue!r}")
+    notifications = NotificationRepository(settings.database_url)
 
     return Services(
         knowledge=knowledge,
@@ -484,6 +512,12 @@ def build_services(
                 else None
             )
         ),
+        google_oidc=google_oidc_client(settings),
+        review_requests=ReviewRequestService(
+            settings.database_url, email_enabled=settings.email_enabled
+        ),
+        notifications=notifications,
+        email_dispatcher=email_dispatcher(settings, notifications),
     )
 
 

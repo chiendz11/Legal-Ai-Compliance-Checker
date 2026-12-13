@@ -24,6 +24,11 @@ const MESSAGE_VI: [RegExp, string][] = [
   [/Wrong user ID or password/i, "Sai mã người dùng hoặc mật khẩu."],
   [/Authentication is disabled/i, "Máy chủ đang tắt chức năng đăng nhập."],
   [/requires the \w+ role/i, "Tài khoản của bạn không có quyền thực hiện thao tác này."],
+  [/completed assessment run is required/i, "Cần chờ AI phân tích xong hợp đồng trước khi gửi luật sư."],
+  [/already has an open review request/i, "Hợp đồng này đã được gửi và đang chờ luật sư xử lý."],
+  [/review request cannot be/i, "Yêu cầu thẩm định đã được xử lý trước đó. Tải lại trang để xem trạng thái mới."],
+  [/Consent to share/i, "Bạn cần đồng ý chia sẻ hợp đồng cho Văn phòng Luật."],
+  [/Google sign-in is not enabled/i, "Máy chủ chưa bật đăng nhập bằng Google."],
   [/no pinned knowledge snapshot/i, "Báo cáo này thiếu phiên bản kho tri thức nên không thao tác được."],
   [/Source unavailable/i, "Không lấy được tệp hợp đồng gốc từ nơi lưu trữ."],
 ];
@@ -81,6 +86,15 @@ export type TargetReviewState = Schemas["Output_TargetReviewState"];
 export type ReviewRecord = Schemas["Output_ReviewRecord"];
 export type ReviewCreate = Schemas["Input_ReviewCreate"];
 export type ReviewAction = ReviewCreate["action"];
+export type AuthConfig = Schemas["Output_AuthConfig"];
+export type ReviewRequestRecord = Schemas["Output_ReviewRequestRecord"];
+export type ReviewRequestStatus = ReviewRequestRecord["status"];
+export type ReviewQueuePage = Schemas["Output_ReviewQueuePage"];
+export type ReviewQueueItem = Schemas["Output_ReviewQueueItem"];
+export type NotificationRecord = Schemas["Output_NotificationRecord"];
+export type NotificationList = Schemas["Output_NotificationList"];
+export type BulkConfirmRequest = Schemas["Input_BulkConfirmRequest"];
+export type BulkConfirmResult = Schemas["Output_BulkConfirmResult"];
 export type Page<T> = { items: T[]; page: number; page_size: number; total: number };
 
 export class ApiError extends Error {
