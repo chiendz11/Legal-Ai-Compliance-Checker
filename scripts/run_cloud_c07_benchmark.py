@@ -231,8 +231,9 @@ def main():
         os.environ["OPENAI_BASE_URL"] = (args.base_url or "https://api.openai.com/v1").rstrip("/")
         os.environ["C07_LLM_TIMEOUT_SECONDS"] = str(llm_timeout)
         os.environ["C07_LLM_TOTAL_TIMEOUT_SECONDS"] = str(min(600.0, max(360.0, llm_timeout * 3.0)))
-        os.environ["C07_LLM_MAX_ATTEMPTS"] = "3" if args.base_url else "5"
-        os.environ["C07_LLM_MAX_RETRY_DELAY_SECONDS"] = "15" if args.base_url else "60"
+        # Respect operator overrides; gateway Retry-After values are often 15-45s.
+        os.environ.setdefault("C07_LLM_MAX_ATTEMPTS", "5")
+        os.environ.setdefault("C07_LLM_MAX_RETRY_DELAY_SECONDS", "45" if args.base_url else "60")
 
     selection_payload = read_json(args.selection)
     rows = selection_payload["selected"]
@@ -326,10 +327,12 @@ def main():
             for fatal in ("AUTHENTICATION", "PERMISSION_DENIED"):
                 if c07_diag.get(fatal):
                     raise SystemExit(f"Aborted on {cid}: {args.provider} returned {fatal}")
-            quota_hits = c07_diag.get("QUOTA_EXHAUSTED", 0) + c07_diag.get("RATE_LIMIT", 0)
-            if quota_hits and (args.provider == "openai" or quota_hits >= 10):
+            quota_exhausted = c07_diag.get("QUOTA_EXHAUSTED", 0)
+            rate_limits = c07_diag.get("RATE_LIMIT", 0)
+            if quota_exhausted or rate_limits >= 10:
                 raise SystemExit(
-                    f"Aborted on {cid}: {args.provider} quota/rate exhaustion ({quota_hits})"
+                    f"Aborted on {cid}: {args.provider} quota/rate exhaustion "
+                    f"(quota={quota_exhausted}, rate_limit={rate_limits})"
                 )
 
 

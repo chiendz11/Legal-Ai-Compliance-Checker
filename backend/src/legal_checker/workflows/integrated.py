@@ -218,7 +218,7 @@ class IntegratedModulesSource:
             cache_dir=self.retrieval_cache_dir,
             dense=mode in {"hybrid", "rerank"},
             rerank=is_rerank,
-            select_k=7 if is_rerank else 4,
+            select_k=9 if is_rerank else 4,
             ensure_top_k=2 if is_rerank else 0,
             min_term_coverage=0.0,
             min_relative_score=0.55,
@@ -524,16 +524,21 @@ class IntegratedModulesSource:
                         knowledge,
                         review_sha256=bundle.diagnostic["artifact_sha256"],
                     )
-            if self.full_document_review and client and self.source_cache_dir:
+            risk_client = escalation_client or client
+            if self.full_document_review and client and risk_client and self.source_cache_dir:
                 from legal_checker.modules.compliance.document_risk_scan import (
                     DocumentRiskScanner,
                 )
 
+                is_risk_local_ollama = (
+                    getattr(getattr(risk_client, "settings", None), "provider", None)
+                    == "OLLAMA_LOCAL"
+                )
                 scanner = DocumentRiskScanner(
-                    client,
+                    risk_client,
                     self.source_cache_dir / "evidence",
                     max_batch_chars=min(
-                        9600 if is_local_ollama else 14000,
+                        9600 if is_risk_local_ollama else 14000,
                         max(4000, self.llm_max_context_chars),
                     ),
                     max_calls=max(1, self.llm_max_calls - prepared.get("review_cost", 0)),

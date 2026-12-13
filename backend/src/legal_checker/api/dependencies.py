@@ -152,6 +152,17 @@ def escalation_llm_client_factory(settings: Settings):
             esc_settings,
             PostgresLlmAuditSink(settings.database_url),
         )
+    if settings.assessment_llm == "openai":
+        from legal_checker.shared.llm.client import OpenAIResponsesClient
+        from legal_checker.shared.llm.config import OpenAISettings
+
+        esc_settings = OpenAISettings.from_escalation_env()
+        if esc_settings is None:
+            return None
+        return lambda: OpenAIResponsesClient(
+            esc_settings,
+            PostgresLlmAuditSink(settings.database_url),
+        )
     if settings.assessment_llm != "ollama" or not settings.c07_escalation_ollama_model:
         return None
 

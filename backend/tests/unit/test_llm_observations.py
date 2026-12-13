@@ -701,7 +701,9 @@ def test_review_cannot_silently_change_verified_facts_used_for_analysis(reasonin
         )
 
 
-@pytest.mark.parametrize("blank", ["[…]", "[...]", "[điền vào]", "[•]", "……", "......", "____"])
+@pytest.mark.parametrize(
+    "blank", ["[…]", "[...]", "[điền vào]", "[•]", "……", "….", ".…", "......", "____"]
+)
 def test_a_blank_template_field_never_supports_a_finding(reasoning_case, blank):
     knowledge, data = reasoning_case
     text = f"c) Diện tích sàn xây dựng của căn hộ là: {blank} m2, tính theo khoản 7 Điều 1."
@@ -715,6 +717,27 @@ def test_a_blank_template_field_never_supports_a_finding(reasoning_case, blank):
     )
     assert batch.analyses[0].error_code == "TEMPLATE_PLACEHOLDER"
     assert batch.observations[0].proposed_finding == "UNKNOWN"
+
+
+@pytest.mark.parametrize("ellipsis", ["…", "..."])
+def test_vietnamese_enumeration_ellipsis_is_not_rejected_as_template_placeholder(
+    reasoning_case, ellipsis
+):
+    knowledge, data = reasoning_case
+    text = (
+        f"Bên Mua thanh toán chi phí điện, nước, viễn thông, truyền hình cáp{ellipsis}; "
+        "nộp kinh phí bảo trì 2%."
+    )
+    data["payload"]["chunks"][0]["noi_dung"] = text
+    proposal = semantic(data, proposed_finding="SATISFIED") | {
+        "evidence": [{"doan_id": "CHUNK_1", "trich_dan": text, "ky_tu_bat_dau": 0}]
+    }
+    data["payload"]["observations"] = []
+    batch = LLMObservationProvider(FakeClient([proposal])).analyze(
+        ReasoningRequest.model_validate(data), knowledge
+    )
+    assert batch.analyses[0].error_code is None
+    assert batch.analyses[0].observation_proposal.proposed_finding == "SATISFIED"
 
 
 def test_violated_clause_beside_template_blank_is_not_suppressed(reasoning_case):

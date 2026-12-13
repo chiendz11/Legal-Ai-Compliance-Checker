@@ -81,8 +81,13 @@ def _int(value, name: str, lower: int, upper: int) -> int:
 
 
 def _validate_reasoning_effort(value: str | None) -> None:
-    if value is not None and value not in {"low", "medium", "high", "none"}:
-        raise LlmConfigurationError("GEMINI_REASONING_EFFORT must be low, medium, high, or none")
+    if value is not None and value not in {"minimal", "low", "medium", "high", "none"}:
+        raise LlmConfigurationError("reasoning_effort must be minimal, low, medium, high, or none")
+
+
+def _parse_reasoning_effort(raw: str | None) -> str | None:
+    cleaned = (raw or "").strip().lower()
+    return None if cleaned in {"", "default", "off"} else cleaned
 
 
 @dataclass(frozen=True)
@@ -221,7 +226,30 @@ class OpenAISettings:
             max_retry_delay_seconds=environ.get("C07_LLM_MAX_RETRY_DELAY_SECONDS", "10"),
             total_timeout_seconds=environ.get("C07_LLM_TOTAL_TIMEOUT_SECONDS", "120"),
             min_request_interval_seconds=environ.get("C07_LLM_MIN_REQUEST_INTERVAL_SECONDS", "0"),
+            reasoning_effort=_parse_reasoning_effort(environ.get("OPENAI_REASONING_EFFORT")),
         )
+
+    @classmethod
+    def from_escalation_env(cls, environ: Mapping[str, str] | None = None):
+        """Optional Tier-2 OpenAI/OpenRouter/vLLM settings for escalated C07 & adverse checks."""
+        if environ is None:
+            load_dotenv(PROJECT_ROOT / ".env", override=False)
+            environ = os.environ
+        esc_model = (environ.get("OPENAI_ESCALATION_MODEL") or "").strip()
+        esc_effort_raw = environ.get("OPENAI_ESCALATION_REASONING_EFFORT")
+        has_esc_effort = bool((esc_effort_raw or "").strip())
+        if not esc_model and not has_esc_effort:
+            return None
+        esc_env = dict(environ)
+        if esc_model:
+            esc_env["OPENAI_MODEL"] = esc_model
+        if has_esc_effort:
+            esc_env["OPENAI_REASONING_EFFORT"] = esc_effort_raw or ""
+        if (environ.get("OPENAI_ESCALATION_BASE_URL") or "").strip():
+            esc_env["OPENAI_BASE_URL"] = environ["OPENAI_ESCALATION_BASE_URL"].strip()
+        if (environ.get("OPENAI_ESCALATION_API_KEY") or "").strip():
+            esc_env["OPENAI_API_KEY"] = environ["OPENAI_ESCALATION_API_KEY"].strip()
+        return cls.from_env(esc_env)
 
 
 def _read_key_file(path_value: str, env_name: str = "GEMINI_API_KEY_FILE") -> str:
