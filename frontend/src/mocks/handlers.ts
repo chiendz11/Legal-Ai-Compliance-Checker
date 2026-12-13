@@ -42,6 +42,23 @@ export const handlers = [
     }),
   ),
 
+  http.get("/api/v1/auth/config", () =>
+    HttpResponse.json({ auth_mode: "off", google_oauth_enabled: false }),
+  ),
+
+  http.get("/api/v1/notifications", () => HttpResponse.json({ items: [], unread_count: 0 })),
+
+  // Mock cases are never sent to a lawyer: the review request is always absent.
+  http.get("/api/v1/cases/:caId/review-request", () => HttpResponse.json(null)),
+
+  http.get("/api/v1/review-requests", ({ request }) => {
+    const url = new URL(request.url);
+    return HttpResponse.json({
+      ...page([], url),
+      summary_counts: { submitted: 0, my_in_review: 0, ready_to_publish: 0, completed_this_month: 0 },
+    });
+  }),
+
   http.get("/api/v1/cases", async ({ request }) => {
     const records: CaseRecord[] = (await fixtures()).map((record) => {
       const statuses = record.report.report_json.compliance.requirement_results.map(
@@ -53,6 +70,8 @@ export const handlers = [
         latest_run_status: "COMPLETED",
         ten_tai_lieu: record.report.report_json.case.hop_dong_id,
         latest_report_id: record.report.bao_cao_id,
+        latest_report_status: record.report.report_status,
+        review_request_status: "NONE",
         requirement_status_counts: Object.fromEntries(
           [...new Set(statuses)].map((s) => [s, statuses.filter((x) => x === s).length]),
         ),

@@ -45,7 +45,7 @@ Hướng dẫn triển khai thống nhất: [playbook năm người](../guides/p
 | [decision_rule_policy.schema.json](decision_rule_policy.schema.json) | JSON của decision rule; phân biệt kết luận về nội dung dự thảo với vi phạm thực hiện; không chạy predicate như code |
 | [knowledge_applicability_policy.md](knowledge_applicability_policy.md), [schema](legal_version_policy.schema.json) | Scope fields, mốc chọn phiên bản, sự kiện thực hiện, chuyển tiếp và phân biệt revision tri thức với baseline eval |
 | [database_catalog.json](database_catalog.json) | 50 bảng workbook + 6 QA; migrations còn có bảng vận hành khác |
-| [OpenAPI FE–BE](../architecture/openapi.design.json) | 26 operations đã có handler; typed client frontend dùng spec này |
+| [OpenAPI FE–BE](../architecture/openapi.design.json) | 39 operations đã có handler; typed client frontend dùng spec này |
 
 C01 case/source; C02 profile/facts; C03 citations; C04 scope; C05 temporal/applicable
 requirements; C06 retrieval; C07 criterion; C08 requirement aggregation; C09 citation

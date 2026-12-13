@@ -70,3 +70,26 @@ class SessionSigner:
         if claims.get("exp", 0) < (now if now is not None else time.time()):
             return None
         return claims.get("sub") if isinstance(claims.get("sub"), str) else None
+
+    def issue_payload(self, kind: str, payload: dict, ttl_seconds: int, now: float | None = None):
+        """Short-lived signed data of another kind (e.g. OAuth state). It never verifies as a
+        session token: it has no `sub`, and verify_payload checks the kind."""
+        expires = int((now if now is not None else time.time()) + ttl_seconds)
+        claims = {"typ": kind, "exp": expires, "data": payload}
+        body = _b64(json.dumps(claims, separators=(",", ":")).encode())
+        return f"{body}.{self._sign(body)}"
+
+    def verify_payload(self, kind: str, token: str, now: float | None = None) -> dict | None:
+        body, _, signature = token.partition(".")
+        if not body or not hmac.compare_digest(signature, self._sign(body)):
+            return None
+        try:
+            claims = json.loads(_unb64(body))
+        except ValueError:
+            return None
+        if claims.get("typ") != kind or "sub" in claims:
+            return None
+        if claims.get("exp", 0) < (now if now is not None else time.time()):
+            return None
+        data = claims.get("data")
+        return data if isinstance(data, dict) else None

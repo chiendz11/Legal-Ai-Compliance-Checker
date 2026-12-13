@@ -73,46 +73,121 @@ class ReviewRepository:
                 (ca_id, run_id),
             ).fetchall()
             before, target_sha = check([_event(row) for row in rows])
-            review_id = f"RV_{uuid.uuid4().hex}"
-            row = connection.execute(
-                """INSERT INTO runtime.review_events
-                   (review_id, ca_id, run_id, doi_tuong_loai, doi_tuong_id, target_sha256, action,
-                    before_json, after_json, reason, actor_id, tenant_id, phien_ban_id)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
-                (
-                    review_id,
-                    ca_id,
-                    run_id,
-                    target.doi_tuong_loai,
-                    target.doi_tuong_id,
-                    target_sha,
-                    action,
-                    Jsonb(before),
-                    Jsonb(after),
-                    reason,
-                    actor_id,
-                    tenant_id,
-                    phien_ban_id,
-                ),
-            ).fetchone()
-            # Workbook C12 table, for consumers that read reviews per case.
-            connection.execute(
-                """INSERT INTO runtime.nhat_ky_review
-                   (review_id, ca_id, doi_tuong_loai, doi_tuong_id, actor_id, hanh_dong,
-                    gia_tri_truoc_json, gia_tri_sau_json, ly_do, ngay_review, phien_ban_id)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                (
-                    review_id,
-                    ca_id,
-                    target.doi_tuong_loai,
-                    target.doi_tuong_id,
-                    actor_id,
-                    action,
-                    Jsonb({**before, "run_id": run_id}),
-                    Jsonb(after),
-                    reason,
-                    row["reviewed_at"],
-                    phien_ban_id,
-                ),
+            row = self._insert(
+                connection,
+                ca_id,
+                run_id,
+                tenant_id,
+                actor_id,
+                phien_ban_id,
+                target,
+                action,
+                before,
+                after,
+                reason,
+                target_sha,
             )
         return _event(row)
+
+    def append_batch(
+        self,
+        ca_id: str,
+        run_id: str,
+        tenant_id: str,
+        actor_id: str,
+        phien_ban_id: str,
+        action: str,
+        reason: str,
+        plan: Callable[[list[HumanReview]], list[tuple[ReviewTarget, dict, str]]],
+    ) -> list[HumanReview]:
+        """Several events in one transaction under the same per-run lock as `append`.
+
+        `plan(existing_events)` returns (target, before, target_sha256) for each event to write,
+        computed against the state inside the lock; it raises to abort without writing.
+        """
+        with connect_postgres(self.database_url) as connection:
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (f"review/{ca_id}/{run_id}",),
+            )
+            rows = connection.execute(
+                "SELECT * FROM runtime.review_events WHERE ca_id=%s AND run_id=%s ORDER BY seq",
+                (ca_id, run_id),
+            ).fetchall()
+            written = []
+            for target, before, target_sha in plan([_event(row) for row in rows]):
+                row = self._insert(
+                    connection,
+                    ca_id,
+                    run_id,
+                    tenant_id,
+                    actor_id,
+                    phien_ban_id,
+                    target,
+                    action,
+                    before,
+                    {},
+                    reason,
+                    target_sha,
+                )
+                written.append(_event(row))
+        return written
+
+    @staticmethod
+    def _insert(
+        connection,
+        ca_id: str,
+        run_id: str,
+        tenant_id: str,
+        actor_id: str,
+        phien_ban_id: str,
+        target: ReviewTarget,
+        action: str,
+        before: dict,
+        after: dict,
+        reason: str,
+        target_sha: str,
+    ):
+        review_id = f"RV_{uuid.uuid4().hex}"
+        row = connection.execute(
+            """INSERT INTO runtime.review_events
+               (review_id, ca_id, run_id, doi_tuong_loai, doi_tuong_id, target_sha256, action,
+                before_json, after_json, reason, actor_id, tenant_id, phien_ban_id)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
+            (
+                review_id,
+                ca_id,
+                run_id,
+                target.doi_tuong_loai,
+                target.doi_tuong_id,
+                target_sha,
+                action,
+                Jsonb(before),
+                Jsonb(after),
+                reason,
+                actor_id,
+                tenant_id,
+                phien_ban_id,
+            ),
+        ).fetchone()
+        # Workbook C12 table, for consumers that read reviews per case.
+        connection.execute(
+            """INSERT INTO runtime.nhat_ky_review
+               (review_id, ca_id, doi_tuong_loai, doi_tuong_id, actor_id, hanh_dong,
+                gia_tri_truoc_json, gia_tri_sau_json, ly_do, ngay_review, phien_ban_id)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (
+                review_id,
+                ca_id,
+                target.doi_tuong_loai,
+                target.doi_tuong_id,
+                actor_id,
+                action,
+                Jsonb({**before, "run_id": run_id}),
+                Jsonb(after),
+                reason,
+                row["reviewed_at"],
+                phien_ban_id,
+            ),
+        )
+        return row

@@ -1,6 +1,6 @@
 """Caller identity for API routes. Routes never trust actor/tenant fields from the client.
 
-AUTH_MODE=on: a signed session (HttpOnly SameSite=Strict cookie, or `Authorization: Bearer`)
+AUTH_MODE=on: a signed session (HttpOnly SameSite=Lax cookie, or `Authorization: Bearer`)
 identifies a local user; tenant and roles are re-read from the DB on every request.
 AUTH_MODE=off: every request acts as the configured local dev identity.
 """
@@ -13,6 +13,7 @@ from legal_checker.api.dependencies import Services, get_services
 from legal_checker.api.errors import ApiProblem
 from legal_checker.core.config import Settings
 from legal_checker.core.security import Actor
+from legal_checker.modules.assessments.cases import Viewer
 
 ServicesDependency = Annotated[Services, Depends(get_services)]
 SESSION_COOKIE = "lc_session"
@@ -45,3 +46,15 @@ def require_role(actor: Actor, role: str, action: str, *alternatives: str) -> No
     if not any(actor.has(r) for r in (role, *alternatives)):
         allowed = " or ".join((role, *alternatives))
         raise ApiProblem("FORBIDDEN", f"{action} requires the {allowed} role")
+
+
+def is_lawyer(actor: Actor) -> bool:
+    """Law-office staff (reviewer or publisher); everyone else is a client."""
+    return actor.has("reviewer") or actor.has("publisher")
+
+
+def viewer_of(services: Services, actor: Actor) -> Viewer | None:
+    """Privacy scope of the caller; None (tenant scope only) when AUTH_MODE=off."""
+    if services.sessions is None:
+        return None
+    return Viewer(actor.actor_id, is_lawyer(actor))

@@ -200,3 +200,54 @@ def review_layer(
         "effective": effective,
         "decisions": decisions,
     }
+
+
+# Bulk confirmation (C12 workload relief). Each confirmed target still gets its own append-only
+# CONFIRM event with its target hash; only unreviewed, non-adverse findings qualify. Adverse
+# findings (violations, missing clauses, non/partial compliance, high risks or priorities,
+# invalid citations) always stay for a lawyer to review one by one.
+BULK_SCOPES = ("COMPLIANT_ONLY", "TRANSITION_UNKNOWN", "ALL_UNREVIEWED_NON_VIOLATED")
+_ADVERSE = {
+    "ket_qua_tieu_chi": ("finding", {"VIOLATED", "MISSING"}),
+    "ket_qua_tuan_thu": ("status", {"NON_COMPLIANT", "PARTIAL"}),
+    "ket_qua_rui_ro": ("severity", {"HIGH", "CRITICAL", "REVIEW_REQUIRED"}),
+    "khuyen_nghi_danh_gia": ("uu_tien", {"HIGH", "CRITICAL", "REVIEW_REQUIRED"}),
+    "phat_hien_vien_dan": ("status", {"INVALID", "STALE"}),
+}
+_SCOPE_MATCH = {
+    "COMPLIANT_ONLY": {
+        "ket_qua_tieu_chi": ("finding", {"SATISFIED"}),
+        "ket_qua_tuan_thu": ("status", {"COMPLIANT"}),
+        "phat_hien_vien_dan": ("status", {"VALID"}),
+    },
+    # Insufficient information, e.g. transition cases (Article 83(5)) the AI cannot decide.
+    "TRANSITION_UNKNOWN": {
+        "ket_qua_tieu_chi": ("finding", {"UNKNOWN"}),
+        "ket_qua_tuan_thu": ("status", {"INSUFFICIENT"}),
+        "phat_hien_vien_dan": ("status", {"UNKNOWN"}),
+    },
+}
+
+
+def is_adverse(state: TargetState) -> bool:
+    field_name, values = _ADVERSE.get(state.kind, ("", set()))
+    return state.effective.get(field_name) in values
+
+
+def bulk_confirm_selection(
+    states: dict[tuple[str, str], TargetState], scope: str
+) -> tuple[list[TargetState], int]:
+    """(targets to confirm, unreviewed targets left untouched)."""
+    if scope not in BULK_SCOPES:
+        raise ReviewError(f"Unknown bulk-confirm scope {scope}")
+    unreviewed = [s for s in states.values() if s.latest_decision is None]
+    selected = []
+    for state in unreviewed:
+        if is_adverse(state):
+            continue
+        if scope != "ALL_UNREVIEWED_NON_VIOLATED":
+            rule = _SCOPE_MATCH[scope].get(state.kind)
+            if rule is None or state.effective.get(rule[0]) not in rule[1]:
+                continue
+        selected.append(state)
+    return selected, len(unreviewed) - len(selected)

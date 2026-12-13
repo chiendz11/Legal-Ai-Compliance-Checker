@@ -114,7 +114,36 @@ class Settings:
     rate_limit_upload: str = "30/minute"
     rate_limit_runs: str = "30/minute"
     metrics_llm_cache_ttl_seconds: float = 30.0
+    # Google sign-in (OIDC). Enabled only when AUTH_MODE=on and all three values are set.
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    google_redirect_uri: str | None = None
+    # Tenant (law office) that new Google accounts join; defaults to dev_tenant_id.
+    google_default_tenant_id: str | None = None
+    # Public web address used to build report links in notification e-mails.
+    app_public_base_url: str = "http://localhost:5173"
+    # Outgoing mail. Empty SMTP_HOST: e-mails are skipped (email_status='SKIPPED').
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+    smtp_use_tls: bool = True
     llm_orchestration: Policy | None = None
+
+    @property
+    def google_oauth_enabled(self) -> bool:
+        return self.auth_mode == "on" and bool(
+            self.google_client_id and self.google_client_secret and self.google_redirect_uri
+        )
+
+    @property
+    def google_tenant_id(self) -> str:
+        return self.google_default_tenant_id or self.dev_tenant_id
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.smtp_host)
 
     @classmethod
     def from_env(cls):
@@ -278,4 +307,18 @@ class Settings:
             rate_limit_upload=os.getenv("RATE_LIMIT_UPLOAD", "30/minute"),
             rate_limit_runs=os.getenv("RATE_LIMIT_RUNS", "30/minute"),
             metrics_llm_cache_ttl_seconds=float(os.getenv("METRICS_LLM_CACHE_TTL_SECONDS", "30")),
+            google_client_id=os.getenv("GOOGLE_CLIENT_ID") or None,
+            google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET") or None,
+            google_redirect_uri=os.getenv("GOOGLE_REDIRECT_URI") or None,
+            google_default_tenant_id=os.getenv("GOOGLE_DEFAULT_TENANT_ID") or None,
+            app_public_base_url=os.getenv("APP_PUBLIC_BASE_URL", "http://localhost:5173").rstrip(
+                "/"
+            ),
+            smtp_host=os.getenv("SMTP_HOST") or None,
+            smtp_port=int(os.getenv("SMTP_PORT", "587")),
+            smtp_username=os.getenv("SMTP_USERNAME") or None,
+            smtp_password=os.getenv("SMTP_PASSWORD") or None,
+            smtp_from=os.getenv("SMTP_FROM") or None,
+            smtp_use_tls=os.getenv("SMTP_USE_TLS", "on").strip().lower()
+            in {"1", "true", "yes", "on"},
         )

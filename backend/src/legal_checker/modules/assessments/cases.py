@@ -1,6 +1,7 @@
 """Assessment cases (C01): read, filter for history, and create from an uploaded contract.
 
-Authorization happens before these calls; `tenant_id` scopes every read and write.
+Authorization happens before these calls; `tenant_id` scopes every read and write, and a
+`Viewer` adds the B2B2C privacy rule (see `case_visibility`).
 """
 
 import uuid
@@ -26,6 +27,8 @@ SELECT c.ca_id, c.hop_dong_id, c.ngay_danh_gia, c.moc_ap_dung, c.loai_moc_ap_dun
        t.tep_id, t.url_nguon, t.object_uri, t.mime_type, t.sha256,
        r.run_id AS latest_run_id, r.status AS latest_run_status, r.created_at AS latest_run_at,
        rep.bao_cao_id AS latest_report_id,
+       rep.report_json ->> 'report_status' AS latest_report_status,
+       coalesce(rr.status, 'NONE') AS review_request_status,
        COALESCE(
            rep.report_json -> 'report_json' -> 'overall_summary' -> 'requirement_display_statuses',
            rep.report_json -> 'report_json' -> 'overall_summary' -> 'requirement_statuses')
@@ -42,7 +45,55 @@ LEFT JOIN LATERAL (
     SELECT bao_cao_id, report_json FROM runtime.report_versions v
     WHERE v.ca_id = c.ca_id AND v.run_id = r.run_id ORDER BY v.version_no DESC LIMIT 1
 ) rep ON TRUE
+LEFT JOIN LATERAL (
+    SELECT status FROM runtime.review_requests q
+    WHERE q.ca_id = c.ca_id ORDER BY q.created_at DESC, q.request_id DESC LIMIT 1
+) rr ON TRUE
 """
+
+
+@dataclass(frozen=True)
+class Viewer:
+    """Who reads, for privacy by default (AUTH_MODE=on only).
+
+    Clients (no reviewer/publisher role) see only cases they created. Lawyers see office
+    cases (created by office accounts or seeded without a known client) and client cases
+    only once the client shared them with a review request.
+    """
+
+    actor_id: str
+    lawyer: bool
+
+
+# A client account: a known user without any lawyer role.
+_CLIENT_ACCOUNT = """EXISTS (SELECT 1 FROM runtime.app_users au WHERE au.user_id = {who}
+    AND NOT (au.roles && ARRAY['reviewer', 'publisher']::TEXT[]))"""
+
+
+def case_visibility(viewer: Viewer, alias: str = "c") -> str:
+    """SQL condition on a runtime.ca_danh_gia alias; uses the %(viewer)s parameter."""
+    if not viewer.lawyer:
+        return f"{alias}.created_by = %(viewer)s"
+    created_by = f"{alias}.created_by"
+    return (
+        f"({created_by} IS NULL OR {created_by} = %(viewer)s"
+        f" OR NOT {_CLIENT_ACCOUNT.format(who=created_by)}"
+        " OR EXISTS (SELECT 1 FROM runtime.review_requests vr"
+        f" WHERE vr.ca_id = {alias}.ca_id AND vr.tenant_id = {alias}.tenant_id))"
+    )
+
+
+def contract_visibility(viewer: Viewer) -> str:
+    """Condition on runtime.hop_dong h / contract_uploads u (tenant scoping is separate)."""
+    shared_case = (
+        "EXISTS (SELECT 1 FROM runtime.ca_danh_gia vc WHERE vc.hop_dong_id = h.hop_dong_id"
+        f" AND vc.tenant_id = %(tenant)s AND {case_visibility(viewer, 'vc')})"
+    )
+    if not viewer.lawyer:
+        return f"(u.uploaded_by = %(viewer)s OR {shared_case})"
+    office_upload = f"(u.uploaded_by IS NULL OR NOT {_CLIENT_ACCOUNT.format(who='u.uploaded_by')})"
+    return f"({office_upload} OR {shared_case})"
+
 
 Sort = Literal["-recent", "ca_id", "-ngay_danh_gia", "ngay_danh_gia", "-latest_run"]
 _ORDER = {
@@ -65,6 +116,7 @@ class CaseFilter:
     date_from: date | None = None
     date_to: date | None = None
     sort: Sort = "-recent"
+    viewer: Viewer | None = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +127,8 @@ class CaseRow:
     latest_run_status: str | None
     latest_report_id: str | None
     requirement_status_counts: dict[str, int]
+    latest_report_status: str | None = None
+    review_request_status: str = "NONE"
 
 
 def _case(row) -> CaseRow:
@@ -109,6 +163,8 @@ def _case(row) -> CaseRow:
         latest_run_status=row["latest_run_status"],
         latest_report_id=row["latest_report_id"],
         requirement_status_counts=dict(Counter(row["requirement_statuses"] or [])),
+        latest_report_status=row["latest_report_status"],
+        review_request_status=row["review_request_status"],
     )
 
 
@@ -117,6 +173,9 @@ def _where(f: CaseFilter) -> tuple[str, dict]:
     if f.tenant_id is not None:
         clauses.append("c.tenant_id = %(tenant)s")
         params["tenant"] = f.tenant_id
+    if f.viewer is not None:
+        clauses.append(case_visibility(f.viewer))
+        params["viewer"] = f.viewer.actor_id
     if f.q:
         clauses.append(
             "(c.ca_id ILIKE %(q)s OR c.hop_dong_id ILIKE %(q)s OR h.ten_tai_lieu ILIKE %(q)s)"
@@ -167,12 +226,17 @@ class CaseRepository:
             ).fetchall()
         return [_case(row) for row in rows], total
 
-    def get(self, ca_id: str, tenant_id: str | None = None) -> CaseRow | None:
+    def get(
+        self, ca_id: str, tenant_id: str | None = None, viewer: Viewer | None = None
+    ) -> CaseRow | None:
         query = _CASE_QUERY + " WHERE c.ca_id = %(ca_id)s"
         if tenant_id is not None:
             query += " AND c.tenant_id = %(tenant)s"
+        if viewer is not None:
+            query += " AND " + case_visibility(viewer)
+        params = {"ca_id": ca_id, "tenant": tenant_id, "viewer": viewer and viewer.actor_id}
         with connect_postgres(self.database_url) as connection:
-            row = connection.execute(query, {"ca_id": ca_id, "tenant": tenant_id}).fetchone()
+            row = connection.execute(query, params).fetchone()
         return _case(row) if row else None
 
     def tenant_of(self, ca_id: str) -> str | None:

@@ -25,7 +25,7 @@ from sqlalchemy import text
 
 ROOT = files("legal_checker.migrations")
 BASELINES = json.loads(ROOT.joinpath("legacy_baselines.json").read_text(encoding="utf-8"))
-HEAD = "0008_assessment_review_scope"
+HEAD = "0009_b2b2c_portal_and_google_auth"
 # Objects added after the frozen legacy baseline 3 (revisions 0004+).
 POST_BASELINE = {
     "runtime.workflow_runs",
@@ -36,6 +36,8 @@ POST_BASELINE = {
     "runtime.review_events",
     "function:runtime.reject_review_change()",
     "runtime.review_events_seq_seq",
+    "runtime.review_requests",
+    "runtime.notifications",
 }
 
 

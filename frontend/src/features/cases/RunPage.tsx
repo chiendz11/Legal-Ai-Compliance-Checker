@@ -11,6 +11,7 @@ import {
   Section,
   StatusBadge,
 } from "../../shared/components/ui";
+import { useCasesPath } from "../../shared/auth";
 import { useViewMode } from "../../shared/viewMode";
 
 const STAGE_LABELS: Record<string, string> = {
@@ -128,6 +129,7 @@ export function RunPage() {
   const completed = status.data?.status === "COMPLETED";
   const reports = useRunReports(caId, runId, completed);
   const navigate = useNavigate();
+  const casesPath = useCasesPath();
   const startRun = useStartRun();
   const simple = useViewMode() === "simple";
   const cases = useCases({ q: caId, page_size: 1 });
@@ -158,7 +160,7 @@ export function RunPage() {
       title={title}
       description={
         <>
-          <Link to="/">Hợp đồng</Link> / {name ?? caId}
+          <Link to={casesPath}>Hợp đồng</Link> / {name ?? caId}
           {!failed && !completed && (
             <>
               {" "}
@@ -179,7 +181,7 @@ export function RunPage() {
             <button type="button" className="button" disabled={startRun.isPending} onClick={retry}>
               {startRun.isPending ? "Đang bắt đầu…" : "Thử chạy lại"}
             </button>
-            <Link className="button ghost" to="/">
+            <Link className="button ghost" to={casesPath}>
               Về danh sách hợp đồng
             </Link>
           </div>

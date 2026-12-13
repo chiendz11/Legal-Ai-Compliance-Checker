@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
-import { api, type CaseCreate, type ReviewCreate, type RunProgress, unwrap } from "./client";
+import {
+  api,
+  type BulkConfirmRequest,
+  type CaseCreate,
+  type ReviewCreate,
+  type RunProgress,
+  unwrap,
+} from "./client";
 import type { paths } from "./schema";
 
 const ACTIVE = new Set(["QUEUED", "RUNNING"]);
@@ -282,13 +289,167 @@ export function useRebuildReport(caId: string, runId: string) {
 export function usePublishReport() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ baoCaoId, revision }: { baoCaoId: string; revision: string }) =>
+    mutationFn: async ({
+      baoCaoId,
+      revision,
+      note,
+    }: {
+      baoCaoId: string;
+      revision: string;
+      note?: string;
+    }) =>
       unwrap(
         await api.POST("/api/v1/reports/{bao_cao_id}/publish", {
           params: { path: { bao_cao_id: baoCaoId } },
-          body: { expected_review_revision: revision },
+          body: { expected_review_revision: revision, lawyer_summary_note: note?.trim() || null },
         }),
       ),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["cases"] }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["cases"] });
+      void client.invalidateQueries({ queryKey: ["review-queue"] });
+      void client.invalidateQueries({ queryKey: ["review-request"] });
+    },
+  });
+}
+
+/** Confirms a whole non-adverse group at once; violations and high risks are never included. */
+export function useBulkConfirm(caId: string, runId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: BulkConfirmRequest) =>
+      unwrap(
+        await api.POST("/api/v1/cases/{ca_id}/runs/{run_id}/reviews/bulk-confirm", {
+          params: { path: { ca_id: caId, run_id: runId } },
+          body,
+        }),
+      ),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["review-state", caId, runId] });
+      void client.invalidateQueries({ queryKey: ["reviews", caId, runId] });
+    },
+  });
+}
+
+// ---------- B2B2C portal ----------
+
+/** Public sign-in options (Google button), readable before anyone signs in. */
+export function useAuthConfig() {
+  return useQuery({
+    queryKey: ["auth-config"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/auth/config")),
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
+/** The case's latest lawyer-review request; null while it is still a private draft. */
+export function useReviewRequest(caId: string, enabled = true) {
+  return useQuery({
+    enabled: enabled && !!caId,
+    queryKey: ["review-request", caId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/cases/{ca_id}/review-request", {
+          params: { path: { ca_id: caId } },
+        }),
+      ) ?? null,
+    staleTime: 15_000,
+  });
+}
+
+function invalidatePortal(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: ["review-request"] });
+  void client.invalidateQueries({ queryKey: ["review-queue"] });
+  void client.invalidateQueries({ queryKey: ["cases"] });
+  void client.invalidateQueries({ queryKey: ["notifications"] });
+}
+
+export function useSubmitReviewRequest(caId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { run_id?: string; client_note: string; consent_shared: boolean }) =>
+      unwrap(
+        await api.POST("/api/v1/cases/{ca_id}/review-requests", {
+          params: { path: { ca_id: caId } },
+          body,
+        }),
+      ),
+    onSuccess: () => invalidatePortal(client),
+  });
+}
+
+export type ReviewQueueQuery = NonNullable<
+  paths["/api/v1/review-requests"]["get"]["parameters"]["query"]
+>;
+
+export function useReviewQueue(query: ReviewQueueQuery = {}, enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ["review-queue", query],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/review-requests", { params: { query } })),
+    placeholderData: (previous) => previous,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useAcceptReviewRequest() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ requestId, note }: { requestId: string; note?: string }) =>
+      unwrap(
+        await api.POST("/api/v1/review-requests/{request_id}/accept", {
+          params: { path: { request_id: requestId } },
+          body: { conflict_check_note: note?.trim() || null },
+        }),
+      ),
+    onSuccess: () => invalidatePortal(client),
+  });
+}
+
+export function useDeclineReviewRequest() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ requestId, reason }: { requestId: string; reason: string }) =>
+      unwrap(
+        await api.POST("/api/v1/review-requests/{request_id}/decline", {
+          params: { path: { request_id: requestId } },
+          body: { reason: reason.trim() },
+        }),
+      ),
+    onSuccess: () => invalidatePortal(client),
+  });
+}
+
+/** The signed-in user's notifications; polled so the bell updates without a reload. */
+export function useNotifications(enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ["notifications"],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/notifications", { params: { query: { limit: 30 } } })),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
+export function useMarkNotificationRead() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (notificationId: string) =>
+      unwrap(
+        await api.POST("/api/v1/notifications/{notification_id}/read", {
+          params: { path: { notification_id: notificationId } },
+        }),
+      ),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["notifications"] }),
+  });
+}
+
+export function useMarkAllNotificationsRead() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.POST("/api/v1/notifications/read-all")),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["notifications"] }),
   });
 }
