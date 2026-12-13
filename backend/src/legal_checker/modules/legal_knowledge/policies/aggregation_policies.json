@@ -1,0 +1,31 @@
+{
+  "policies": {
+    "AGG_CAN_HO_V1": {
+      "policy_id": "AGG_CAN_HO_V1",
+      "trang_thai": "ENGINE_POLICY",
+      "priority": [
+        "SCOPE_OR_VERSION_UNRESOLVED=INSUFFICIENT",
+        "PROVEN_VIOLATION=NON_COMPLIANT_WITH_COVERAGE_FLAG",
+        "UNKNOWN=INSUFFICIENT",
+        "ALL_MISSING=NON_COMPLIANT",
+        "MIXED_SATISFIED_MISSING=PARTIAL",
+        "ALL_SATISFIED=COMPLIANT"
+      ],
+      "conditions": {
+        "COMPLIANT": "all applicable mandatory criteria SATISFIED and no unresolved scope/version/evidence",
+        "INSUFFICIENT": "scope/version unresolved OR no applicable evaluated criterion OR any remaining UNKNOWN without already-proven violation",
+        "NON_COMPLIANT": "any applicable mandatory criterion VIOLATED; or all applicable mandatory criteria MISSING with verified absence",
+        "PARTIAL": "at least one SATISFIED and at least one verified MISSING; no VIOLATED/UNKNOWN",
+        "excluded": "NOT_APPLICABLE excluded with reason; REVIEW_REQUIRED is not a criterion finding"
+      },
+      "rules": {
+        "on_blocker": "INSUFFICIENT",
+        "on_violated": "NON_COMPLIANT",
+        "on_unknown": "INSUFFICIENT",
+        "on_all_missing": "NON_COMPLIANT",
+        "on_mixed_satisfied_missing": "PARTIAL",
+        "on_all_satisfied": "COMPLIANT"
+      }
+    }
+  }
+}

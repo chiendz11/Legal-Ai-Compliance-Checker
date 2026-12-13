@@ -71,7 +71,11 @@ class CatalogCitationValidator:
         for citation in citations:
             identity = validate_identity(citation, knowledge.documents, anchors=anchors)
             document = identity.document
-            temporal = validate_temporal(document, relations, day) if document else None
+            temporal = (
+                validate_temporal(document, relations, day, cited_article=citation.normalized.dieu)
+                if document
+                else None
+            )
             domain_status, domain_detail = (
                 validate_domain(document, profile, contract_types, self.domain_prefixes)
                 if document
@@ -151,6 +155,10 @@ class CatalogCitationValidator:
                                         "status": temporal.status,
                                         "reason_code": temporal.reason_code,
                                         "detail": temporal.detail,
+                                        "amendment_warnings": temporal.amendment_warnings,
+                                        "article_review_required": bool(
+                                            temporal.amendment_warnings
+                                        ),
                                     }
                                     if temporal
                                     else None

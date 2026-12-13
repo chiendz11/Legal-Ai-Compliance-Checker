@@ -11,6 +11,11 @@ from typing import Any
 
 from legal_checker.modules.compliance.decision_rules import parse_json_object
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
+from legal_checker.modules.legal_knowledge.policies import (
+    AggregationPolicySpec,
+    AggregationRuleMap,
+    load_aggregation_policy,
+)
 from legal_checker.shared.contracts.aggregation import RequirementResult
 from legal_checker.shared.contracts.common import Context, RequirementStatus
 from legal_checker.shared.contracts.reasoning import CriterionResult
@@ -19,29 +24,10 @@ from legal_checker.shared.ids import stable_id
 from legal_checker.shared.validation import validate_context, validate_requirements
 
 POLICY_ID = "AGG_CAN_HO_V1"
-POLICY_PRIORITY = [
-    "SCOPE_OR_VERSION_UNRESOLVED=INSUFFICIENT",
-    "PROVEN_VIOLATION=NON_COMPLIANT_WITH_COVERAGE_FLAG",
-    "UNKNOWN=INSUFFICIENT",
-    "ALL_MISSING=NON_COMPLIANT",
-    "MIXED_SATISFIED_MISSING=PARTIAL",
-    "ALL_SATISFIED=COMPLIANT",
-]
-POLICY_CONDITIONS = {
-    "COMPLIANT": (
-        "all applicable mandatory criteria SATISFIED and no unresolved scope/version/evidence"
-    ),
-    "INSUFFICIENT": (
-        "scope/version unresolved OR no applicable evaluated criterion OR any remaining UNKNOWN "
-        "without already-proven violation"
-    ),
-    "NON_COMPLIANT": (
-        "any applicable mandatory criterion VIOLATED; or all applicable mandatory criteria "
-        "MISSING with verified absence"
-    ),
-    "PARTIAL": ("at least one SATISFIED and at least one verified MISSING; no VIOLATED/UNKNOWN"),
-    "excluded": "NOT_APPLICABLE excluded with reason; REVIEW_REQUIRED is not a criterion finding",
-}
+_DEFAULT_AGG_POLICY = load_aggregation_policy(POLICY_ID)
+assert _DEFAULT_AGG_POLICY is not None
+POLICY_PRIORITY = list(_DEFAULT_AGG_POLICY.priority)
+POLICY_CONDITIONS = dict(_DEFAULT_AGG_POLICY.conditions)
 
 
 def _json_value(value: Any) -> Any:
@@ -50,12 +36,17 @@ def _json_value(value: Any) -> Any:
     return value
 
 
-def _policy_issues(policy_id: str | None, policy: dict[str, Any] | None) -> list[str]:
+def _policy_issues(
+    policy_id: str | None,
+    policy: dict[str, Any] | None,
+    knowledge: KnowledgeSnapshot | None = None,
+) -> list[str]:
     if policy is None:
         return ["KNOWLEDGE_GAP: aggregation policy is missing"]
     if not isinstance(policy, dict):
         return ["KNOWLEDGE_GAP: aggregation policy is not an object"]
-    if policy_id != POLICY_ID or policy.get("quy_tac_tong_hop_id") != POLICY_ID:
+    spec = load_aggregation_policy(policy_id, knowledge)
+    if spec is None or policy.get("quy_tac_tong_hop_id") != policy_id:
         return [f"UNSUPPORTED_POLICY: {policy_id}"]
     issues = []
     if not isinstance(policy.get("rule_version"), str) or not policy["rule_version"].strip():
@@ -67,12 +58,12 @@ def _policy_issues(policy_id: str | None, policy: dict[str, Any] | None) -> list
         return [*issues, "UNSUPPORTED_POLICY: malformed aggregation JSON"]
     # Stored contract: natural-language policy plus ordered named clauses.
     # Interpret only the registered specification, never arbitrary policy prose.
-    if conditions != POLICY_CONDITIONS:
-        issues.append("UNSUPPORTED_POLICY: AGG_CAN_HO_V1 conditions differ from its specification")
-    if priority != POLICY_PRIORITY:
-        issues.append("CONFLICTING_POLICY: AGG_CAN_HO_V1 priority differs from its specification")
-    if policy.get("trang_thai") != "ENGINE_POLICY":
-        issues.append("UNSUPPORTED_POLICY: aggregation policy is not ENGINE_POLICY")
+    if conditions != spec.conditions:
+        issues.append(f"UNSUPPORTED_POLICY: {policy_id} conditions differ from its specification")
+    if priority != spec.priority:
+        issues.append(f"CONFLICTING_POLICY: {policy_id} priority differs from its specification")
+    if policy.get("trang_thai") != spec.trang_thai:
+        issues.append(f"UNSUPPORTED_POLICY: aggregation policy is not {spec.trang_thai}")
     return issues
 
 
@@ -250,18 +241,26 @@ def _valid_local_exclusion(result: CriterionResult) -> bool:
     )
 
 
-def _status(findings: Counter, blockers: list[str]) -> tuple[RequirementStatus, str]:
+def _status(
+    findings: Counter,
+    blockers: list[str],
+    spec: AggregationPolicySpec | None = None,
+) -> tuple[RequirementStatus, str]:
+    rules = spec.rules if spec is not None else AggregationRuleMap()
     if blockers:
-        return "INSUFFICIENT", "; ".join(blockers)
+        return rules.on_blocker, "; ".join(blockers)
     if findings["VIOLATED"]:
-        return "NON_COMPLIANT", "At least one applicable mandatory criterion is VIOLATED"
+        return rules.on_violated, "At least one applicable mandatory criterion is VIOLATED"
     if findings["UNKNOWN"]:
-        return "INSUFFICIENT", "At least one applicable mandatory criterion remains UNKNOWN"
+        return rules.on_unknown, "At least one applicable mandatory criterion remains UNKNOWN"
     if findings["MISSING"] and not findings["SATISFIED"]:
-        return "NON_COMPLIANT", "All applicable mandatory criteria are verified MISSING"
+        return rules.on_all_missing, "All applicable mandatory criteria are verified MISSING"
     if findings["SATISFIED"] and findings["MISSING"]:
-        return "PARTIAL", "Applicable mandatory criteria contain SATISFIED and verified MISSING"
-    return "COMPLIANT", "All applicable mandatory criteria are SATISFIED"
+        return (
+            rules.on_mixed_satisfied_missing,
+            "Applicable mandatory criteria contain SATISFIED and verified MISSING",
+        )
+    return rules.on_all_satisfied, "All applicable mandatory criteria are SATISFIED"
 
 
 def aggregate(
@@ -312,7 +311,8 @@ def aggregate(
             raise ValueError("C08 result is outside the expected version checklist")
         policy_id = version.get("quy_tac_tong_hop_id") if version else None
         policy = knowledge.aggregations.get(policy_id)
-        blockers = _policy_issues(policy_id, policy)
+        blockers = _policy_issues(policy_id, policy, knowledge)
+        spec = load_aggregation_policy(policy_id, knowledge)
         if not requirement.confirmed:
             blockers.append("C05 scope/version/applicability is not confirmed")
         if not version or requirement.version_status != "RESOLVED":
@@ -355,7 +355,7 @@ def aggregate(
         if not applicable_ids:
             blockers.append("No applicable mandatory criterion remains for aggregation")
         findings = Counter(result.finding for result in evaluated)
-        status, explanation = _status(findings, blockers)
+        status, explanation = _status(findings, blockers, spec)
         finding_coverage = bool(expected) and not missing_ids
         evidence_coverage = bool(evaluated) and all(
             result.gates.coverage_complete for result in evaluated

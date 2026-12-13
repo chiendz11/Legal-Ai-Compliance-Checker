@@ -270,7 +270,7 @@ def _verify_draft_content(
     record.facts["full_document_review_required"] = True
     from legal_checker.modules.compliance.conditional_review import condition_spec
 
-    if spec := condition_spec(criterion["tieu_chi_id"]):
+    if spec := condition_spec(criterion["tieu_chi_id"], knowledge=knowledge):
         record.facts["local_condition_policy"] = spec["policy_id"]
         record.facts["local_condition_question"] = spec["question"]
         record.facts["condition_review_required"] = True

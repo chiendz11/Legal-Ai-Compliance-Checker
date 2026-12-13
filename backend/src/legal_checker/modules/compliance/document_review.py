@@ -213,11 +213,11 @@ class FullDocumentReviewer:
         }
         records = {v.tieu_chi_id: v for v in verifications}
         local_conditions = {
-            key: condition_spec(key)
+            key: condition_spec(key, knowledge=knowledge)
             for key, record in records.items()
             if record.facts.get("assessment_mode") == "DRAFT_REVIEW"
             and record.facts.get("local_condition_policy") == "DRAFT_LOCAL_CONDITIONS_V1"
-            and condition_spec(key) is not None
+            and condition_spec(key, knowledge=knowledge) is not None
         }
         targets = {}
         for key, owner in owners.items():
@@ -294,9 +294,13 @@ class FullDocumentReviewer:
                         "tuân thủ. Không lấy một hệ quả được luật cho phép làm bằng chứng "
                         "rằng điều kiện phát sinh. Chỉ PRESENT khi nguồn chứng minh đủ "
                         "các yếu tố nêu trong câu hỏi; chưa rõ thì UNCERTAIN."
-                        + (f" {extra_note}" if (extra_note := condition_review_notes(key)) else "")
+                        + (
+                            f" {extra_note}"
+                            if (extra_note := condition_review_notes(key, knowledge=knowledge))
+                            else ""
+                        )
                         if condition
-                        else interpretation_notes(key)
+                        else interpretation_notes(key, knowledge=knowledge)
                     ),
                     "search_finding": "LOCAL_CONDITION_ONLY" if condition else search_finding,
                     "predicate": condition["question"] if condition else conditions["predicate"],
@@ -763,7 +767,7 @@ class FullDocumentReviewer:
                 ),
             }
             if local_conditions.get(key):
-                local, exclusion = condition_result(key, status)
+                local, exclusion = condition_result(key, status, knowledge=knowledge)
                 record.local_applicability = local
                 record.facts["condition_review_sha256"] = stored.sha256
                 record.facts["condition_review_assessment"] = status

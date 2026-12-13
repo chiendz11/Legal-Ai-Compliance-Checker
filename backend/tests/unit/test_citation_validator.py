@@ -244,3 +244,64 @@ def test_malformed_year_and_statute_number_mismatch_with_matching_title_are_inva
     typo_qh = citation("65/2014/QH11", "Luật Nhà ở")
     res_typo = validate(typo_qh, profile(date(2020, 1, 1)))
     assert (res_typo.status, res_typo.reason_code) == ("INVALID", "NUMBER_TITLE_MISMATCH")
+
+
+def test_partial_amendment_emits_article_warnings_without_breaking_in_force_status():
+    relations = [
+        *RELATIONS,
+        {
+            "van_ban_nguon_id": "TT_AMEND",
+            "van_ban_dich_id": "TT_OLD",
+            "loai_quan_he": "SUA_DOI_MOT_PHAN",
+            "moc_hieu_luc": "2017-02-01",
+            "pham_vi": "Sửa đổi Điều 15, Điều 18; bãi bỏ Điều 20.",
+        },
+    ]
+    knowledge = SimpleNamespace(
+        sha256=CONTEXT.knowledge_snapshot_sha256,
+        documents=DOCUMENTS,
+        tables={
+            "quan_he_van_ban": relations,
+            "loai_hop_dong": KNOWLEDGE.tables["loai_hop_dong"],
+        },
+    )
+
+    def cite_article(dieu: str | None):
+        item = citation("02/2016/TT-BXD", "Thông tư quy chế quản lý")
+        item = item.model_copy(
+            update={"normalized": item.normalized.model_copy(update={"dieu": dieu})}
+        )
+        [finding] = CatalogCitationValidator().validate(
+            CONTEXT, profile(date(2020, 1, 1)), [item], knowledge
+        )
+        return finding
+
+    amended = cite_article("15")
+    assert amended.status == "VALID"
+    temporal_amended = amended.source_snapshot_json["checks"]["temporal"]
+    assert temporal_amended["article_review_required"] is True
+    assert any(
+        w["warning_code"] == "AMENDED_ARTICLE" and w["matched_article"] == "15"
+        for w in temporal_amended["amendment_warnings"]
+    )
+
+    repealed = cite_article("20")
+    assert repealed.status == "VALID"
+    temporal_repealed = repealed.source_snapshot_json["checks"]["temporal"]
+    assert any(
+        w["warning_code"] == "REPEALED_ARTICLE" and w["matched_article"] == "20"
+        for w in temporal_repealed["amendment_warnings"]
+    )
+
+    untouched = cite_article("99")
+    assert untouched.status == "VALID"
+    # Existing RELATIONS row has pham_vi=None (general warning), while specific scope skips Art 99.
+    warnings_99 = untouched.source_snapshot_json["checks"]["temporal"]["amendment_warnings"]
+    assert all(w["warning_code"] == "PARTIALLY_AMENDED_DOCUMENT" for w in warnings_99)
+
+    doc_level = cite_article(None)
+    assert doc_level.status == "VALID"
+    assert any(
+        w["warning_code"] == "PARTIALLY_AMENDED_DOCUMENT"
+        for w in doc_level.source_snapshot_json["checks"]["temporal"]["amendment_warnings"]
+    )

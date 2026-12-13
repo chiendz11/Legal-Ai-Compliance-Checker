@@ -576,7 +576,7 @@ def _package(
             related.append(deepcopy(article))
 
     payload = {
-        "interpretation_notes": interpretation_notes(criterion_id),
+        "interpretation_notes": interpretation_notes(criterion_id, knowledge=knowledge),
         "related_legal_articles": related,
         "context": _context(request).model_dump(mode="json"),
         "contract_id": request.payload.hop_dong_id,
