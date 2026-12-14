@@ -515,3 +515,47 @@ def test_parallel_scan_gives_the_sequential_result():
     )
     # A short budget still bounds how many parts are sent.
     assert len(scan(4, max_calls=2)[1].flagged) == 2
+
+
+class _Reads:
+    """One prepared answer per read of the single part."""
+
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), 0
+
+    def complete(self, context, *, payload, **_):
+        flagged = self.answers[self.calls]
+        self.calls += 1
+        body = {
+            "reviewed_chunks": [c["chunk_alias"] for c in payload["chunks"]],
+            "flagged_clauses": [
+                {"chunk_alias": alias, "summary": "Rủi ro.", "topic": topic, "risk_kind": kind}
+                for alias, topic, kind in flagged
+            ],
+        }
+        return LlmResponse(json.dumps(body, ensure_ascii=False), "FAKE_MODEL", "req", 1, 1)
+
+
+def test_only_clauses_most_reads_flag_are_kept():
+    warranty = ("D2", "WARRANTY_AND_QUALITY", "EXEMPTION_OR_LIMITATION")
+    other_label = ("D2", "LIABILITY_AND_EXEMPTION", "EXEMPTION_OR_LIMITATION")
+    chance = ("D1", "OTHER_RISK", "INCOMPLETE_OR_BLANK")
+    client = _Reads([warranty, chance], [warranty], [other_label])
+    risk_map = DocumentRiskScanner(client, reads=3).scan(_ctx(), _profile(), _chunks(), _coverage())
+    assert client.calls == risk_map.calls == 3
+    assert [(f.doan_id, f.topic) for f in risk_map.flagged] == [("D_TRAP", "WARRANTY_AND_QUALITY")]
+
+
+def test_a_clause_stays_when_reads_agree_on_it_but_not_on_its_label():
+    labels = ["WARRANTY_AND_QUALITY", "LIABILITY_AND_EXEMPTION", "OTHER_RISK"]
+    client = _Reads(*([("D2", topic, "PROHIBITED_OR_UNFAIR")] for topic in labels))
+    risk_map = DocumentRiskScanner(client, reads=3).scan(_ctx(), _profile(), _chunks(), _coverage())
+    assert [f.doan_id for f in risk_map.flagged] == ["D_TRAP"]
+
+
+def test_a_short_budget_reads_each_part_once():
+    client = _Reads([], [], [])
+    DocumentRiskScanner(client, reads=3, max_calls=2).scan(
+        _ctx(), _profile(), _chunks(), _coverage()
+    )
+    assert client.calls == 1
