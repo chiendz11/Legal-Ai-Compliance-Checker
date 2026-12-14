@@ -116,6 +116,8 @@ const OPEN_QUESTIONS: Record<string, string> = {
   co_thoa_thuan_dat_coc: "có thỏa thuận đặt cọc không",
   ben_ban_co_von_nuoc_ngoai: "bên bán có vốn nước ngoài không",
   tinh_trang_tai_san: "nhà có sẵn hay hình thành trong tương lai",
+  future_sale_eligible_before_20240801: "dự án đã đủ điều kiện bán trước 01/08/2024 chưa",
+  housing_social_process_before_20240801: "nhà ở xã hội đã triển khai trước 01/08/2024 chưa",
 };
 
 export const openQuestion = (field: string) =>
@@ -189,6 +191,11 @@ export function explainApplicable(a: ApplicableRequirement): Explanation {
         cause: "MARKER",
         text: "Chưa xác định được quy định này tính theo ngày nào, nên chưa chọn được điều luật áp dụng.",
       };
+    // catalog_policy.py: the contract was signed after the 2023 laws took effect, and an older
+    // project may stay under the old ones.
+    const transition = version.match(/transition fact required: transition\.(\w+)/)?.[1];
+    if (transition)
+      return { cause: "MISSING_FACT", text: notStated([transition]), fields: [transition] };
     const date = version.match(/\b([A-Z_]+) date unknown/);
     if (date)
       return {

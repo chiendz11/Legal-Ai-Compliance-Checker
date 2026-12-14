@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Bucket, BucketRow } from "./buckets";
+import { explainApplicable } from "./explain";
 import { withoutRepeat } from "./recommendation";
 import { sameReason } from "./ResultMap";
 
@@ -32,4 +33,17 @@ describe("the report says each thing once", () => {
     const other = `${lead}: Ghi ngày bàn giao.`;
     expect(withoutRepeat(other, asked)).toBe(other);
   });
+});
+
+it("names the one fact that decides which law governs an older project", () => {
+  const why = explainApplicable({
+    applicability_status: "UNKNOWN",
+    scope_status: "MATCH",
+    version_status: "UNKNOWN",
+    reason: {
+      version:
+        "transition fact required: transition.future_sale_eligible_before_20240801 (Article 83(5))",
+    },
+  } as unknown as Parameters<typeof explainApplicable>[0]);
+  expect(why.text).toBe("Còn thiếu thông tin: dự án đã đủ điều kiện bán trước 01/08/2024 chưa.");
 });

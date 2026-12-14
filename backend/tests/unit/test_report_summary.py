@@ -221,9 +221,9 @@ def test_the_short_file_renders(fmt, magic):
 
 
 def test_open_questions_are_the_ones_the_web_asks():
-    web = Path(__file__).parents[3] / "frontend/src/features/reports/ResultMap.tsx"
+    web = Path(__file__).parents[3] / "frontend/src/features/reports/explain.ts"
     source = web.read_text(encoding="utf-8")
-    table = source[source.index("OPEN_QUESTIONS") : source.index("const partsOf")]
+    table = source[source.index("OPEN_QUESTIONS") : source.index("export const openQuestion")]
     assert dict(re.findall(r'^  (\w+): "([^"]+)"', table, re.M)) == wording.OPEN_QUESTIONS
 
 
@@ -259,6 +259,17 @@ def check(reason, model="NO_LLM_CALL"):
             scope(version_status="UNKNOWN", reason={"version": "marker type unverified"}),
             [check("offline")],
             (wording.SYSTEM, []),
+        ),
+        (
+            scope(
+                version_status="UNKNOWN",
+                reason={
+                    "version": "transition fact required: "
+                    "transition.future_sale_eligible_before_20240801 (Article 83(5))"
+                },
+            ),
+            [],
+            (wording.CONTRACT, ["future_sale_eligible_before_20240801"]),
         ),
         (None, [check("", "gpt")], (wording.REVIEWER, [])),
         (None, [check("No selected FINAL evidence")], (wording.CONTRACT, [])),

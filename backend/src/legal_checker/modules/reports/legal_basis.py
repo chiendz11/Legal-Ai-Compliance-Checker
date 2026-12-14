@@ -25,6 +25,26 @@ _OLD_VBPL = re.compile(
 )
 
 
+# Newer catalogues split one rule by the law it comes from and mark it with an internal code.
+_SOURCE_LAWS = {
+    "KDBDS": "theo Luật Kinh doanh bất động sản",
+    "NHAO": "theo Luật Nhà ở",
+}
+
+
+def plain_title(text: str | None) -> str | None:
+    """A catalogue name without its internal marks; None when it is only a code."""
+    if not text or re.fullmatch(r"[A-Z0-9_]+", text):
+        return None
+    text = re.sub(
+        r"\.?\s*\[nguồn (\w+)\]$",
+        lambda m: f" ({_SOURCE_LAWS[m[1]]})" if m[1] in _SOURCE_LAWS else "",
+        text,
+    )
+    text = re.sub(r"^NOXH:", "Nhà ở xã hội:", text)
+    return re.sub(r"\bNOXH\b", "nhà ở xã hội", text)
+
+
 def live_source_url(url: str | None) -> str | None:
     """The stored source link, rewritten when it uses vbpl.vn's retired address format."""
     if not url:
@@ -277,7 +297,7 @@ def describe(knowledge: KnowledgeSnapshot, legal_id: str) -> dict[str, Any]:
         return {
             "id": legal_id,
             "kind": "REQUIREMENT_VERSION",
-            "title": version.get("noi_dung") or legal_id,
+            "title": plain_title(version.get("noi_dung")) or legal_id,
             "requirement_id": version.get("requirement_id"),
             "effective_from": version.get("hieu_luc_tu"),
             "effective_to": version.get("hieu_luc_den"),
@@ -375,7 +395,8 @@ def requirement_names_for(
     return [
         {
             "requirement_id": requirement_id,
-            "title": (rows.get(requirement_id) or {}).get("ten_nhom_yeu_cau") or requirement_id,
+            "title": plain_title((rows.get(requirement_id) or {}).get("ten_nhom_yeu_cau"))
+            or requirement_id,
             "obligation_group": (rows.get(requirement_id) or {}).get("nhom_nghia_vu"),
         }
         for requirement_id in ids

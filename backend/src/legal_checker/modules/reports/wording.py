@@ -491,6 +491,10 @@ def _lacking_fields(scope: str) -> tuple[bool, list[str]]:
     return party is not None, list(dict.fromkeys(lacking))
 
 
+# catalog_policy.py: an older project may stay under the laws replaced on 01/08/2024.
+_TRANSITION_FACT = re.compile(r"transition fact required: transition\.(\w+)")
+
+
 def applicability_reason(row: Any) -> str:
     """Why a requirement is not confirmed to apply (frontend explainApplicable)."""
     scope, version = row.reason.get("scope", ""), row.reason.get("version", "")
@@ -507,6 +511,8 @@ def applicability_reason(row: Any) -> str:
     elif row.version_status == "UNKNOWN":
         if re.search(r"marker type unverified", version, re.I):
             return "Chưa xác định được quy định này tính theo mốc thời gian nào."
+        if transition := _TRANSITION_FACT.search(version):
+            return f"Còn thiếu thông tin: {open_question(transition.group(1))}."
         if unknown := re.search(r"\b([A-Z_]+) date unknown", version):
             marker = label("markerType", unknown.group(1)).lower()
             return f"Hợp đồng không ghi rõ ngày {marker} nên chưa chọn được điều luật."
@@ -538,6 +544,8 @@ OPEN_QUESTIONS = {
     "co_thoa_thuan_dat_coc": "có thỏa thuận đặt cọc không",
     "ben_ban_co_von_nuoc_ngoai": "bên bán có vốn nước ngoài không",
     "tinh_trang_tai_san": "nhà có sẵn hay hình thành trong tương lai",
+    "future_sale_eligible_before_20240801": "dự án đã đủ điều kiện bán trước 01/08/2024 chưa",
+    "housing_social_process_before_20240801": "nhà ở xã hội đã triển khai trước 01/08/2024 chưa",
 }
 
 
@@ -577,6 +585,8 @@ def who_can_settle(applicable: Any, criteria: list[Any]) -> tuple[str, list[str]
         elif applicable.version_status == "UNKNOWN":
             if re.search(r"marker type unverified", version, re.I):
                 return SYSTEM, []
+            if transition := _TRANSITION_FACT.search(version):
+                return CONTRACT, [transition.group(1)]
             if re.search(r"\b[A-Z_]+ date unknown", version):
                 return CONTRACT, []
     if not criteria:
