@@ -33,7 +33,7 @@ import { TechnicalSection } from "./TechnicalSection";
 import { ReportPresentationContext } from "./assessmentStatus";
 import { useConclusion } from "./attention";
 import { type Bucket, BUCKET_TEXT, BUCKETS } from "./buckets";
-import { type ContractMark, type MarkCheck, useContractMarks } from "./contractMarks";
+import { type ContractMark, type MarkCheck, type MarkPart, placesOf, useContractMarks } from "./contractMarks";
 import { MarkPanel } from "./MarkPanel";
 
 export function ReportPage() {
@@ -81,11 +81,13 @@ function ReportView({ record }: { record: ReportRecord }) {
   // The passage on screen, however the reader got there: a click, the arrows or the report.
   const current = useMemo(
     () =>
-      marks.find(
-        (m) =>
-          pdfTarget?.doanId === m.doanId &&
-          (pdfTarget.start ?? 0) === (m.start ?? 0) &&
-          pdfTarget.quote === m.quote,
+      marks.find((m) =>
+        m.places.flat().some(
+          (part) =>
+            pdfTarget?.doanId === part.doanId &&
+            (pdfTarget.start ?? 0) === (part.start ?? 0) &&
+            pdfTarget.quote === part.quote,
+        ),
       ) ?? null,
     [marks, pdfTarget],
   );
@@ -201,13 +203,14 @@ function useContractSource(caseInfo: AssessmentCase) {
 
 const SPLIT_KEY = "lc.splitContract";
 
-const targetOf = (mark: ContractMark) => ({
-  page: mark.page,
-  pageEnd: mark.pageEnd,
-  quote: mark.quote,
-  doanId: mark.doanId,
-  start: mark.start,
+const targetOf = ({ page, pageEnd, quote, doanId, start }: MarkPart) => ({
+  page,
+  pageEnd,
+  quote,
+  doanId,
+  start,
 });
+
 /** What the colours in the contract mean, and a way to walk through them one by one. */
 function MarkBar({
   marks,
@@ -236,7 +239,7 @@ function MarkBar({
     if (opened.current) return;
     opened.current = true;
     // The report keeps showing its conclusion until the reader picks a passage.
-    if (!still && list[urgent]) onLocate(targetOf(list[urgent]));
+    if (!still && list[urgent]) onLocate(targetOf(list[urgent].places[0]![0]!));
   });
   const step = (by: number) => {
     const next =
@@ -247,9 +250,8 @@ function MarkBar({
   return (
     <div className="mark-bar">
       {BUCKETS.map((tone) => {
-        const n = marks.filter((m) => m.tone === tone).length;
         return (
-          n > 0 && (
+          marks.some((m) => m.tone === tone) && (
             <button
               key={tone}
               type="button"
@@ -261,18 +263,18 @@ function MarkBar({
               }
             >
               <i className={`swatch b-${tone}`} />
-              {BUCKET_TEXT[tone]} · {n} đoạn
+              {BUCKET_TEXT[tone]}
             </button>
           )
         );
       })}
       {list.length > 0 && (
         <span className="mark-steps">
-          <button type="button" className="circle-btn" aria-label="Đoạn trước" onClick={() => step(-1)}>
+          <button type="button" className="circle-btn" aria-label="Kết quả trước" onClick={() => step(-1)}>
             <Icon name="chevronLeft" />
           </button>
           {at >= 0 && `${at + 1}/${list.length}`}
-          <button type="button" className="circle-btn" aria-label="Đoạn sau" onClick={() => step(1)}>
+          <button type="button" className="circle-btn" aria-label="Kết quả sau" onClick={() => step(1)}>
             <Icon name="chevronRight" />
           </button>
         </span>
@@ -304,21 +306,40 @@ function SourcePane({
   const [hidden, setHidden] = useState<Bucket[]>([]);
   // Least urgent first, so the passages to look at are drawn on top.
   const shown = useMemo(
-    () => [...BUCKETS].reverse().flatMap((t) => (hidden.includes(t) ? [] : marks.filter((m) => m.tone === t))),
+    () =>
+      [...BUCKETS]
+        .reverse()
+        .filter((tone) => !hidden.includes(tone))
+        .flatMap((tone) => marks.filter((m) => m.tone === tone))
+        .flatMap((m) => m.places.flat().map((p, part) => ({ ...p, part, id: m.id, tone: m.tone }))),
     [marks, hidden],
   );
   const pdf = isPdf(caseInfo);
   const results = useRunResults(caseInfo.ca_id, runId, !pdf);
   const [closed, setClosed] = useState<number | null>(null);
   const close = useCallback(() => setClosed(target?.nonce ?? null), [target]);
-  const openMark = (id: string) => {
+  // Other places the opened rule rests on, when they also belong to other rules.
+  const { focus } = useReportNav();
+  const opened =
+    current?.checks.find((c) => [c.requirement, c.criterion, c.citation].includes(focus ?? "")) ??
+    current?.checks[0];
+  const rule = opened && (opened.requirement ?? opened.key);
+  const places = useMemo(() => (rule ? placesOf(marks, rule) : []), [marks, rule]);
+  const related = useMemo(
+    () =>
+      marks
+        .filter((m) => m !== current && m.checks.some((c) => (c.requirement ?? c.key) === rule))
+        .map((m) => m.id),
+    [marks, current, rule],
+  );
+  const openMark = (id: string, part = 0) => {
     const mark = marks.find((m) => m.id === id);
     if (!mark) return;
-    onLocate({ ...targetOf(mark), picked: true });
+    onLocate({ ...targetOf(mark.places.flat()[part]!), picked: true });
     if (mark.checks[0]) onCheck(mark.checks[0]);
   };
   const stepTo = (mark: ContractMark) => {
-    onLocate(targetOf(mark));
+    onLocate(targetOf(mark.places[0]![0]!));
     if (mark.checks[0]) onCheck(mark.checks[0]);
   };
   const url = contractSourceUrl(caseInfo.hop_dong_id);
@@ -341,6 +362,8 @@ function SourcePane({
             url={source.data}
             target={target}
             marks={shown}
+            current={current?.id ?? null}
+            related={related}
             onMark={openMark}
           />
         ) : source.error ? (
@@ -375,6 +398,8 @@ function SourcePane({
               chunks={results.data.chunks}
               target={target}
               marks={shown}
+              current={current?.id ?? null}
+              related={related}
               onMark={openMark}
             />
           ) : (
@@ -388,7 +413,17 @@ function SourcePane({
         </>
       )}
       {current && closed !== target?.nonce && (
-        <MarkPanel mark={current} onOpen={onCheck} onClose={close} />
+        <MarkPanel
+          mark={current}
+          opened={opened ?? null}
+          places={places}
+          at={places.findIndex((place) =>
+            place.some((p) => p.doanId === target?.doanId && p.quote === target?.quote),
+          )}
+          onPlace={(place) => onLocate(targetOf(place[0]!))}
+          onOpen={onCheck}
+          onClose={close}
+        />
       )}
     </aside>
   );

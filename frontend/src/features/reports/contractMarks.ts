@@ -21,16 +21,23 @@ export type MarkCheck = {
   citation?: string;
 };
 
-/** One passage of the contract a result rests on, to colour in the original file. */
-export type ContractMark = {
-  id: string;
-  tone: Bucket;
+/** A quoted piece of the contract, with its exact place in the stored text. */
+export type MarkPart = {
   page: number;
   pageEnd: number;
   quote: string;
-  /** Exact place in the stored text. */
   doanId: string;
   start?: number;
+  /** Position in the whole contract. */
+  order: number;
+};
+
+/** Places of the contract that lead to the same rules: one thing to the reader. */
+export type ContractMark = {
+  id: string;
+  tone: Bucket;
+  /** In contract order; a place has more than one piece when a heading is quoted apart. */
+  places: MarkPart[][];
   /** The rules that rest on this passage, most urgent first. */
   checks: MarkCheck[];
 };
@@ -57,6 +64,83 @@ function noteOf(c: CriterionResult, presentation: ReportPresentation | null | un
   );
 }
 
+const ARTICLE = /^\s*(?:Điều|ĐIỀU)\s+\d+[a-zđ]?\s*[.:]/u;
+const isHeading = (quote: string) =>
+  ARTICLE.test(quote) && quote.length <= 120 && !quote.trim().includes("\n");
+
+const ruleOf = (check: MarkCheck) => check.requirement ?? check.key;
+
+/** Every place one rule rests on, whichever other rules share it. */
+export const placesOf = (marks: ContractMark[], rule: string): MarkPart[][] =>
+  marks
+    .filter((m) => m.checks.some((c) => ruleOf(c) === rule))
+    .flatMap((m) => m.places)
+    .sort((a, b) => a[0]!.order - b[0]!.order);
+
+/** One entry per rule; two checks of a rule keep both explanations. */
+function joinChecks(checks: MarkCheck[]): MarkCheck[] {
+  const byRule = new Map<string, MarkCheck>();
+  for (const check of checks) {
+    const known = byRule.get(ruleOf(check));
+    if (!known) byRule.set(ruleOf(check), check);
+    else if (!known.note.includes(check.note) && known.note.length + check.note.length < 320)
+      byRule.set(ruleOf(check), { ...known, note: `${known.note} ${check.note}` });
+  }
+  return [...byRule.values()].sort(byUrgency);
+}
+
+/**
+ * Whether a piece goes on from the one before it: they touch or overlap in the text, and rest on
+ * the same rules, or the first is the heading of the clause and shares one of them. Anything
+ * looser would join the whole contract through a rule that cites every clause.
+ */
+function goesOn(before: ContractMark, next: ContractMark, texts: Map<string, ChunkText>): boolean {
+  const a = before.places[0]!.at(-1)!;
+  const b = next.places[0]![0]!;
+  const [from, to] = [texts.get(a.doanId)!, texts.get(b.doanId)!];
+  if (isHeading(b.quote)) return false;
+  const end = (a.start ?? 0) + a.quote.length;
+  const between =
+    from === to
+      ? from.noi_dung.slice(end, b.start ?? 0)
+      : to.i === from.i + 1
+        ? from.noi_dung.slice(end) + to.noi_dung.slice(0, b.start ?? 0)
+        : null;
+  if (between === null || between.trim()) return false;
+  const rules = (m: ContractMark) => new Set(m.checks.map(ruleOf));
+  const [x, y] = [rules(before), rules(next)];
+  const shared = [...y].filter((rule) => x.has(rule)).length;
+  if (isHeading(a.quote)) return shared > 0;
+  return shared === x.size && shared === y.size;
+}
+
+type ChunkText = { noi_dung: string; i: number };
+
+/** Pieces in contract order → what the reader can pick: places with the same rules are one. */
+export function joinMarks(pieces: ContractMark[], texts: Map<string, ChunkText>): ContractMark[] {
+  const passages: ContractMark[] = [];
+  for (const piece of pieces) {
+    const before = passages.at(-1);
+    if (before && goesOn(before, piece, texts)) {
+      before.places[0]!.push(...piece.places[0]!);
+      before.checks.push(...piece.checks);
+    } else passages.push({ ...piece, places: [[...piece.places[0]!]], checks: [...piece.checks] });
+  }
+  const same = new Map<string, ContractMark>();
+  for (const passage of passages) {
+    const rules = [...new Set(passage.checks.map(ruleOf))].sort().join(" ");
+    const known = same.get(rules);
+    if (known) {
+      known.places.push(...passage.places);
+      known.checks.push(...passage.checks);
+    } else same.set(rules, passage);
+  }
+  return [...same.values()].map((mark) => {
+    const checks = joinChecks(mark.checks);
+    return { ...mark, checks, tone: checks[0]!.tone };
+  });
+}
+
 /**
  * Every quoted passage behind a stored result, in contract order. Same passage used by several
  * rules = one mark with the most urgent colour. A rule has the group, and so the colour, it has in
@@ -74,7 +158,7 @@ export function useContractMarks(
     const rows = new Map(
       bucketRows(content, buildIndex(content)).map((r) => [r.requirement.yeu_cau_ca_id, r]),
     );
-    const marks = new Map<string, ContractMark & { order: number }>();
+    const marks = new Map<string, ContractMark>();
     const add = (
       doanId: string,
       start: number | null | undefined,
@@ -86,22 +170,25 @@ export function useContractMarks(
       const id = `${doanId}:${start ?? 0}:${quote.length}`;
       const known = marks.get(id);
       if (known) {
-        // One line per rule, also when several of its checks quote the same passage.
-        const same = (c: MarkCheck) =>
-          c.key === check.key || (!!c.requirement && c.requirement === check.requirement);
-        if (!known.checks.some(same)) known.checks.push(check);
+        if (!known.checks.some((c) => c.key === check.key)) known.checks.push(check);
         return;
       }
       marks.set(id, {
         id,
-        page: chunk.page_start,
-        pageEnd: chunk.page_end,
-        quote,
-        doanId,
-        start: start ?? undefined,
+        places: [
+          [
+            {
+              page: chunk.page_start,
+              pageEnd: chunk.page_end,
+              quote,
+              doanId,
+              start: start ?? undefined,
+              order: chunk.i * 1e6 + (start ?? 0),
+            },
+          ],
+        ],
         tone: check.tone,
         checks: [check],
-        order: chunk.i * 1e6 + (start ?? 0),
       });
     };
     for (const c of content.compliance.criterion_results) {
@@ -145,10 +232,7 @@ export function useContractMarks(
           },
         );
     }
-    for (const mark of marks.values()) {
-      mark.checks.sort(byUrgency);
-      mark.tone = mark.checks[0]?.tone ?? mark.tone;
-    }
-    return [...marks.values()].sort((a, b) => a.order - b.order);
+    const order = (m: ContractMark) => m.places[0]![0]!.order;
+    return joinMarks([...marks.values()].sort((a, b) => order(a) - order(b)), chunks);
   }, [content, results.data, presentation]);
 }

@@ -16,6 +16,7 @@ import { fieldLabel } from "../../shared/fieldLabels";
 import { stripEngineMarks } from "../../shared/components/ui";
 import { label } from "../../shared/labels";
 import { requirementDisplayStatus } from "./assessmentStatus";
+import { plain } from "./plainText";
 
 export type Cause =
   | "APPLIES"
@@ -313,7 +314,13 @@ export function readableReason(text: string | null | undefined): string | null {
     return "AI đưa trích dẫn không khớp nguyên văn hợp đồng nên kết luận bị loại.";
   const ai = raw.match(/Semantic predicate has not been reviewed( \(AI proposed \w+\))?:\s*([^;]+)/);
   // An AI that did conclude is shown apart as a suggestion; here only why it was not accepted.
-  if (ai?.[2] && !ai[1]) return `AI chưa kết luận được: ${ai[2].trim().replace(/\.?$/, ".")}`;
+  if (ai?.[2] && !ai[1]) {
+    // Sentences with engine words ("… kết luận VIOLATED") say nothing to a reader.
+    const why = ai[2].trim().split(/(?<=[.!?])\s+(?=\p{Lu})/u).filter((s) => plain(s)).join(" ");
+    return why
+      ? `AI chưa kết luận được: ${why.replace(/\.?$/, ".")}`
+      : "AI đã đọc hợp đồng nhưng chưa kết luận được.";
+  }
   if (/AI còn liệt kê điều kiện chưa rõ/.test(raw))
     return "AI còn nêu điều kiện chưa rõ nên chưa kết luận.";
   if (/case facts|local_applicability/i.test(raw))

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Chunk } from "../../../shared/api/client";
 import { displayText } from "../../../shared/text";
+import { type Box, framesOf } from "./frames";
 import { scrollInsidePane, type PdfMark, type PdfTarget } from "./PdfViewer";
 
 /** A mark that also knows its exact place in the text the system read. */
@@ -47,12 +48,18 @@ export function ContractText({
   chunks,
   target,
   marks,
+  current,
+  related,
   onMark,
 }: {
   chunks: Chunk[];
   target: PdfTarget | null;
   marks: TextMark[];
-  onMark: (id: string) => void;
+  /** The passage the target belongs to: framed as a whole. */
+  current: string | null;
+  /** Passages the same result also rests on: framed lightly. */
+  related: string[];
+  onMark: (id: string, part?: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [hot, setHot] = useState<string | null>(null); // the whole passage is framed, not one line
@@ -71,9 +78,50 @@ export function ContractText({
     if (hit) scrollInsidePane(hit, target?.picked ? "nearest" : "center");
   }, [aimed, target]);
 
+  // Fonts that load late or a new width move the lines: measure again whenever the sheet resizes.
+  const [size, setSize] = useState("");
+  useEffect(() => {
+    if (!box.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry!.contentRect;
+      setSize(`${width}x${height}`);
+    });
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
+  const [frames, setFrames] = useState<(Box & { light?: boolean })[]>([]);
+  useLayoutEffect(() => {
+    const sheet = box.current;
+    if (!sheet) return;
+    const origin = sheet.getBoundingClientRect();
+    const pieces = [...sheet.querySelectorAll<HTMLElement>(".contract-mark")];
+    const linesWhere = (wanted: (piece: HTMLElement) => boolean) =>
+      pieces.filter(wanted).flatMap((piece) =>
+        [...piece.getClientRects()].map((r) => ({
+          left: r.left - origin.left,
+          top: r.top - origin.top,
+          width: r.width,
+          height: r.height,
+        })),
+      );
+    const within = (piece: HTMLElement, id: string | null) =>
+      !!id && !!piece.dataset.marks?.split(" ").includes(id);
+    setFrames([
+      ...framesOf(linesWhere((p) => p.classList.contains("aimed") || within(p, current))),
+      ...(hot && hot !== current ? framesOf(linesWhere((p) => within(p, hot))) : []),
+      ...related
+        .filter((id) => id !== hot)
+        .flatMap((id) => framesOf(linesWhere((p) => within(p, id))))
+        .map((frame) => ({ ...frame, light: true })),
+    ]);
+  }, [chunks, marks, aimed, current, related, hot, size]);
+
   return (
     <div className="pdf-scroll">
       <div className="contract-sheet" ref={box}>
+        {frames.map(({ light, ...f }, i) => (
+          <span key={i} className={`passage-frame${light ? " light" : ""}`} style={f} />
+        ))}
         {chunks.map((chunk, i) => {
           // Both keep one character per character, so offsets still hold.
           const text = displayText(chunk.noi_dung);
@@ -93,7 +141,8 @@ export function ContractText({
                 {points.slice(0, -1).map((from, n) => {
                   const piece = text.slice(from, points[n + 1]);
                   // The most urgent mark comes last in the list and wins where marks overlap.
-                  const mark = ranges.filter((r) => r.from <= from && from < r.to).at(-1)?.mark;
+                  const over = ranges.filter((r) => r.from <= from && from < r.to);
+                  const mark = over.at(-1)?.mark;
                   const hit = !!here && here.from <= from && from < here.to;
                   if (!mark && !hit) return piece;
                   return (
@@ -102,13 +151,13 @@ export function ContractText({
                       className={[
                         mark ? `contract-mark tone-${mark.tone}` : "contract-mark",
                         hit && "aimed",
-                        mark && hot === mark.id && "hot",
                       ]
                         .filter(Boolean)
                         .join(" ")}
+                      data-marks={over.map((r) => r.mark.id).join(" ")}
                       onMouseEnter={mark && (() => setHot(mark.id))}
                       onMouseLeave={mark && (() => setHot(null))}
-                      onClick={mark && (() => onMark(mark.id))}
+                      onClick={mark && (() => onMark(mark.id, mark.part))}
                     >
                       {piece}
                     </mark>

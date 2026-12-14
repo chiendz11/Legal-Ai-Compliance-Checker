@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Icon } from "../../shared/components/icons";
 import { BUCKET_TEXT } from "./buckets";
-import type { ContractMark } from "./contractMarks";
+import type { ContractMark, MarkCheck, MarkPart } from "./contractMarks";
 import { useReportNav } from "./nav";
 import { requirementIdOf, useReportIndex, useRequirementName } from "./reportIndex";
 
@@ -11,10 +11,19 @@ const FIRST = 3;
 /** What the selected passage means, rule by rule, right under the contract. */
 export function MarkPanel({
   mark,
+  opened,
+  places,
+  at,
+  onPlace,
   onOpen,
   onClose,
 }: {
   mark: ContractMark;
+  /** The rule the report beside is open at, every place it rests on, and the one in view. */
+  opened: MarkCheck | null;
+  places: MarkPart[][];
+  at: number;
+  onPlace: (place: MarkPart[]) => void;
   onOpen: (check: ContractMark["checks"][number]) => void;
   onClose: () => void;
 }) {
@@ -51,6 +60,22 @@ export function MarkPanel({
               {(check.requirement && name(requirementIdOf(index, check.requirement))) ?? check.title}
             </b>
             <p>{check.note}</p>
+            {check === opened && places.length > 1 && (
+              <div className="mark-places">
+                Dựa vào {places.length} chỗ trong hợp đồng
+                {places.map((place, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    aria-label={`Chỗ ${i + 1}`}
+                    aria-current={i === at ? "true" : undefined}
+                    onClick={() => onPlace(place)}
+                  >
+                    {i + 1}
+                  </button>
+                ))}
+              </div>
+            )}
             {focus && [check.requirement, check.criterion, check.citation].includes(focus) ? (
               <span className="small muted">Đang mở ở báo cáo bên cạnh</span>
             ) : (

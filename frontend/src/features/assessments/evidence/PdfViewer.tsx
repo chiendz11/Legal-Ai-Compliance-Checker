@@ -11,6 +11,8 @@ import type { PageViewport } from "pdfjs-dist/types/src/display/display_utils";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { type Box, framesOf } from "./frames";
+
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 /** Where to look: the evidence pages and the quoted text to highlight on them. */
@@ -26,13 +28,15 @@ export type PdfTarget = {
   nonce: number;
 };
 
-/** A passage to colour on every page it may be on; a click tells what rests on it. */
+/** Text to colour on every page it may be on; pieces of one passage share its id. */
 export type PdfMark = {
   id: string;
   tone: string;
   page: number;
   pageEnd: number;
   quote: string;
+  /** Which piece of the passage this is. */
+  part?: number;
 };
 
 type Hit = { page: number; items: TextItem[] } | null;
@@ -143,21 +147,27 @@ async function visibleOccurrence(page: PDFPageProxy, items: TextItem[], found: n
 }
 
 const NO_MARKS: PdfMark[] = [];
+const NO_IDS: string[] = [];
 
-/** Text items of each mark on this page; an item belongs to the last mark that covers it. */
+/** Text items of each mark on this page; `top` = no later mark covers the item too. */
 async function markedItems(page: PDFPageProxy, marks: PdfMark[]) {
   const content = await page.getTextContent();
   const items = content.items.filter((i): i is TextItem => "str" in i);
   const owner = new Map<number, PdfMark>();
+  const found: { i: number; mark: PdfMark }[] = [];
   for (const mark of marks) {
     const chosen = await visibleOccurrence(page, items, findQuotes(items, mark.quote));
-    for (const i of chosen ?? []) if (items[i]!.str.trim()) owner.set(i, mark);
+    for (const i of chosen ?? []) {
+      if (!items[i]!.str.trim()) continue;
+      owner.set(i, mark);
+      found.push({ i, mark });
+    }
   }
-  return [...owner].map(([i, mark]) => ({ item: items[i]!, mark }));
+  return found.map(({ i, mark }) => ({ item: items[i]!, mark, top: owner.get(i) === mark }));
 }
 
 /** Where a text item is drawn, in CSS pixels of the page box. */
-function itemBox(viewport: PageViewport, item: TextItem) {
+function itemBox(viewport: PageViewport, item: TextItem): Box {
   const tx = Util.transform(viewport.transform, item.transform);
   const size = Math.hypot(tx[2], tx[3]);
   return {
@@ -167,8 +177,6 @@ function itemBox(viewport: PageViewport, item: TextItem) {
     height: size * 1.25,
   };
 }
-
-type Box = ReturnType<typeof itemBox>;
 
 /** Many files store one item per word: join neighbours on a line, so overlaps do not darken. */
 function joinBoxes(boxes: Box[]): Box[] {
@@ -191,13 +199,19 @@ export function PdfViewer({
   url,
   target,
   marks = NO_MARKS,
+  current = null,
+  related = NO_IDS,
   onMark,
 }: {
   url: string;
   target: PdfTarget | null;
   /** Least urgent first: a later mark is drawn over an earlier one. */
   marks?: PdfMark[];
-  onMark?: (id: string) => void;
+  /** The passage the target belongs to: framed as a whole. */
+  current?: string | null;
+  /** Passages the same result also rests on: framed lightly. */
+  related?: string[];
+  onMark?: (id: string, part?: number) => void;
 }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -316,6 +330,8 @@ export function PdfViewer({
                 nonce={target?.nonce}
                 picked={target?.picked}
                 marks={marks}
+                current={current}
+                related={related}
                 onMark={onMark}
               />
             );
@@ -335,6 +351,8 @@ function PdfPage({
   nonce,
   picked,
   marks,
+  current,
+  related,
   onMark,
 }: {
   doc: PDFDocumentProxy;
@@ -346,7 +364,9 @@ function PdfPage({
   nonce?: number;
   picked?: boolean;
   marks: PdfMark[];
-  onMark?: (id: string) => void;
+  current: string | null;
+  related: string[];
+  onMark?: (id: string, part?: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -397,8 +417,8 @@ function PdfPage({
   const markBoxes = useMemo(() => {
     if (!viewport) return [];
     const byMark = new Map<PdfMark, Box[]>();
-    for (const { item, mark } of marked)
-      byMark.set(mark, [...(byMark.get(mark) ?? []), itemBox(viewport, item)]);
+    for (const { item, mark, top } of marked)
+      if (top) byMark.set(mark, [...(byMark.get(mark) ?? []), itemBox(viewport, item)]);
     return [...byMark].flatMap(([mark, boxes]) => joinBoxes(boxes).map((box) => ({ mark, box })));
   }, [viewport, marked]);
   useEffect(() => {
@@ -428,6 +448,18 @@ function PdfPage({
   }, [rects, nonce, picked]);
   const [hot, setHot] = useState<string | null>(null); // the whole passage is framed, not one line
 
+  const frames = useMemo(() => {
+    const of = (id: string | null) =>
+      viewport && id
+        ? marked.filter((m) => m.mark.id === id).map((m) => itemBox(viewport, m.item))
+        : [];
+    return {
+      current: framesOf([...of(current), ...rects]),
+      hot: hot && hot !== current ? framesOf(of(hot)) : [],
+      related: related.filter((id) => id !== hot).flatMap((id) => framesOf(of(id))),
+    };
+  }, [viewport, marked, current, related, hot, rects]);
+
   const height = viewport?.height ?? width * aspect;
   return (
     <div className="pdf-page" id={`pdf-page-${number}`} ref={box} style={{ height, width }}>
@@ -436,15 +468,21 @@ function PdfPage({
         // The report lists the same results as buttons; this is the mouse shortcut to them.
         <span
           key={i}
-          className={`pdf-mark tone-${mark.tone}${hot === mark.id ? " hot" : ""}`}
+          className={`pdf-mark tone-${mark.tone}`}
           style={box}
           onMouseEnter={() => setHot(mark.id)}
           onMouseLeave={() => setHot(null)}
-          onClick={() => onMark?.(mark.id)}
+          onClick={() => onMark?.(mark.id, mark.part)}
         />
       ))}
       {rects.map((r, i) => (
         <span key={i} className="pdf-hl" style={r} />
+      ))}
+      {[...frames.current, ...frames.hot].map((f, i) => (
+        <span key={i} className="passage-frame" style={f} />
+      ))}
+      {frames.related.map((f, i) => (
+        <span key={i} className="passage-frame light" style={f} />
       ))}
       <span className="pdf-page-no">{number}</span>
     </div>
