@@ -4466,6 +4466,9 @@
             "type": "boolean",
             "title": "Document Set Complete",
             "default": false
+          },
+          "declared_facts": {
+            "$ref": "#/components/schemas/DeclaredFacts"
           }
         },
         "additionalProperties": false,
@@ -5674,6 +5677,10 @@
             "type": "boolean",
             "title": "Document Set Complete",
             "default": false
+          },
+          "declared_facts": {
+            "$ref": "#/components/schemas/DeclaredFacts",
+            "description": "What the uploader says about the deal; used where the contract is silent."
           },
           "phien_ban_id": {
             "anyOf": [
@@ -11201,6 +11208,40 @@
           "password"
         ],
         "title": "RegisterRequest"
+      },
+      "DeclaredFacts": {
+        "additionalProperties": false,
+        "description": "What the uploader says about the deal; null means not answered. Never contract evidence.",
+        "properties": {
+          "muc_dich_giao_dich": {
+            "anyOf": [
+              {
+                "enum": [
+                  "TIEU_DUNG_KHONG_THUONG_MAI",
+                  "KINH_DOANH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muc Dich Giao Dich"
+          },
+          "ben_ban_la_chu_dau_tu": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ben Ban La Chu Dau Tu"
+          }
+        },
+        "title": "DeclaredFacts",
+        "type": "object"
       }
     }
   },

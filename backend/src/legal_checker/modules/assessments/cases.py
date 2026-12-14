@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
+from psycopg.types.json import Jsonb
+
 from legal_checker.core.postgres import connect_postgres
 from legal_checker.core.security import Actor
 from legal_checker.shared.contracts.assessment import (
@@ -23,7 +25,7 @@ from legal_checker.shared.contracts.common import DeploymentPin
 _CASE_QUERY = """
 SELECT c.ca_id, c.hop_dong_id, c.ngay_danh_gia, c.moc_ap_dung, c.loai_moc_ap_dung,
        c.phien_ban_id, c.rule_version, c.legal_knowledge_version, c.tenant_id, c.created_by,
-       c.review_mode, c.document_set_complete,
+       c.review_mode, c.document_set_complete, c.declared_facts,
        coalesce(h.ten_tai_lieu, c.hop_dong_id) AS ten_tai_lieu,
        t.tep_id, t.url_nguon, t.object_uri, t.mime_type, t.sha256,
        r.run_id AS latest_run_id, r.status AS latest_run_status, r.created_at AS latest_run_at,
@@ -209,6 +211,7 @@ def _case(row) -> CaseRow:
                 loai_moc_ap_dung=row["loai_moc_ap_dung"],
                 review_mode=row["review_mode"],
                 document_set_complete=row["document_set_complete"],
+                declared_facts=row["declared_facts"],
             ),
             deployment=DeploymentPin(
                 phien_ban_id=row["phien_ban_id"],
@@ -329,8 +332,8 @@ class CaseRepository:
                 """INSERT INTO runtime.ca_danh_gia
                    (ca_id, hop_dong_id, ngay_danh_gia, moc_ap_dung, loai_moc_ap_dung,
                     phien_ban_id, rule_version, legal_knowledge_version, tenant_id, created_by,
-                    review_mode, document_set_complete, trang_thai, loai_du_lieu)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    review_mode, document_set_complete, declared_facts, trang_thai, loai_du_lieu)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                            'CREATED', 'USER_UPLOAD')""",
                 (
                     ca_id,
@@ -345,6 +348,7 @@ class CaseRepository:
                     actor.actor_id,
                     timing.review_mode,
                     timing.document_set_complete,
+                    Jsonb(timing.declared_facts.model_dump(mode="json", exclude_none=True)),
                 ),
             )
         row = self.get(ca_id)

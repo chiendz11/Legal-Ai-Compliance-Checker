@@ -52,19 +52,13 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     add = commands.add_parser("add")
     add.add_argument("user_id")
-    add.add_argument(
-        "--tenant", help="law office; default: the one Google accounts join"
-    )
+    add.add_argument("--tenant", help="law office; default: the one Google accounts join")
     add.add_argument("--name", required=True)
     access = add.add_mutually_exclusive_group(required=True)
     access.add_argument("--kind", choices=sorted(KINDS))
     access.add_argument("--roles", help=f"comma-separated: {', '.join(ROLES)}")
-    add.add_argument(
-        "--email", help="Google sign-in with this e-mail opens this account"
-    )
-    add.add_argument(
-        "--google-only", action="store_true", help="no password; needs --email"
-    )
+    add.add_argument("--email", help="Google sign-in with this e-mail opens this account")
+    add.add_argument("--google-only", action="store_true", help="no password; needs --email")
     email = commands.add_parser("email")
     email.add_argument("user_id")
     email.add_argument("email")
@@ -89,9 +83,7 @@ def main() -> None:
         tenant = args.tenant or Settings.from_env().google_tenant_id
         password = None if args.google_only else read_password()
         try:
-            user = users.create(
-                args.user_id, tenant, args.name, roles, password, email=args.email
-            )
+            user = users.create(args.user_id, tenant, args.name, roles, password, email=args.email)
         except UniqueViolation:
             raise SystemExit("That user ID or e-mail already has an account") from None
         except ValueError as problem:
@@ -101,9 +93,7 @@ def main() -> None:
         for user in users.list():
             state = "disabled" if user.disabled else "active"
             email = user.email or "-"
-            print(
-                f"{user.user_id}\t{email}\t{user.tenant_id}\t{','.join(user.roles)}\t{state}"
-            )
+            print(f"{user.user_id}\t{email}\t{user.tenant_id}\t{','.join(user.roles)}\t{state}")
     elif args.command == "email":
         users.set_email(args.user_id, args.email)
         print(f"E-mail set for {args.user_id}")

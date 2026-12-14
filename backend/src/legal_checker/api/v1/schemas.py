@@ -5,7 +5,7 @@ from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import Field
 
-from legal_checker.shared.contracts.assessment import AssessmentCase, SourceDocument
+from legal_checker.shared.contracts.assessment import AssessmentCase, DeclaredFacts, SourceDocument
 from legal_checker.shared.contracts.common import Context, Model
 from legal_checker.shared.contracts.presentation import ReportPresentation
 from legal_checker.shared.contracts.report import FinalReport
@@ -54,6 +54,10 @@ class CaseCreate(Model):
     loai_moc_ap_dung: str | None = None
     review_mode: Literal["FULL_ASSESSMENT", "DRAFT_REVIEW"] = "DRAFT_REVIEW"
     document_set_complete: bool = False
+    declared_facts: DeclaredFacts = Field(
+        default_factory=DeclaredFacts,
+        description="What the uploader says about the deal; used where the contract is silent.",
+    )
     phien_ban_id: str | None = Field(
         default=None, description="Omit to let backend select an allowed deployment release."
     )

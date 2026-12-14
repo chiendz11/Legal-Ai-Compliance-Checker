@@ -1371,6 +1371,11 @@
       "default": false,
       "source": "Caller declaration of contract/annex set; does not prove absence"
     },
+    "declared_facts": {
+      "type": "object {muc_dich_giao_dich, ben_ban_la_chu_dau_tu} | absent when empty",
+      "owner": "person_5",
+      "source": "Caller declaration persisted in C01; scope only, where C02 is silent; never contract evidence"
+    },
     "moc_ap_dung": {
       "type": "ISO date | null",
       "source": "Persisted caller declaration; only used with matching loai_moc_ap_dung; a conflicting C02 date blocks resolution."

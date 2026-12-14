@@ -9,6 +9,7 @@ import type {
 } from "../../shared/api/client";
 import { StatusBadge } from "../../shared/components/ui";
 import { label } from "../../shared/labels";
+import { fieldLabel } from "../../shared/fieldLabels";
 import { profileValue, roleLabel } from "../../shared/profileValues";
 import { displayText } from "../../shared/text";
 import { useWorkspaceMode } from "../../shared/auth";
@@ -234,6 +235,10 @@ function ContractFacts({ content }: { content: ReportContent }) {
   ];
   const handover = value("ngay_ban_giao_du_kien");
   if (handover) rows.push(["Bàn giao dự kiến", handover]);
+  // What the uploader declared, where the contract itself does not say.
+  for (const [field, declared] of Object.entries(content.case.assessment_context.declared_facts ?? {}))
+    if (declared != null && profile[field] == null)
+      rows.push([fieldLabel(field), `${profileValue(field, declared, {})} (người tải lên khai)`]);
   const unread = rows.filter(([, text]) => !text).length;
   return (
     <details className="simple-more">

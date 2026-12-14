@@ -479,4 +479,10 @@ def _facts(content: Any) -> list[list[str]]:
         # The amount is written with its unit; the unit itself gives no row.
         [[_, text]] = wording.profile_rows({name: value, "don_vi_tien": profile.get("don_vi_tien")})
         rows.append([title, text if text != wording.NO_DATA else "chưa đọc được"])
+    # What the uploader declared, where the contract itself does not say.
+    declared = content.case.assessment_context.declared_facts.model_dump(exclude_none=True)
+    for name, value in declared.items():
+        if profile.get(name) is None:
+            [[title, text]] = wording.profile_rows({name: value})
+            rows.append([title, f"{text} (người tải lên khai)"])
     return rows

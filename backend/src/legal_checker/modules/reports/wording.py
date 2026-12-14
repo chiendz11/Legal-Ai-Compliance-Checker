@@ -179,6 +179,7 @@ VALUE_LABELS = {
     "he_phap_luat": {"VIET_NAM": "Pháp luật Việt Nam"},
     "muc_dich_giao_dich": {
         "TIEU_DUNG_KHONG_THUONG_MAI": "Mua để sử dụng (tiêu dùng, không kinh doanh)",
+        "KINH_DOANH": "Mua để kinh doanh",
     },
     "quan_he_chu_the": {"DOANH_NGHIEP_VA_CA_NHAN": "Doanh nghiệp bán cho cá nhân"},
     "tinh_trang_tai_san": {

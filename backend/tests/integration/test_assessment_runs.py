@@ -256,17 +256,20 @@ def test_review_scope_round_trips_api_database_and_document_intake(env):
             "ngay_danh_gia": "2026-11-09",
             "review_mode": "DRAFT_REVIEW",
             "document_set_complete": True,
+            "declared_facts": {"ben_ban_la_chu_dau_tu": True},
         },
     )
     assert response.status_code == 201, response.text
     case = AssessmentCase.model_validate(response.json()["case"])
     assert case.assessment_context.review_mode == "DRAFT_REVIEW"
     assert case.assessment_context.document_set_complete
+    assert case.assessment_context.declared_facts.ben_ban_la_chu_dau_tu is True
     loaded = DocumentRepository(env.database_url).load_case(case.ca_id)
     assert loaded == case
     legacy = env.client.get(f"/api/v1/cases/{CASE}").json()["case"]["assessment_context"]
     assert legacy["review_mode"] == "FULL_ASSESSMENT"
     assert legacy["document_set_complete"] is False
+    assert "declared_facts" not in legacy
 
 
 def test_run_completes_with_progress_results_and_one_report(env):

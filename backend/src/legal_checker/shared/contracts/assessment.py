@@ -22,6 +22,13 @@ class SourceDocument(Model):
         return self
 
 
+class DeclaredFacts(Model):
+    """What the uploader says about the deal; null means not answered. Never contract evidence."""
+
+    muc_dich_giao_dich: Literal["TIEU_DUNG_KHONG_THUONG_MAI", "KINH_DOANH"] | None = None
+    ben_ban_la_chu_dau_tu: bool | None = Field(default=None, strict=True)
+
+
 class AssessmentTiming(Model):
     ngay_danh_gia: date
     moc_ap_dung: date | None = None
@@ -29,6 +36,7 @@ class AssessmentTiming(Model):
     review_mode: Literal["FULL_ASSESSMENT", "DRAFT_REVIEW"] = "FULL_ASSESSMENT"
     # Receipt of the contract/annex set, not human approval or proof of execution.
     document_set_complete: bool = False
+    declared_facts: DeclaredFacts = Field(default_factory=DeclaredFacts)
 
     @model_serializer(mode="wrap")
     def preserve_legacy_report_bytes(self, handler):
@@ -38,6 +46,8 @@ class AssessmentTiming(Model):
         for name in ("review_mode", "document_set_complete"):
             if name not in self.model_fields_set:
                 data.pop(name, None)
+        if self.declared_facts == DeclaredFacts():
+            data.pop("declared_facts", None)
         return data
 
 

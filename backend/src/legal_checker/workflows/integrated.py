@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
+from legal_checker.modules.applicable_law.declared_facts import DeclaredFactsScopeResolver
 from legal_checker.modules.applicable_law.scope_resolver import CatalogScopeResolver
 from legal_checker.modules.applicable_law.temporal_resolver import CatalogTemporalResolver
 from legal_checker.modules.assessments.cases import CaseRepository
@@ -857,7 +858,9 @@ class IntegratedModulesSource:
         modules = DraftModules(
             intake=SimpleNamespace(register=lambda item: item),
             documents=SimpleNamespace(extract=extract),
-            scope=CatalogScopeResolver(),
+            scope=DeclaredFactsScopeResolver(
+                CatalogScopeResolver(), case.assessment_context.declared_facts
+            ),
             temporal=CatalogTemporalResolver(case=case),
             retrieval=self._build_retrieval_service(section_paths, fact_evidence),
             citations=CatalogCitationValidator(),

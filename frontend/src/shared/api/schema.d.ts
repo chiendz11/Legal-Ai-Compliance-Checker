@@ -868,6 +868,7 @@ export interface components {
              * @default false
              */
             document_set_complete: boolean;
+            declared_facts?: components["schemas"]["DeclaredFacts"];
         };
         /** CaseRecord */
         CaseRecord: {
@@ -1319,6 +1320,8 @@ export interface components {
              * @default false
              */
             document_set_complete: boolean;
+            /** @description What the uploader says about the deal; used where the contract is silent. */
+            declared_facts?: components["schemas"]["DeclaredFacts"];
             /**
              * Phien Ban Id
              * @description Omit to let backend select an allowed deployment release.
@@ -3210,6 +3213,16 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /**
+         * DeclaredFacts
+         * @description What the uploader says about the deal; null means not answered. Never contract evidence.
+         */
+        DeclaredFacts: {
+            /** Muc Dich Giao Dich */
+            muc_dich_giao_dich?: ("TIEU_DUNG_KHONG_THUONG_MAI" | "KINH_DOANH") | null;
+            /** Ben Ban La Chu Dau Tu */
+            ben_ban_la_chu_dau_tu?: boolean | null;
         };
     };
     responses: never;

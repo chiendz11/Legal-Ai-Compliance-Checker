@@ -147,6 +147,7 @@ def create_case(body: CaseCreate, services: ServicesDependency, actor: ActorDepe
             loai_moc_ap_dung=body.loai_moc_ap_dung,
             review_mode=body.review_mode,
             document_set_complete=body.document_set_complete,
+            declared_facts=body.declared_facts,
         ),
         deployment,
         actor,
