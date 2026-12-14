@@ -25,6 +25,8 @@ def official_text(article_id: str, stored: str | None) -> tuple[str, dict[str, s
     entry = _published()["articles"].get(article_id)
     if not entry or not stored:
         return None
-    if sha256(stored.encode()).hexdigest()[:16] != entry["checked_against"]:
+    # A snapshot revised with the published wording (clean_text_revision.py) keeps its source.
+    checked = sha256(stored.encode()).hexdigest()[:16] == entry["checked_against"]
+    if not checked and stored != entry["text"]:
         return None
     return entry["text"], _published()["sources"][entry["source"]]
