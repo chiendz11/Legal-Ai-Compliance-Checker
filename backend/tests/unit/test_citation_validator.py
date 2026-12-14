@@ -307,7 +307,7 @@ def test_partial_amendment_emits_article_warnings_without_breaking_in_force_stat
     )
 
 
-def test_anchored_housing_regulation_alias_and_technical_standard_anachronism():
+def test_bare_housing_regulation_stays_unknown_and_technical_standard_anachronism():
     documents = {
         **DOCUMENTS,
         "VB_TT02_2016": {
@@ -341,20 +341,14 @@ def test_anchored_housing_regulation_alias_and_technical_standard_anachronism():
         extraction=CitationExtractionMetadata(status="AMBIGUOUS"),
         evidence=[CitationPosition(doan_id="HD_T1_C1", page_start=1, page_end=1)],
     )
-    [_, resolved_reg] = CatalogCitationValidator().validate(
+    [_, fail_closed_reg] = CatalogCitationValidator().validate(
         CONTEXT, profile(date(2020, 1, 1)), [anchor, bare_reg], knowledge
     )
-    assert resolved_reg.status == "VALID"
-    assert resolved_reg.normalized_van_ban_id == "VB_TT02_2016"
+    assert fail_closed_reg.status == "UNKNOWN"
     assert (
-        resolved_reg.source_snapshot_json["checks"]["identity"]["reason_code"]
-        == "CONTRACT_NUMBER_ANCHOR_MATCH"
+        fail_closed_reg.source_snapshot_json["checks"]["identity"]["reason_code"]
+        == "NAME_ONLY_VERSION_IDENTITY_AMBIGUOUS"
     )
-
-    [unanchored_reg] = CatalogCitationValidator().validate(
-        CONTEXT, profile(date(2020, 1, 1)), [bare_reg], knowledge
-    )
-    assert unanchored_reg.status == "UNKNOWN"
 
     tcvn_future = CitationExtraction(
         vien_dan_id="VD_TCVN",

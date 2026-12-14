@@ -494,6 +494,19 @@ def main():
         metrics["C09_aligned_occurrences"]["status_on_exact_pairs"] = classification(
             aligned, C09_LABELS
         )
+        vbqppl_rows = [
+            r
+            for r in merged["C09_aligned_occurrences"]
+            if r["gold"] in {"VALID", "STALE", "INVALID"}
+        ]
+        vbqppl_aligned = [r for r in vbqppl_rows if r["occurrence_matched"]]
+        metrics["C09_aligned_occurrences"]["normative_vbqppl_only"] = {
+            "matched": sum(r["match"] for r in vbqppl_rows),
+            "targets": len(vbqppl_rows),
+            "exact_occurrence_pairs": len(vbqppl_aligned),
+            "occurrence_recall": len(vbqppl_aligned) / len(vbqppl_rows) if vbqppl_rows else None,
+            "status_on_exact_pairs": classification(vbqppl_aligned, ["VALID", "STALE", "INVALID"]),
+        }
         reciprocal_ranks = []
         for case in cases.values():
             queries = defaultdict(int)
