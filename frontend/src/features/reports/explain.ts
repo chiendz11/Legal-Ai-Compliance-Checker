@@ -332,7 +332,7 @@ export function readableReason(text: string | null | undefined): string | null {
   const excluded = exclusionSentence(raw);
   if (excluded) return excluded;
   if (!ENGINE_TRACE.test(raw)) return stripEngineMarks(raw);
-  const disagreement = raw.match(/Hai lần hỏi AI[^;]*/);
+  const disagreement = raw.match(/(?:Hai|Các) lần hỏi AI[^;]*/);
   if (disagreement) return disagreement[0].trim();
   if (STATE_FORM.test(raw))
     return `Câu này giữ nguyên theo hợp đồng mẫu của Nhà nước (Mẫu Ia, Nghị định 96/2024/NĐ-CP) nên không kết luận là ${
@@ -350,7 +350,7 @@ export function readableReason(text: string | null | undefined): string | null {
   if (/QUOTA_EXHAUSTED/.test(raw))
     return "Không gọi được AI: tài khoản AI đã hết hạn mức. Cần nạp thêm rồi chạy lại.";
   if (/lỗi API/.test(raw)) return "Không gọi được AI do lỗi kết nối tới nhà cung cấp; chạy lại sau.";
-  if (/MODEL_DISAGREEMENT/.test(raw)) return "Hai lần hỏi AI cho kết quả khác nhau nên chưa kết luận.";
+  if (/MODEL_DISAGREEMENT/.test(raw)) return "Các lần hỏi AI cho kết quả khác nhau nên chưa kết luận.";
   if (/TEMPLATE_PLACEHOLDER/.test(raw))
     return "Đoạn hợp đồng liên quan còn chỗ trống chưa điền (bản mẫu), nên chưa kết luận.";
   if (/QUOTE_(?:OFFSET_)?MISMATCH|AMBIGUOUS_QUOTE/.test(raw))

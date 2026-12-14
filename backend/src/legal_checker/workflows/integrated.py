@@ -223,7 +223,7 @@ class IntegratedModulesSource:
         retrieval_min_rerank_score: float = 0.25,
         ollama_base_url: str | None = None,
         llm_parallel: int = 1,
-        llm_agreement: int = 1,
+        llm_votes: int = 1,
         llm_hints: bool = False,
         ocr: OcrEngine | None = None,
     ):
@@ -249,7 +249,7 @@ class IntegratedModulesSource:
         self.ollama_base_url = ollama_base_url
         self.rerank_criterion_ids: set[str] | None = None
         self.llm_parallel = llm_parallel
-        self.llm_agreement = llm_agreement
+        self.llm_votes = llm_votes
         self.llm_hints = llm_hints
         self.ocr = ocr
 
@@ -875,7 +875,7 @@ class IntegratedModulesSource:
                 compact_source_view=not is_local_ollama,
                 document_risk_signals=prepared.get("document_risk_signals"),
                 max_parallel_calls=max(1, self.llm_parallel),
-                agreement_calls=max(1, self.llm_agreement),
+                votes=self.llm_votes,
                 call_unconcludable=self.llm_hints,
             )
             batch = provider.analyze(

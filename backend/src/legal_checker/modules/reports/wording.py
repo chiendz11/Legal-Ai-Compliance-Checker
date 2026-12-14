@@ -540,7 +540,7 @@ _STATE_FORM = "Câu này giữ nguyên theo hợp đồng mẫu của Nhà nư�
 
 def _unknown_reason(raw: str) -> str:
     """Why a check has no conclusion: the first, most basic cause in the stored trace."""
-    if disagreement := re.search(r"Hai lần hỏi AI[^;]*", raw):
+    if disagreement := re.search(r"(?:Hai|Các) lần hỏi AI[^;]*", raw):
         return _plain_words(disagreement.group().strip())
     if _STATE_FORM in raw:
         what = "thiếu điều khoản" if "là thiếu điều khoản" in raw else "vi phạm"
@@ -560,7 +560,7 @@ def _unknown_reason(raw: str) -> str:
     if "lỗi API" in raw:
         return "Không gọi được AI do lỗi kết nối tới nhà cung cấp."
     if "MODEL_DISAGREEMENT" in raw:
-        return "Hai lần hỏi AI cho kết quả khác nhau nên chưa kết luận."
+        return "Các lần hỏi AI cho kết quả khác nhau nên chưa kết luận."
     if "TEMPLATE_PLACEHOLDER" in raw:
         return "Đoạn hợp đồng liên quan còn chỗ trống chưa điền nên chưa kết luận."
     if re.search(r"QUOTE_(?:OFFSET_)?MISMATCH|AMBIGUOUS_QUOTE", raw):

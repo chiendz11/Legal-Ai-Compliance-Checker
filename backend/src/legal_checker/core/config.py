@@ -68,9 +68,9 @@ class Settings:
     assessment_full_document_review: bool = True
     # Concurrent C07 requests per run; 1 keeps calls sequential.
     assessment_llm_parallel: int = 4
-    # Repeat a decisive AI answer N times and require agreement (1 = ask once; 2 = double-check,
-    # ~2x LLM calls/latency; opt-in when using non-deterministic endpoints without adverse recheck).
-    assessment_llm_agreement: int = 1
+    # Ask each criterion up to N times (odd) and keep the finding most answers reach. 1 = ask
+    # once; 3 asks twice and a third time only when the first two differ.
+    assessment_llm_votes: int = 1
     # Also ask the AI about criteria that can never become a finding without a verified
     # fact (conditional, prohibited-clause, performance): its answer is only a hint for the
     # reviewer. Off by default: those calls were about 90% of the cost of a run.
@@ -266,7 +266,7 @@ class Settings:
             ).lower()
             in {"on", "true", "1"},
             assessment_llm_parallel=int(os.getenv("ASSESSMENT_LLM_PARALLEL", "4")),
-            assessment_llm_agreement=int(os.getenv("ASSESSMENT_LLM_AGREEMENT", "1")),
+            assessment_llm_votes=int(os.getenv("ASSESSMENT_LLM_VOTES", "1")),
             assessment_llm_hints=os.getenv("ASSESSMENT_LLM_HINTS", "off").strip().lower()
             in {"1", "true", "yes", "on"},
             assessment_queue=assessment_queue,

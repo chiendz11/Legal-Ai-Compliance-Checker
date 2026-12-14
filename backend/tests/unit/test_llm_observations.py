@@ -805,15 +805,15 @@ def test_violated_clause_beside_template_blank_is_not_suppressed(reasoning_case)
     assert batch.analyses[0].observation_proposal.proposed_finding == "VIOLATED"
 
 
-@pytest.mark.parametrize("value,expected", [(None, 1), ("1", 1), ("2", 2)])
-def test_agreement_defaults_to_single_pass_unless_configured(monkeypatch, value, expected):
+@pytest.mark.parametrize("value,expected", [(None, 1), ("1", 1), ("3", 3)])
+def test_votes_default_to_single_pass_unless_configured(monkeypatch, value, expected):
     from legal_checker.core.config import Settings
 
     if value is None:
-        monkeypatch.delenv("ASSESSMENT_LLM_AGREEMENT", raising=False)
+        monkeypatch.delenv("ASSESSMENT_LLM_VOTES", raising=False)
     else:
-        monkeypatch.setenv("ASSESSMENT_LLM_AGREEMENT", value)
-    assert Settings.from_env().assessment_llm_agreement == expected
+        monkeypatch.setenv("ASSESSMENT_LLM_VOTES", value)
+    assert Settings.from_env().assessment_llm_votes == expected
 
 
 def test_hint_only_criteria_get_no_call_when_hints_are_off(reasoning_case):

@@ -562,7 +562,9 @@ def test_full_document_review_splits_prohibited_clause_into_smaller_batches(
 
 
 def test_semantic_instructions_disallow_satisfied_on_unfilled_placeholders():
-    assert PROMPT_VERSION == "C07_SEMANTIC_V25"
+    assert PROMPT_VERSION == "C07_SEMANTIC_V26"
+    # A problem outside the criterion never changes its answer, in any of the four findings.
+    assert "PHẠM VI TIÊU CHÍ" in INSTRUCTIONS
     assert "EVIDENCE-FIRST" in INSTRUCTIONS
     assert "document_risk_signals" in INSTRUCTIONS
     assert "unfilled_placeholders_in_selected_chunks" in INSTRUCTIONS

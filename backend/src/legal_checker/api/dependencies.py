@@ -383,7 +383,7 @@ def module_source(
                 settings.c07_ollama_url if settings.assessment_llm == "ollama" else None
             ),
             llm_parallel=settings.assessment_llm_parallel,
-            llm_agreement=settings.assessment_llm_agreement,
+            llm_votes=settings.assessment_llm_votes,
             llm_hints=settings.assessment_llm_hints,
             ocr=build_ocr_engine(
                 settings.document_ocr,

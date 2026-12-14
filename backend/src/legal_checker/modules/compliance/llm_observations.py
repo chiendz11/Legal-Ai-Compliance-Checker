@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -50,7 +51,7 @@ from legal_checker.shared.contracts.reasoning import Observation, ReasoningReque
 from legal_checker.shared.llm import orchestration
 from legal_checker.shared.llm.types import LlmClient, LlmClientError
 
-PROMPT_VERSION = "C07_SEMANTIC_V25"
+PROMPT_VERSION = "C07_SEMANTIC_V26"
 SCHEMA_VERSION = "C07_PROPOSAL_V2"
 # Starts the part of an unresolved answer that the report shows (reports/wording.py, explain.ts).
 OPEN_POINTS = "Cần làm rõ:"
@@ -102,8 +103,22 @@ QUY TẮC TRÍCH DẪN & ID:
 - Không đòi biên bản/chữ ký thực hiện nghĩa vụ ngoài; áp dụng ưu tiên interpretation_notes.
 - Source ORDERED_QUOTE_LINES_V1 nằm trong [quote_id, text] của quote_catalog.
 
-PHÂN LOẠI 4 NHÃN (ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
-1. VIOLATED (missing_conditions=[]): trái điều cấm/nghĩa vụ bắt buộc: (a) ngừng
+PHẠM VI TIÊU CHÍ (quyết định TRƯỚC khi phân loại, áp dụng cho cả 4 nhãn):
+- Câu hỏi duy nhất: các đoạn được cấp có làm đúng mệnh đề noi_dung của criterion (đọc cùng
+  interpretation_notes) không. Vấn đề ngoài mệnh đề đó không đổi nhãn, dù có thật và trái luật:
+  tiêu chí khác sẽ xét.
+- Mệnh đề HẸP (đòi một nội dung, một mức hay một thủ tục cụ thể): chỉ xét đúng nội dung đó. Hợp
+  đồng đã ghi đạt thì SATISFIED, kể cả khi cùng đoạn hoặc tín hiệu rủi ro nêu vi phạm khác.
+- Mệnh đề RỘNG (cấm loại trừ trách nhiệm, chế tài bất lợi, mất cân bằng quyền và nghĩa vụ, đơn
+  phương thay đổi; nội dung quyền, nghĩa vụ theo Mẫu 01; tính hợp pháp chung): điều khoản ở bất
+  kỳ mục nào có đúng hành vi mệnh đề nêu đều thuộc phạm vi.
+- document_risk_signals là gợi ý do máy quét, có thể sai hoặc thuộc tiêu chí khác: chỉ dùng để
+  tìm đoạn cần đọc. Tín hiệu không có đoạn tương ứng trong trích dẫn thì bỏ qua, không phải lý
+  do để trả UNKNOWN.
+
+PHÂN LOẠI 4 NHÃN (trong phạm vi trên; ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
+1. VIOLATED (missing_conditions=[]): đoạn trích trái chính mệnh đề. Các dạng thường gặp, chỉ
+   tính cho tiêu chí mà dạng đó thuộc phạm vi: (a) ngừng
    điện/nước/tiện ích khi chậm tiền/vi phạm nội quy (lưu ý: nếu chỉ chép nguyên văn quyền
    yêu cầu ngừng dịch vụ theo đúng Điều 5.1(d) Mẫu 01 NĐ 02/2022 ở hợp đồng thuộc phạm vi
    NĐ 02/2022 thì không tự kết luận VIOLATED riêng vì câu chữ mẫu đó), hoặc ép đóng trước
@@ -154,10 +169,9 @@ PHÂN LOẠI 4 NHÃN (ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
    đồng còn trống, thiếu hoặc mâu thuẫn, không dùng tên trường dữ liệu.
 4. SATISFIED (missing_conditions=[]): điều khoản đã có, đủ thông số, nhất quán và hợp pháp.
    KHÔNG được vội đánh SATISFIED chỉ vì hợp đồng có tiêu đề quyền/nghĩa vụ, có câu dẫn
-   chiếu luật chung hoặc có điều khoản hợp pháp ở đoạn khác nếu document_risk_signals,
-   cross_clause_consistency_signals (như PAYMENT_SCHEDULE_CAP_EXCEEDED,
-   PAYMENT_GCN_CONFLICT, PRE_GCN_FULL_PAYMENT_CONDITION) hay văn bản chứa điều khoản vi
-   phạm/miễn trừ rộng/bất cân xứng nêu ở mục 1.
+   chiếu luật chung hoặc có điều khoản hợp pháp ở đoạn khác nếu cross_clause_consistency_signals
+   (như PAYMENT_SCHEDULE_CAP_EXCEEDED, PAYMENT_GCN_CONFLICT, PRE_GCN_FULL_PAYMENT_CONDITION) hay
+   đoạn trích cho thấy điều khoản trái chính mệnh đề của tiêu chí.
    Với DRAFT_REVIEW (CONTRACT_CONTENT), chỉ đánh giá nội dung điều khoản đang xét: dấu dự
    thảo, thiếu chữ ký/con dấu hay ô trống ở trường điền khác KHÔNG hạ thành UNKNOWN/MISSING.
    Với tiêu chí quy tắc mặc định (DOI_CHIEU_CO_DIEU_KIEN, không phải NOI_DUNG_BAT_BUOC):
@@ -873,6 +887,38 @@ def _repair_instructions(error_code: str, package: dict[str, Any]) -> str:
 _ATTEMPT_ERROR = 5
 
 
+def _round_finding(done) -> str | None:
+    """What one checked answer concludes; None when no readable answer came back."""
+    last = done[1] or done[0]
+    if last[0] is None:
+        return None
+    return "UNKNOWN" if last[_ATTEMPT_ERROR] else last[0].proposed_finding
+
+
+def _leading(rounds):
+    """The first round with the most frequent finding, and how many rounds share it."""
+    findings = [_round_finding(done) for _, done in rounds]
+    counts = Counter(f for f in findings if f)
+    if not counts:
+        return rounds[0], 0
+    finding, count = counts.most_common(1)[0]
+    return rounds[findings.index(finding)], count
+
+
+def _settled(rounds):
+    """The round to keep when no finding reached a majority."""
+    findings = [_round_finding(done) for _, done in rounds]
+    given = [f for f in findings if f]
+    if len(set(given)) < 2:
+        return _leading(rounds)[0]
+    if "UNKNOWN" in given:
+        return rounds[findings.index("UNKNOWN")]
+    response, done = rounds[findings.index(given[0])]
+    last = done[1] or done[0]
+    message = "Các lần hỏi AI cho kết quả khác nhau nên chưa kết luận."
+    return response, ((None, None, None, *last[3:5], "MODEL_DISAGREEMENT", message, False), None)
+
+
 def _evaluate_single_attempt(
     *,
     client,
@@ -1365,7 +1411,7 @@ class LLMObservationProvider:
         compact_source_view: bool = False,
         document_risk_signals: dict[str, list[dict[str, Any]]] | None = None,
         max_parallel_calls: int = 1,
-        agreement_calls: int = 1,
+        votes: int = 1,
         call_unconcludable: bool = True,
     ):
         if type(max_calls) is not int or max_calls < 0:
@@ -1395,10 +1441,10 @@ class LLMObservationProvider:
         if type(max_parallel_calls) is not int or max_parallel_calls < 1:
             raise ValueError("max_parallel_calls must be a positive integer")
         self.max_parallel_calls = max_parallel_calls
-        # Repeated asks of a decisive answer; any disagreement leaves the criterion UNKNOWN.
-        if type(agreement_calls) is not int or agreement_calls < 1:
-            raise ValueError("agreement_calls must be a positive integer")
-        self.agreement_calls = agreement_calls
+        # Ask each criterion up to this many times and keep the finding most answers reach.
+        if type(votes) is not int or votes < 1 or votes % 2 == 0:
+            raise ValueError("votes must be a positive odd integer")
+        self.votes = votes
         # False: no call for a criterion whose answer could only be a reviewer hint, because
         # neither a review, an attestation nor the automatic review could accept it.
         self.call_unconcludable = call_unconcludable
@@ -1523,26 +1569,9 @@ class LLMObservationProvider:
                 schema_version=SCHEMA_VERSION,
             )
 
-        def parse(response):
-            if len(response.content) > 100000:
-                raise ProposalValidationError("RESPONSE_LIMIT")
-            return SemanticProposal.model_validate(parse_json_object(response.content))
-
-        def ask_again(package, selected, finding, active_client=None):
-            """Repeat a decisive question; returns the first differing answer, else None."""
-            for _ in range(self.agreement_calls - 1):
-                try:
-                    again = parse(ask(package, selected, active_client)).proposed_finding
-                except (LlmClientError, ValidationError, ValueError):
-                    return "lỗi"
-                if again != finding:
-                    return again
-            return None
-
         analyses = []
         calls = 0
         prefetched = {}
-        agreement = {}
         attempts = {}
         repair_attempted = set()
         native_numeric = {}
@@ -1803,45 +1832,46 @@ class LLMObservationProvider:
                     return first, None
                 return first, evaluate(repair_error=error, repair_attempted=True)
 
-            def fetch(item):
-                criterion_id, package, selected, active_client, _ = item
+            # A recorded run keeps its decisions in the order of the loop, one answer each.
+            tracked = orchestration.active()
+            votes = self.votes if not tracked else 1
+            if votes * len(pending) + len(native_numeric) > self.max_calls:
+                votes = 1
+
+            def answer(item):
+                _, package, selected, active_client, _ = item
                 try:
                     response = ask(package, selected, active_client)
                 except LlmClientError as exc:
-                    return criterion_id, exc, False, None
-                try:
-                    finding = parse(response).proposed_finding
-                except (ValidationError, ValueError):
-                    return criterion_id, response, False, None
-                if finding == "UNKNOWN" or self.agreement_calls < 2:
-                    return criterion_id, response, False, None
-                return (
-                    criterion_id,
-                    response,
-                    True,
-                    ask_again(package, selected, finding, active_client),
-                )
+                    response = exc
+                return response, (None, None) if tracked else follow_up(item, response)
 
             def work(item):
-                answer = fetch(item)
-                # A recorded run keeps its decisions in the order of the loop.
-                tracked = orchestration.active()
-                return answer, (None, None) if tracked else follow_up(item, answer[1])
+                """The finding most answers reach; equal evidence can still be read two ways."""
+                rounds = []
+                while len(rounds) < votes:
+                    rounds.append(answer(item))
+                    if votes == 1:
+                        break
+                    winner, count = _leading(rounds)
+                    if count > votes // 2:
+                        return winner
+                return rounds[0] if votes == 1 else _settled(rounds)
 
             has_ollama_swap = (
                 any(item[4] for item in pending)
                 and getattr(getattr(self.client, "settings", None), "provider", None)
                 == "OLLAMA_LOCAL"
             )
-            if pending and self.max_parallel_calls > 1 and not has_ollama_swap:
+            if pending and (self.max_parallel_calls > 1 or votes > 1) and not has_ollama_swap:
                 with ThreadPoolExecutor(
                     max_workers=min(self.max_parallel_calls, len(pending))
                 ) as pool:
-                    for (criterion_id, response, checked, differs), done in pool.map(work, pending):
-                        prefetched[criterion_id] = response
-                        attempts[criterion_id] = done
-                        if checked:
-                            agreement[criterion_id] = differs
+                    for item, (response, done) in zip(
+                        pending, pool.map(work, pending), strict=True
+                    ):
+                        prefetched[item[0]] = response
+                        attempts[item[0]] = done
         unloaded_for_escalation = False
         try:
             for criterion_id, requirement in ordered_owners.items():
@@ -2114,29 +2144,6 @@ class LLMObservationProvider:
                         ) = repaired
                     if validation_failed:
                         orchestration.outcome("semantic", EVIDENCE_VALIDATION_FAILED=1)
-                    # A decisive answer counts only if every repeated answer gives the same finding.
-                    if (
-                        proposal is not None
-                        and error is None
-                        and proposal.proposed_finding != "UNKNOWN"
-                        and self.agreement_calls > 1
-                    ):
-                        differs = (
-                            agreement[criterion_id]
-                            if criterion_id in agreement
-                            else ask_again(
-                                package, selected, proposal.proposed_finding, active_client
-                            )
-                        )
-                        if differs is not None:
-                            first = proposal.proposed_finding
-                            error, message = (
-                                "MODEL_DISAGREEMENT",
-                                f"Hai lần hỏi AI cho kết quả khác nhau ({first} và {differs}) "
-                                "nên chưa kết luận.",
-                            )
-                            proposal = None
-                            proposed_observation = None
                 if proposal is not None and proposed_observation is None and error is None:
                     try:
                         if proposal.tieu_chi_id != criterion_id:
