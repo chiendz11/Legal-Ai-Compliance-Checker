@@ -1,6 +1,6 @@
 {
   "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "conditions": {
     "TC_PV_DS418_01": {
       "question": "Có thỏa thuận phạt vi phạm hợp đồng giữa các bên.",
@@ -39,6 +39,46 @@
     },
     "TC_PV_DS453_02": {
       "question": "Có thỏa thuận cấp thời hạn trả chậm/trả dần tiền mua sau khi đã nhận tài sản theo Điều 453. Tiến độ ứng tiền xây dựng nhà ở tương lai, hoặc giữ lại khoản thanh toán chờ giấy chứng nhận theo pháp luật chuyên ngành, tự nó không chứng minh có thỏa thuận mua chịu này.",
+      "applies_when_present": true,
+      "review_note": null
+    },
+    "TC_PV_GYC095_01": {
+      "question": "Căn hộ có hạn chế về quyền sở hữu hoặc quyền sử dụng (ví dụ thế chấp, hạn chế chuyển nhượng, hạn chế đối tượng sở hữu).",
+      "applies_when_present": true,
+      "review_note": "Đây là sự kiện nằm ngoài hợp đồng. Hợp đồng không nhắc tới KHÔNG chứng minh là không có: khi batch không nói gì thì đánh UNCERTAIN. Chỉ đánh ABSENT khi hợp đồng nói rõ là không có."
+    },
+    "TC_PV_GYC163_01": {
+      "question": "Nhà chung cư có phần diện tích, trang thiết bị thuộc sở hữu riêng của chủ sở hữu khác ngoài bên bán và bên mua.",
+      "applies_when_present": true,
+      "review_note": "Đây là sự kiện nằm ngoài hợp đồng. Hợp đồng không nhắc tới KHÔNG chứng minh là không có: khi batch không nói gì thì đánh UNCERTAIN. Chỉ đánh ABSENT khi hợp đồng nói rõ là không có."
+    },
+    "TC_PV_GYC187_01": {
+      "question": "Có thỏa thuận việc thông báo phải gửi cho người nhận hoặc người đại diện nhận riêng, không phải chính bên đó.",
+      "applies_when_present": true,
+      "review_note": null
+    },
+    "TC_PV_GYC208_01": {
+      "question": "Các bên có thỏa thuận ngưỡng chênh lệch diện tích được chấp nhận mà không phải điều chỉnh giá.",
+      "applies_when_present": true,
+      "review_note": null
+    },
+    "TC_PV_GYC209_01": {
+      "question": "Có thỏa thuận bán thêm cho bên mua phần diện tích ngoài căn hộ (ví dụ sân, ban công, kho, chỗ để xe có giá bán). Chênh lệch diện tích khi đo thực tế hoặc phần sở hữu chung không phải bán thêm diện tích.",
+      "applies_when_present": true,
+      "review_note": null
+    },
+    "TC_PV_GYC210_01": {
+      "question": "Có thỏa thuận bán thêm cho bên mua phần diện tích ngoài căn hộ (ví dụ sân, ban công, kho, chỗ để xe có giá bán). Chênh lệch diện tích khi đo thực tế hoặc phần sở hữu chung không phải bán thêm diện tích.",
+      "applies_when_present": true,
+      "review_note": null
+    },
+    "TC_PV_GYC211_01": {
+      "question": "Có thỏa thuận bán thêm cho bên mua phần diện tích ngoài căn hộ (ví dụ sân, ban công, kho, chỗ để xe có giá bán). Chênh lệch diện tích khi đo thực tế hoặc phần sở hữu chung không phải bán thêm diện tích.",
+      "applies_when_present": true,
+      "review_note": null
+    },
+    "TC_PV_GYC223_01": {
+      "question": "Có thỏa thuận gửi thông báo giữa các bên bằng phương thức điện tử (email, tin nhắn, ứng dụng).",
       "applies_when_present": true,
       "review_note": null
     }

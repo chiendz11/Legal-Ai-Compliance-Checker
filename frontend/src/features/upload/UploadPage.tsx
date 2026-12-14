@@ -191,7 +191,7 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
   const questions = file && !tooLarge && (
     <div className="field-row upload-questions">
       <label className="field">
-        <span>Bạn mua căn hộ để làm gì?</span>
+        <span>Mua căn hộ để làm gì?</span>
         <select value={purpose} disabled={busy} onChange={(e) => setPurpose(e.target.value)}>
           <option value="">Không rõ</option>
           <option value="TIEU_DUNG_KHONG_THUONG_MAI">Để ở</option>

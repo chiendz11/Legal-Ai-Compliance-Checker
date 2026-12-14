@@ -6,7 +6,10 @@ from types import SimpleNamespace
 import pytest
 from legal_checker.modules.applicable_law.scope_resolver import get_field
 from legal_checker.modules.applicable_law.temporal_resolver import CatalogTemporalResolver
-from legal_checker.modules.compliance.conditional_review import condition_result
+from legal_checker.modules.compliance.conditional_review import (
+    condition_result,
+    condition_review_notes,
+)
 from legal_checker.modules.compliance.document_review import FullDocumentReviewer
 from legal_checker.modules.compliance.numeric_rules import evaluate_numeric_for_criterion
 from legal_checker.modules.compliance.requirement_aggregator import aggregate
@@ -210,6 +213,22 @@ def test_c01_marker_only_selects_its_own_legal_event(reasoning_case):
 )
 def test_default_cost_obligation_only_arises_without_agreement(assessment, expected):
     assert condition_result("TC_PV_DS442_02", assessment)[0] == expected
+
+
+@pytest.mark.parametrize("code", ["187", "208", "209", "210", "211", "223"])
+def test_a_rule_about_an_optional_agreement_does_not_arise_without_one(code):
+    """ "If the parties choose …": silence means no such agreement, not a missing clause."""
+    key = f"TC_PV_GYC{code}_01"
+    result, reason = condition_result(key, "ABSENT")
+    assert result == "NO_MATCH" and reason
+    assert condition_result(key, "PRESENT") == ("MATCH", None)
+
+
+@pytest.mark.parametrize("code", ["095", "163"])
+def test_silence_does_not_prove_that_a_fact_outside_the_contract_is_absent(code):
+    key = f"TC_PV_GYC{code}_01"
+    assert "đánh UNCERTAIN" in condition_review_notes(key)
+    assert condition_result(key, "UNCERTAIN") == ("UNKNOWN", None)
 
 
 def test_partial_condition_pass_cannot_exclude_a_legal_obligation(tmp_path, reasoning_case):

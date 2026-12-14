@@ -103,6 +103,8 @@ Có những nghĩa vụ pháp lý **chỉ phát sinh khi hợp đồng thỏa m�
 
 Khi condition này được chứng minh là **không xảy ra (`ABSENT`)** một cách đáng tin cậy, `C07` đánh dấu loại trừ với disposition **`NOT_TRIGGERED`** (*Không phát sinh điều kiện*), thay vì chấm bừa `SATISFIED` (dễ làm phình giả tỷ lệ tuân thủ).
 
+Quy định có chữ *"nếu có"* / *"nếu các bên lựa chọn"* phải khai trong `draft_local_conditions_v1.json`, nếu không hợp đồng không có thỏa thuận đó sẽ bị báo `MISSING` nhầm. Nếu điều kiện là sự kiện **ngoài hợp đồng** (ví dụ hạn chế quyền sở hữu, GYC095), hợp đồng im lặng không chứng minh là không có: `review_note` yêu cầu đánh `UNCERTAIN` và kết quả giữ `UNKNOWN`.
+
 ---
 
 ## 5. Tổng hợp lên mức Yêu cầu (`C08 Requirement Aggregation` — `AGG_CAN_HO_V1`)
