@@ -215,7 +215,7 @@ def test_default_cost_obligation_only_arises_without_agreement(assessment, expec
     assert condition_result("TC_PV_DS442_02", assessment)[0] == expected
 
 
-@pytest.mark.parametrize("code", ["187", "208", "209", "210", "211", "223"])
+@pytest.mark.parametrize("code", ["004", "089", "187", "208", "209", "210", "211", "223"])
 def test_a_rule_about_an_optional_agreement_does_not_arise_without_one(code):
     """ "If the parties choose …": silence means no such agreement, not a missing clause."""
     key = f"TC_PV_GYC{code}_01"

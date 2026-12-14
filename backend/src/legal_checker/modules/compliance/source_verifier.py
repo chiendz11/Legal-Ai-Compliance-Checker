@@ -7,6 +7,7 @@ document. They cannot change knowledge, a PDF quote, or an unlisted criterion.
 import hashlib
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 from legal_checker.modules.compliance.criterion_reasoner import _legal_basis
@@ -14,11 +15,13 @@ from legal_checker.modules.compliance.verification import (
     CriterionVerification,
     VerifiedExternalExcerpt,
 )
+from legal_checker.modules.legal_knowledge.policies import load_scope_policy
 from legal_checker.modules.retrieval.fact_evidence import (
     CRITERION_FACT_FIELDS,
     DEFAULT_FACT_PATTERNS,
     fold,
 )
+from legal_checker.shared.contracts.document_intelligence import SALE_ELIGIBILITY_FACT
 from legal_checker.shared.contracts.reasoning import ExternalEvidenceRegistration, Gates
 from legal_checker.shared.ids import requirement_instance_id
 from legal_checker.shared.storage.artifacts import store_bytes
@@ -72,7 +75,15 @@ def _is_source_verified(criterion, knowledge) -> bool:
     )
 
 
-def _resolve_exceptions(criterion, applicability, knowledge, *, warranty_subject=None):
+def _resolve_exceptions(
+    criterion,
+    applicability,
+    knowledge,
+    *,
+    warranty_subject=None,
+    signing_date=None,
+    draft_facts=None,
+):
     """Evaluate declared and catalogued exceptions against known facts without guessing."""
     declared_exceptions = set(applicability.get("exception_ids", []))
     tables = getattr(knowledge, "tables", None) or {}
@@ -91,9 +102,14 @@ def _resolve_exceptions(criterion, applicability, knowledge, *, warranty_subject
         )
     ]
     known = {row.get("ngoai_le_id") for row in exceptions}
-    exception_facts = {}
+    exception_facts = dict(draft_facts or {})
     if warranty_subject is not None:
         exception_facts["warranty.subject"] = warranty_subject
+    if signing_date is not None:
+        exception_facts["contract.signing_date"] = str(signing_date)
+        exception_facts["temporal.housing_law_cutover"] = load_scope_policy(
+            knowledge
+        ).law_2024_cutoff.isoformat()
     resolved = not (declared_exceptions - known) and all(
         _exception_match(row, exception_facts) is False for row in exceptions
     )
@@ -140,6 +156,7 @@ class SourceFactVerifier:
                     applicability,
                     knowledge,
                     warranty_subject=facts.get("warranty_subject"),
+                    signing_date=facts.get("profile.ngay_giao_ket"),
                 )
                 matched_conflicts = _criterion_conflict_fields(criterion, conflict_facts)
                 facts_for_criterion = dict(facts)
@@ -195,18 +212,23 @@ def _verify_draft_content(
     Source attribution here does not attest real payments, authority or execution.
     """
     from legal_checker.modules.compliance.content_verifier import fact_sources
-    from legal_checker.modules.compliance.review_scope import CONTENT_BINDINGS
+    from legal_checker.modules.compliance.review_scope import (
+        AGREED_BREACH,
+        CONTENT_BINDINGS,
+        PERFORMANCE_WORDING,
+    )
 
     if not coverage or coverage.source_sha256 != receipt["source_sha256"]:
         raise ValueError("Draft verification source differs from C01 review receipt")
     sources = fact_sources(profile, chunks)
     target = receipt["criterion_targets"].get(criterion["tieu_chi_id"])
-    if target != "CONTRACT_CONTENT":
+    if target not in {"CONTRACT_CONTENT", AGREED_BREACH}:
         return
     applicability = criterion.get("dieu_kien") or {}
     if isinstance(applicability, str):
         applicability = json.loads(applicability)
-    required = CONTENT_BINDINGS.get(criterion["tieu_chi_id"], ())
+    wording = PERFORMANCE_WORDING.get(criterion["tieu_chi_id"])
+    required = wording or CONTENT_BINDINGS.get(criterion["tieu_chi_id"], ())
     present = bool(chunks) and all(c.hop_dong_id == profile.hop_dong_id for c in chunks)
     bound = present and all(name in sources for name in required)
     record.verification_reference = "C02_DRAFT_CONTENT_V2:" + receipt["receipt_sha256"]
@@ -230,6 +252,8 @@ def _verify_draft_content(
     )
     if bound:
         record.facts["condition_triggered"] = True
+        if wording is not None:
+            record.facts["performance_wording_reviewed"] = True
     record.gates.source_verified = _is_source_verified(criterion, knowledge)
     if all(name in sources for name in ("warranty_months", "warranty_unit", "warranty_start")):
         from legal_checker.modules.compliance.decision_rules import load_decision_rule
@@ -245,15 +269,21 @@ def _verify_draft_content(
             )
         ):
             record.facts["numeric_scope"] = numeric["scope"]
+            record.facts["numeric_fact_source"] = "warranty_months"
     exceptions, record.gates.exceptions_resolved = _resolve_exceptions(
         criterion,
         applicability,
         knowledge,
-        warranty_subject=sources["warranty_subject"][0] if "warranty_subject" in sources else None,
+        warranty_subject=sources.get("warranty_subject", (None,))[0],
+        signing_date=sources.get("profile.ngay_giao_ket", (None,))[0],
+        draft_facts=_transition_facts(profile, sources, knowledge),
     )
     from legal_checker.modules.compliance.source_bindings import (
         bind_deposit_price,
+        bind_filing_deadline,
         bind_maintenance_ratio,
+        bind_payment_limits,
+        bind_worded_breach,
         penalty_special_law_binding,
     )
 
@@ -261,6 +291,9 @@ def _verify_draft_content(
         record.gates.exceptions_resolved = True
     bind_maintenance_ratio(record, criterion, sources, knowledge)
     bind_deposit_price(record, criterion, sources, knowledge)
+    bind_payment_limits(record, criterion, sources, profile, knowledge)
+    bind_filing_deadline(record, criterion, sources, knowledge)
+    bind_worded_breach(record, criterion, sources)
     record.mandatory_confirmed = bool(
         requirement.confirmed
         and criterion.get("bat_buoc")
@@ -276,6 +309,31 @@ def _verify_draft_content(
         record.facts["condition_review_required"] = True
         record.local_applicability = "UNKNOWN"
         record.facts.pop("condition_triggered", None)
+
+
+def _transition_facts(profile, sources, knowledge):
+    """Facts that rule out the guarantee exceptions, read from the draft; unknown ones are left out.
+
+    A contract signed on or after the cutover was not made under the 2014 law, and no bank can
+    have issued its guarantee certificate before it existed (Điều 83 khoản 7, 9).
+    """
+    facts = {}
+    social = profile.profile.la_nha_o_xa_hoi
+    if social is not None:
+        facts["profile.la_nha_o_xa_hoi"] = bool(social)
+    signed = profile.profile.ngay_giao_ket
+    if signed and signed >= load_scope_policy(knowledge).law_2024_cutoff:
+        facts["contract.established_under_66_2014"] = False
+        facts["guarantee.pre_cutover_issued"] = False
+    eligible = [f for f in profile.facts if f.ten_truong == SALE_ELIGIBILITY_FACT]
+    if len(eligible) == 1 and eligible[0].gia_tri_chuan_json is False:
+        facts["project.pre_cutover_eligible_unsold"] = False
+    if "certificate_filing_days" in sources:
+        # The clause has the seller file, so the buyer has not taken the filing over.
+        facts["certificate.buyer_voluntarily_self_files"] = False
+    if sources.get("guarantee_refused", (None,))[0] is False:
+        facts["waiver.written"] = False
+    return facts
 
 
 def _exception_match(row, facts):
@@ -310,6 +368,17 @@ def _exception_match(row, facts):
                 )
         if node.get("op") == "eq" and node.get("field") in facts:
             return facts[node["field"]] == node.get("value")
+        if node.get("op") == "lt" and node.get("field") in facts:
+            try:
+                return date.fromisoformat(facts[node["field"]]) < date.fromisoformat(node["value"])
+            except (TypeError, ValueError):
+                return None
+        if node.get("op") == "lt_field":
+            left, right = facts.get(node.get("field")), facts.get(node.get("value"))
+            try:
+                return date.fromisoformat(left) < date.fromisoformat(right)
+            except (TypeError, ValueError):
+                return None
         return None
 
     return evaluate(conditions.get("match"))

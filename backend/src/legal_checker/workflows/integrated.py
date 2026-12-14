@@ -16,6 +16,7 @@ from legal_checker.modules.applicable_law.scope_resolver import CatalogScopeReso
 from legal_checker.modules.applicable_law.temporal_resolver import CatalogTemporalResolver
 from legal_checker.modules.assessments.cases import CaseRepository
 from legal_checker.modules.citation_validation.service import CatalogCitationValidator
+from legal_checker.modules.compliance import state_form
 from legal_checker.modules.compliance.content_verifier import admit_content, content_candidates
 from legal_checker.modules.compliance.document_review import FullDocumentReviewer
 from legal_checker.modules.compliance.llm_observations import LLMObservationProvider
@@ -106,6 +107,13 @@ def strip_deferred_external_excerpts(verifications, deferred_criterion_ids: set[
     ]
 
 
+# The second read quoted contract text for the criterion and only the answer was refused: a
+# blank field in the quote, or a breach the quote does not prove. The content is not absent.
+CONTENT_WAS_FOUND = frozenset(
+    {"TEMPLATE_PLACEHOLDER", "ADVERSE_EVIDENCE_NOT_SUPPORTED", "STATE_FORM_WORDING"}
+)
+
+
 def resolve_fdr_fallback_observation(
     obs: Observation,
     *,
@@ -113,19 +121,65 @@ def resolve_fdr_fallback_observation(
     prohibited_fallbacks: dict[str, Observation],
     mandatory_fallbacks: dict[str, Observation],
 ) -> Observation:
-    """Keep grounded semantic findings on deferred FDR criteria; fall back to FDR otherwise."""
+    """Keep grounded semantic findings on deferred FDR criteria; fall back to FDR otherwise.
+
+    These criteria were deferred because the contract has a passage to read again. When that
+    second read did not happen or gave no usable answer (quota, call limit, time-out, quote
+    that is not in the contract), "absent" was never confirmed, so the criterion stays open.
+    """
+    deferred = obs.tieu_chi_id in prohibited_fallbacks or obs.tieu_chi_id in mandatory_fallbacks
+    if deferred and row_err is not None and row_err not in CONTENT_WAS_FOUND:
+        return obs
     if obs.tieu_chi_id in prohibited_fallbacks:
         if row_err is None and obs.proposed_finding in {"VIOLATED", "UNKNOWN"}:
             return obs
-        return prohibited_fallbacks[obs.tieu_chi_id]
+        return _explained_by(prohibited_fallbacks[obs.tieu_chi_id], obs, row_err)
     if obs.tieu_chi_id in mandatory_fallbacks:
+        if row_err in CONTENT_WAS_FOUND:
+            return obs
         if row_err is None and (
             obs.proposed_finding in {"SATISFIED", "VIOLATED"}
             or (obs.proposed_finding == "UNKNOWN" and bool(obs.evidence))
         ):
             return obs
-        return mandatory_fallbacks[obs.tieu_chi_id]
+        return _explained_by(mandatory_fallbacks[obs.tieu_chi_id], obs, row_err)
     return obs
+
+
+def _explained_by(fallback: Observation, obs: Observation, row_err: str | None) -> Observation:
+    """The full reading decides; when the second read agrees, its one explanation is shown.
+
+    The full reading leaves one note per part of the contract ("this part says nothing about
+    ..."), which repeats itself and reads as a contradiction next to a part that does mention it.
+    """
+    if row_err is None and obs.proposed_finding == fallback.proposed_finding:
+        return fallback.model_copy(update={"giai_thich": obs.giai_thich})
+    return fallback
+
+
+def keep_form_content_open(
+    observations: list[Observation], chunks, knowledge, signing_date
+) -> tuple[list[Observation], list[str]]:
+    """Turn "missing" into "no conclusion" when the contract has the clause in the form's words.
+
+    Returns the observations and the criteria changed. Quoted text is never involved: a MISSING
+    result has none, so it is the contract itself that is searched.
+    """
+    by_id = {c.doan_id: c for c in chunks}
+    check = partial(
+        state_form.form_wording, chunks=by_id, knowledge=knowledge, signing_date=signing_date
+    )
+    kept, changed = [], []
+    for obs in observations:
+        if obs.proposed_finding == "MISSING" and state_form.kept_content(
+            knowledge.criteria[obs.tieu_chi_id].get("noi_dung") or "", by_id, check
+        ):
+            changed.append(obs.tieu_chi_id)
+            obs = obs.model_copy(
+                update={"proposed_finding": "UNKNOWN", "giai_thich": state_form.MISSING_MESSAGE}
+            )
+        kept.append(obs)
+    return kept, changed
 
 
 class DocumentIntelligenceUnavailable(LookupError):
@@ -492,6 +546,7 @@ class IntegratedModulesSource:
                     max_calls=self.llm_max_calls,
                     max_criteria_per_call=8,
                     prohibited_max_criteria=3 if is_local_ollama else 4,
+                    max_parallel_calls=1 if is_local_ollama else max(1, self.llm_parallel),
                 )
                 try:
                     bundle = reviewer.review(
@@ -505,7 +560,10 @@ class IntegratedModulesSource:
                         skip_criterion_ids=completed_content,
                     )
                 except LlmClientError as error:
-                    diagnostics.append({"module": "C07", "code": error.code})
+                    # The step is named so the report can tell its reader the scan did not finish.
+                    diagnostics.append(
+                        {"module": "C07", "code": error.code, "step": "FULL_DOCUMENT_REVIEW"}
+                    )
                     bundle = None
                 prepared["review_cost"] = 0 if orchestration.workload_enabled() else reviewer.cost
                 if bundle:
@@ -537,12 +595,12 @@ class IntegratedModulesSource:
                 )
                 scanner = DocumentRiskScanner(
                     risk_client,
-                    self.source_cache_dir / "evidence",
                     max_batch_chars=min(
                         9600 if is_risk_local_ollama else 14000,
                         max(4000, self.llm_max_context_chars),
                     ),
                     max_calls=max(1, self.llm_max_calls - prepared.get("review_cost", 0)),
+                    max_parallel_calls=1 if is_risk_local_ollama else max(1, self.llm_parallel),
                 )
                 try:
                     risk_map = scanner.scan(ctx, profile, chunks, read_coverage)
@@ -713,7 +771,11 @@ class IntegratedModulesSource:
                     o for o in document_observations if o.tieu_chi_id not in deferred_to_semantic
                 ]
             completed = {v.tieu_chi_id for v in document_observations}
-            from legal_checker.modules.compliance.review_scope import OUTSIDE, scope_receipt
+            from legal_checker.modules.compliance.review_scope import (
+                AGREED_BREACH,
+                OUTSIDE,
+                scope_receipt,
+            )
 
             outside_ids = set()
             deferred = []
@@ -724,7 +786,16 @@ class IntegratedModulesSource:
                 )
                 if receipt:
                     outside_ids.update(
-                        k for k, v in receipt["criterion_targets"].items() if v == OUTSIDE
+                        k
+                        for k, v in receipt["criterion_targets"].items()
+                        if v == OUTSIDE
+                        or (
+                            v == AGREED_BREACH
+                            and not (
+                                k in records
+                                and records[k].facts.get("performance_wording_reviewed")
+                            )
+                        )
                     )
                     if requirement.version_status == "RESOLVED":
                         for criterion in knowledge.criteria_for(requirement.requirement_version_id):
@@ -837,12 +908,18 @@ class IntegratedModulesSource:
                 )
             from legal_checker.modules.compliance.language_check import apply_language_check
 
-            # Measured, not judged: decided after the AI so a disagreement is caught.
-            return apply_language_check(
-                request,
-                knowledge,
+            observations, kept_open = keep_form_content_open(
                 document_observations + deferred + escalated_observations,
+                request.payload.chunks,
+                knowledge,
+                profile.profile.ngay_giao_ket if profile is not None else None,
             )
+            diagnostics.extend(
+                {"module": "C07", "code": state_form.ERROR, "subject_id": criterion_id}
+                for criterion_id in kept_open
+            )
+            # Measured, not judged: decided after the AI so a disagreement is caught.
+            return apply_language_check(request, knowledge, observations)
 
         def observe(ctx, profile, requirements, retrieval, chunks, knowledge):
             try:

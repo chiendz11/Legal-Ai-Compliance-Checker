@@ -11,6 +11,7 @@ from collections import OrderedDict
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from legal_checker.modules.documents.payment_schedule import read_payment_schedule
 from legal_checker.modules.retrieval.fact_evidence import fold
 
 _PROVINCE_NAMES: tuple[str, ...] = (
@@ -75,8 +76,9 @@ _DOSSIER_RELEASE_RE = re.compile(
     r"tu\s+(?:nguyen\s+)?(?:di\s+lam|thuc\s+hien\s+thu\s+tuc|lam\s+thu\s+tuc)|"
     r"ho\s+so\s+de\s+nghi\s+cap|thu\s+tuc\s+de\s+nghi\s+cap|thu\s+tuc\s+cap)"
 )
+# The numeral must end there: "phụ lục của Hợp đồng" is not a reference to "Phụ lục C".
 _ANNEX_REF_RE = re.compile(
-    r"\b(ph[uụ]\s+l[uụ]c(?:\s+s[oố])?\s+(?:\d+|[ivxlc]+))"
+    r"\b(ph[uụ]\s+l[uụ]c(?:\s+s[oố])?\s+(?:\d+|[ivxlc]+(?!\w)))"
     r"(?!\s+(?:c[uủ]a\s+|k[eè]m\s+theo\s+|ban\s+h[aà]nh\s+k[eè]m\s+theo\s+)?"
     r"(?:lu[aậ]t|b[oộ]\s+lu[aậ]t|ngh[iị]\s+[dđ][iị]nh|th[oô]ng\s+t[uư]|quy[eế]t\s+[dđ][iị]nh))",
     re.I,
@@ -84,6 +86,8 @@ _ANNEX_REF_RE = re.compile(
 _NAMED_SCHEDULE_RE = re.compile(
     r"\b(b[aả]n\s+m[oô]\s+t[aả]\s+v[aậ]t\s+li[eệ]u(?:\s+v[aà]\s+thi[eế]t\s+b[iị])?|"
     r"danh\s+m[uụ]c\s+v[aậ]t\s+li[eệ]u(?:\s+v[aà]\s+thi[eế]t\s+b[iị])?|"
+    r"danh\s+m[uụ]c\s+(?:c[aá]c\s+)?c[oô]ng\s+vi[eệ]c(?:\s*,?\s*d[iị]ch\s+v[uụ])?"
+    r"\s+qu[aả]n\s+l[yý]\s+v[aậ]n\s+h[aà]nh|"
     r"b[aả]n\s+v[eẽ]\s+m[aặ]t\s+b[aằ]ng|"
     r"s[oổ]\s+tay\s+c[uư]\s+d[aâ]n|"
     r"n[oộ]i\s+quy\s+qu[aả]n\s+l[yý]\s+s[uử]\s+d[uụ]ng)\b",
@@ -91,7 +95,9 @@ _NAMED_SCHEDULE_RE = re.compile(
 )
 _PASSING_REF_PREFIX_RE = re.compile(
     r"(?:theo|t[aạ]i|quy\s+[dđ][iị]nh\s+(?:t[aạ]i|trong)|tu[aâ]n\s+th[uủ]|c[aă]n\s+c[uứ]|"
-    r"[dđ][ií]nh\s+k[eè]m|k[eè]m\s+theo|thu[oộ]c)\s*$"
+    r"[dđ][ií]nh\s+k[eè]m|k[eè]m\s+theo|thu[oộ]c|"
+    # "Kèm theo Hợp đồng này là ... 01 (một) bản danh mục ..." only lists what is attached.
+    r"\d+\s*\([^()]{1,12}\)\s*b[aả]n)\s*$"
 )
 _ROMAN = {
     "i": 1,
@@ -146,22 +152,6 @@ _AREA_M2_RE = re.compile(r"(\d{1,3}(?:\.\d{3})+|\d+(?:[.,]\d+)?)\s*(?:m2|m²|met
 _DEEMED_HANDOVER_RE = re.compile(
     r"(?:mac\s+nhien|duoc\s+coi\s+la|xem\s+nhu|coi\s+nhu)[^.\n]{0,90}?"
     r"(?:da\s+nhan\s+ban\s+giao|dong\s+y\s+nhan\s+ban\s+giao)"
-)
-_INSTALLMENT_LINE_RE = re.compile(
-    r"(?:^|\b)(?:dot|lan(?:\s+thanh\s+toan)?)\s*(?:thu\s*)?(\d{1,2})\b"
-    r"[^%\n]{0,140}?(\d+(?:[.,]\d+)?)\s*%"
-    r"(?!\s*/\s*(?:ngay|thang|nam)\b)"
-)
-_INSTALLMENT_EXCLUDE_RE = re.compile(
-    r"\b(?:lai\s+suat|phat\s+vi\s+pham|chenh\s+lech\s+dien\s+tich|"
-    r"kinh\s+phi\s+bao\s+tri|vat|thue\s+gtgt)\b"
-)
-_INSTALLMENT_HANDOVER_RE = re.compile(
-    r"\b(?:nhan\s+ban\s+giao|thong\s+bao\s+ban\s+giao|khi\s+ban\s+giao|ngay\s+ban\s+giao)\b"
-)
-_INSTALLMENT_PRE_HANDOVER_RE = re.compile(r"\btruoc\s+(?:khi\s+)?(?:nhan\s+)?ban\s+giao\b")
-_INSTALLMENT_GCN_RE = re.compile(
-    r"\b(?:giay\s+chung\s+nhan|gcn|so\s+hong|cap\s+giay\s+chung\s+nhan)\b"
 )
 _ANNEX_PREVAILS_RE = re.compile(
     r"(?:mau\s+thuan|khac\s+biet|khong\s+thong\s+nhat|khac\s+nhau)[^.\n]{0,110}?"
@@ -317,6 +307,10 @@ def _detect_unattached_references(
             if key not in schedule_status:
                 has_heading = any(
                     key in sec_folded
+                    or any(
+                        m.group(1).isupper() and fold(m.group(1)) == key
+                        for m in _NAMED_SCHEDULE_RE.finditer(c.noi_dung)
+                    )
                     or any(
                         fln.startswith(key) and len(_strip_placeholders(raw_ln)) > len(key)
                         for fln, raw_ln in zip(
@@ -590,96 +584,34 @@ def _cross_clause_signals(
 
 
 def _extract_payment_schedule_signal(all_chunks: list[Any]) -> dict[str, Any] | None:
-    """Compute exact Decimal installment sums and flag statutory cap breaches (30%/70%/95%)."""
-    installments: dict[int, tuple[Decimal, str, Any, str]] = {}
-    for ch in all_chunks:
-        for line in ch.noi_dung.splitlines():
-            folded = fold(line)
-            if _INSTALLMENT_EXCLUDE_RE.search(folded):
-                continue
-            m = _INSTALLMENT_LINE_RE.search(folded)
-            if not m:
-                continue
-            idx = int(m.group(1))
-            if not 1 <= idx <= 20:
-                continue
-            try:
-                pct = Decimal(m.group(2).replace(",", "."))
-            except InvalidOperation:
-                continue
-            if pct <= 0 or pct > Decimal("100"):
-                continue
-            if _INSTALLMENT_GCN_RE.search(folded):
-                stage = "GCN"
-            elif _INSTALLMENT_HANDOVER_RE.search(
-                folded
-            ) and not _INSTALLMENT_PRE_HANDOVER_RE.search(folded):
-                stage = "HANDOVER"
-            else:
-                stage = "PROGRESS"
-            if idx not in installments:
-                installments[idx] = (pct, stage, ch, line)
-    if len(installments) < 2:
-        return None
-    ordered = sorted(installments.items())
-    total_pct = sum((item[0] for _, item in ordered), Decimal("0"))
-    # Require a coherent full schedule (~95%-105% total) so stray snippets never misfire.
-    if total_pct < Decimal("95") or total_pct > Decimal("105"):
+    """Flag statutory cap breaches (30%/70%/95%) in the contract's own payment schedule."""
+    schedule = read_payment_schedule(all_chunks)
+    if schedule is None:
         return None
     breaches: list[str] = []
-    excerpts: list[dict[str, Any]] = []
-    seen_ex: set[tuple[str, str]] = set()
-
-    def _add_ex(ch_obj: Any, ln_str: str) -> None:
-        key = (ch_obj.doan_id, ln_str[:80])
-        if key not in seen_ex and len(excerpts) < 4:
-            seen_ex.add(key)
-            excerpts.append(_excerpt(ch_obj, ln_str))
-
-    if 1 in installments and installments[1][0] > Decimal("30"):
-        pct1, _, ch1, ln1 = installments[1]
-        breaches.append(f"Đợt 1 thu {pct1}% (> 30% trần luật định)")
-        _add_ex(ch1, ln1)
-
-    handover_idx = next((i for i, (_, st, _, _) in ordered if st == "HANDOVER"), None)
-    if handover_idx is not None:
-        pre_h = sum(
-            (pct for i, (pct, _, _, _) in ordered if i < handover_idx),
-            Decimal("0"),
-        )
-        if pre_h > Decimal("70"):
-            breaches.append(f"Lũy kế trước bàn giao = {pre_h}% (> 70% trần luật định)")
-            for i, (_, _, ch_i, ln_i) in ordered:
-                if i <= handover_idx:
-                    _add_ex(ch_i, ln_i)
-
-    gcn_idx = next((i for i, (_, st, _, _) in ordered if st == "GCN"), None)
-    if gcn_idx is not None:
-        pre_gcn = sum(
-            (pct for i, (pct, _, _, _) in ordered if i < gcn_idx),
-            Decimal("0"),
-        )
-        if pre_gcn > Decimal("95"):
-            breaches.append(f"Lũy kế trước khi cấp GCN = {pre_gcn}% (> 95% trần luật định)")
-            for i, (_, _, ch_i, ln_i) in ordered:
-                if i == gcn_idx or i == gcn_idx - 1:
-                    _add_ex(ch_i, ln_i)
-    elif total_pct == Decimal("100") and handover_idx is not None:
-        breaches.append(
-            "Lịch thanh toán thu đủ 100% tại/trước bàn giao, không giữ lại phần chờ cấp GCN (> 95%)"
-        )
-        _add_ex(installments[handover_idx][2], installments[handover_idx][3])
-
+    rows: list[Any] = []
+    first = schedule.instalments[0]
+    if first.percent > 30:
+        breaches.append(f"Đợt 1 thu {first.percent}% (> 30% trần luật định)")
+        rows.append(first)
+    handover, certificate = schedule.before_handover, schedule.before_certificate
+    if handover and handover.percent > 70:
+        breaches.append(f"Lũy kế trước bàn giao = {handover.percent}% (> 70% trần luật định)")
+        rows.extend(handover.rows)
+    if certificate and certificate.percent > 95:
+        breaches.append(f"Lũy kế trước khi cấp GCN = {certificate.percent}% (> 95% trần luật định)")
+        rows.append(certificate.rows[-1])
     if not breaches:
         return None
+    excerpts = {(row.chunk.doan_id, row.start): _excerpt(row.chunk, row.quote) for row in rows}
     return {
         "type": "PAYMENT_SCHEDULE_CAP_EXCEEDED",
         "detail": (
             "Tính toán số học xác định (Decimal) từ lịch thanh toán cho thấy vượt ngưỡng luật: "
             + "; ".join(breaches)
-            + f" (tổng các đợt = {total_pct}%)."
+            + f" (tổng các đợt = {schedule.total}%)."
         ),
-        "excerpts": excerpts,
+        "excerpts": list(excerpts.values())[:4],
     }
 
 

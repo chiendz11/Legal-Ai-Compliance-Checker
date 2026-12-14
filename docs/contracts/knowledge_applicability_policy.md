@@ -115,6 +115,10 @@ chuyển tiếp chưa có implementation đầy đủ được ghi rõ trong bá
 | `la_giao_dich_dien_tu` | Có căn cứ giao dịch sử dụng thông điệp dữ liệu/phương tiện điện tử thuộc phạm vi luật liên quan | Upload một PDF hoặc có email liên hệ không tự chứng minh hợp đồng điện tử |
 | `co_thoa_thuan_trong_tai` | Có thỏa thuận trọng tài hoặc hồ sơ yêu cầu giải quyết theo thỏa thuận đó cần kiểm tra | Không phải nút backend “muốn đánh giá trọng tài”; thiếu regex match không đủ để gán false |
 
+Extractor gán `la_giao_dich_dien_tu=false` (phương pháp `PAPER_COPIES_V1`, chờ chuyên viên
+xem) khi hợp đồng ghi được lập thành N bản giấy do các bên giữ và không nhắc tới chữ ký số,
+chữ ký điện tử hay hợp đồng điện tử. Thiếu câu đó thì trường vẫn để trống.
+
 Năm scope records đổi tên `can_danh_gia_trong_tai` thành
 `co_thoa_thuan_trong_tai`; chín records điện tử giữ tên cũ. C02 bổ sung hai thuộc
 tính nullable. Knowledge không tự điền giá trị cho 360 hợp đồng.

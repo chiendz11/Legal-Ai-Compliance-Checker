@@ -335,7 +335,7 @@ def aggregate(
             if receipt
             and result.excluded
             and result.finding == "UNKNOWN"
-            and result.exclusion_reason == outside_reason(receipt, key)
+            and result.exclusion_reason == outside_reason(receipt, key, result.finding)
             and result.tieu_chi_snapshot_json.get("assessment_review") == receipt
         }
         local_excluded.update(review_excluded)

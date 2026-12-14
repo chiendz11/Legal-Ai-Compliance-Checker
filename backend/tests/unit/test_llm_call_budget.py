@@ -88,6 +88,67 @@ def test_parallel_calls_give_the_same_records_as_sequential(reasoning_case):
     ]
 
 
+class FollowUpClient(FakeClient):
+    """CRITERION_1 needs a recheck of its adverse answer, CRITERION_2 a repair."""
+
+    def __init__(self, data, proposal_2, together=1):
+        super().__init__([])
+        self.adverse = semantic(data, proposed_finding="VIOLATED")
+        self.fixed = proposal_2
+        self.lock = threading.Lock()
+        # With together=2 the first recheck and the other repair must be in flight at once.
+        self.first_follow_ups = threading.Barrier(together)
+        self.followed = set()
+
+    def complete(self, context, **kwargs):
+        version = kwargs["prompt_version"]
+        if ("ADVERSE" in version or version.endswith("_REPAIR")) and version not in self.followed:
+            self.followed.add(version)
+            self.first_follow_ups.wait(timeout=5)
+        if "ADVERSE" in version:
+            answer = {
+                "verdict": "UNSUPPORTED",
+                "supporting_quote_ids": [],
+                "explanation": "The quote does not establish the alleged act.",
+            }
+        elif kwargs["payload"]["criterion"]["tieu_chi_id"] == "CRITERION_1":
+            answer = self.adverse
+        else:
+            answer = self.fixed if version.endswith("_REPAIR") else "not json"
+        with self.lock:
+            self.responses = iter([answer])
+            return super().complete(context, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("budget", "together", "second_error"),
+    # With 3, the first repair takes the last of the budget, whatever the order of the answers.
+    [(4, 2, None), (3, 1, "INVALID_SCHEMA")],
+)
+def test_repairs_and_adverse_rechecks_also_run_in_parallel(
+    reasoning_case, budget, together, second_error
+):
+    knowledge, data = reasoning_case
+    proposal_2 = two_criteria(knowledge, data)
+    request = ReasoningRequest.model_validate(data)
+
+    def analyze(client, parallel):
+        return LLMObservationProvider(
+            client,
+            max_calls=budget,
+            repair_invalid_batches=True,
+            verify_adverse_evidence=True,
+            max_parallel_calls=parallel,
+        ).analyze(request, knowledge)
+
+    one, many = FollowUpClient(data, proposal_2), FollowUpClient(data, proposal_2, together)
+    expected, got = analyze(one, 1), analyze(many, 4)
+    errors = [a.error_code for a in expected.analyses]
+    assert errors == ["ADVERSE_EVIDENCE_NOT_SUPPORTED", second_error]
+    assert [a.model_dump() for a in got.analyses] == [a.model_dump() for a in expected.analyses]
+    assert len(many.calls) == len(one.calls)
+
+
 @pytest.mark.parametrize("value", [0, -1, 1.5])
 def test_parallel_setting_must_be_a_positive_integer(value):
     with pytest.raises(ValueError):

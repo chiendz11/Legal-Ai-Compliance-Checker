@@ -75,6 +75,8 @@ class ExternalEvidence(Model):
 # that reads it from the construction department's notice the contract cites.
 SALE_ELIGIBILITY_FACT = "transition.future_sale_eligible_before_20240801"
 SALE_NOTICE_DATE = "SALE_NOTICE_DATE"
+# Reads "not an electronic transaction" from the clause on the paper copies each party keeps.
+PAPER_COPIES = "PAPER_COPIES_V1"
 
 
 class ExtractedFact(Model):

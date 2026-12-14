@@ -9,6 +9,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,13 @@ CRITERION_FACT_FIELDS = {
     "TC_PV_GYC009_02": ("land_address", "ma_can_ho"),
     "TC_PV_GYC015_01": ("ngay_hieu_luc_hop_dong", "ngay_giao_ket"),
     "TC_PV_GYC035_01": ("ten_ben_ban",),
+    "TC_APT_GUARANTEE_LETTER_PAYMENT": ("payment_first_percent", "guarantee_refused"),
+    "TC_PV_APT_CERTIFICATE_50D_2024_01": ("certificate_filing_days",),
+    "TC_PV_GYC156_01": ("transfer_fee_charged",),
+    "TC_PV_GYC062_01": ("payment_first_percent", "payment_deposit_extra_percent"),
+    "TC_PV_GYC064_01": ("payment_before_handover_percent",),
+    "TC_PV_GYC065_01": ("payment_before_certificate_percent",),
+    "TC_PV_GYC104_01": ("maintenance_stated_percent",),
     "TC_PV_HYC001_01": ("gia_tri_hop_dong", "dia_chi_ben_ban", "land_address"),
     "TC_PV_HYC002_01": ("ten_ben_ban",),
     "TC_PV_HYC010_01": ("ten_ben_ban",),
@@ -93,6 +101,8 @@ CRITERION_FACT_FIELDS = {
 }
 
 
+# One run folds the same chunks about 78,000 times.
+@lru_cache(maxsize=4096)
 def fold(text: str) -> str:
     """Lower-case and strip Vietnamese diacritics (đ→d) so patterns stay ASCII."""
     decomposed = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))

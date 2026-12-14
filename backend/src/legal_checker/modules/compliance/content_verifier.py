@@ -112,7 +112,7 @@ def source_agrees(name, value, quote):
             and bool(re.search(r"\bdua\b.*\bvao su dung\b", text))
         )
     if name == "warranty_months":
-        match = re.search(r"(\d+)\s*(?:\([^)]*\)\s*)?(thang|nam)\b", text)
+        match = re.search(r"(\d+)\)?\s*(?:\([^)]*\)\s*)?(thang|nam)\b", text)
         return bool(
             match and Decimal(str(value)) == int(match[1]) * (12 if match[2] == "nam" else 1)
         )

@@ -52,6 +52,82 @@ def _extract_dict_string(text: str, prefix: str) -> dict[str, Any] | None:
     return None
 
 
+# What the contract collects, the fact that carries it, the limit and how to fix a breach.
+_PAYMENT_SHARES = {
+    "first_payment_including_deposit_lte_ratio": (
+        "first_payment_excluding_deposit",
+        "đợt thanh toán đầu tiên thu {share}% giá bán",
+        "Giảm đợt đầu xuống không quá {limit}% giá trị hợp đồng, tính cả tiền đặt cọc.",
+    ),
+    "prehandover_cumulative_lte_ratio": (
+        "cumulative_payment",
+        "các đợt thu trước khi bàn giao căn hộ cộng lại là {share}% giá bán",
+        "Chuyển bớt các đợt thu sang sau khi bàn giao để tổng trước bàn giao không quá "
+        "{limit}% giá trị hợp đồng.",
+    ),
+    "before_certificate_cumulative_lte_ratio": (
+        "cumulative_payment",
+        "các đợt thu trước khi Bên mua được cấp Giấy chứng nhận cộng lại là {share}% giá bán",
+        "Giữ lại ít nhất 5% giá trị hợp đồng để thanh toán khi Giấy chứng nhận được cấp.",
+    ),
+}
+
+
+def _plain_share(value) -> str:
+    return f"{value.normalize():f}".replace(".", ",")
+
+
+def _share_explanation(rule: dict, facts: dict, finding: str) -> str | None:
+    """Plain wording for a share of the price read from the contract itself."""
+    if not facts.get("numeric_fact_source"):
+        return None
+    if "maintenance_ratio" in rule:
+        share = _plain_share(number(facts.get("maintenance_amount"), "maintenance_amount"))
+        limit = _plain_share(number(rule["maintenance_ratio"], "maintenance_ratio") * 100)
+        return (
+            f"Hợp đồng ghi kinh phí bảo trì {share}%, trong khi mức luật định là {limit}%. "
+            f"Gợi ý sửa: Sửa mức kinh phí bảo trì thành {limit}% ở mọi điều khoản có nhắc tới."
+        )
+    if "warranty_min_months" in rule:
+        months = _plain_share(number(facts.get("warranty_months"), "warranty_months"))
+        least = _plain_share(number(rule["warranty_min_months"], "warranty_min_months"))
+        if finding == "SATISFIED":
+            return (
+                f"Hợp đồng ghi thời hạn bảo hành nhà chung cư {months} tháng, "
+                f"đạt mức tối thiểu {least} tháng."
+            )
+        return (
+            f"Hợp đồng ghi thời hạn bảo hành nhà chung cư {months} tháng, thấp hơn mức tối thiểu "
+            f"{least} tháng. Gợi ý sửa: Sửa thời hạn bảo hành thành ít nhất {least} tháng kể từ "
+            "khi nghiệm thu đưa vào sử dụng."
+        )
+    if "application_submission_max_days" in rule and finding == "VIOLATED":
+        days = _plain_share(number(facts.get("submission_elapsed_days"), "submission_elapsed_days"))
+        most = _plain_share(number(rule["application_submission_max_days"], "filing limit"))
+        return (
+            f"Hợp đồng cho Bên bán tới {days} ngày (tính theo ngày lịch) kể từ khi bàn giao căn hộ "
+            "để nộp hồ sơ cấp "
+            f"Giấy chứng nhận, trong khi luật chỉ cho tối đa {most} ngày. "
+            f"Gợi ý sửa: Sửa thời hạn nộp hồ sơ thành không quá {most} ngày kể từ ngày bàn giao."
+        )
+    kind = next((k for k in _PAYMENT_SHARES if k in rule), None)
+    if kind is None or finding != "VIOLATED":
+        return None
+    fact, sentence, fix = _PAYMENT_SHARES[kind]
+    share = _plain_share(number(facts.get(fact), fact))
+    ratio = rule[kind]
+    if "before_handover" in facts and str(facts.get("foreign_seller_art10_4")) == "True":
+        ratio = rule["foreign_seller_art10_4_lte_ratio"]
+    limit = _plain_share(number(ratio, kind) * 100)
+    text = f"Theo lịch thanh toán trong hợp đồng, {sentence.format(share=share)}"
+    if fact == "first_payment_excluding_deposit" and facts.get("deposit") not in {
+        None,
+        "0",
+    }:
+        text += f", cộng tiền đặt cọc {_plain_share(number(facts['deposit'], 'deposit'))}%"
+    return f"{text}, vượt mức tối đa {limit}%. Gợi ý sửa: {fix.format(limit=limit)}"
+
+
 def numeric_explanation(rule: dict, facts: dict, finding: str) -> str:
     """Describe the stored finding; never infer a label or supply missing numbers.
 
@@ -71,6 +147,8 @@ def numeric_explanation(rule: dict, facts: dict, finding: str) -> str:
         else "Kết quả đối chiếu đã lưu: không đáp ứng tiêu chí."
     )
     try:
+        if shares := _share_explanation(rule, facts, finding):
+            return shares
         if "warranty_min_months" in rule:
             months = number(facts.get("warranty_months"), "warranty_months")
             minimum = number(rule.get("warranty_min_months"), "warranty_min_months")

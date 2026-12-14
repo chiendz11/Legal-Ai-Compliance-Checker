@@ -79,7 +79,7 @@ def _coverage() -> DocumentReadCoverage:
     )
 
 
-def test_scanner_indexes_clauses_and_matches_topics_without_hardcoded_ids(tmp_path):
+def test_scanner_indexes_clauses_and_matches_topics_without_hardcoded_ids():
     class FakeClient:
         def complete(
             self, context, *, instructions, payload, schema, prompt_version, schema_version
@@ -105,7 +105,7 @@ def test_scanner_indexes_clauses_and_matches_topics_without_hardcoded_ids(tmp_pa
                 10,
             )
 
-    scanner = DocumentRiskScanner(FakeClient(), tmp_path)
+    scanner = DocumentRiskScanner(FakeClient())
     risk_map = scanner.scan(_ctx(), _profile(), _chunks(), _coverage())
     assert risk_map is not None
     assert risk_map.diagnostic["code"] == "DOCUMENT_RISK_SCAN_COMPLETED"
@@ -156,7 +156,7 @@ def test_scanner_indexes_clauses_and_matches_topics_without_hardcoded_ids(tmp_pa
     )
 
 
-def test_scanner_recovers_on_malformed_or_failed_llm_call(tmp_path):
+def test_scanner_recovers_on_malformed_or_failed_llm_call():
     class FlakyClient:
         def __init__(self):
             self.n = 0
@@ -167,7 +167,7 @@ def test_scanner_recovers_on_malformed_or_failed_llm_call(tmp_path):
                 raise LlmClientError("PROVIDER_ERROR")
             return LlmResponse("not json", "FAKE", "req", 1, 1)
 
-    scanner = DocumentRiskScanner(FlakyClient(), tmp_path)
+    scanner = DocumentRiskScanner(FlakyClient())
     risk_map = scanner.scan(_ctx(), _profile(), _chunks(), _coverage())
     assert risk_map is not None
     assert risk_map.flagged == []
@@ -352,7 +352,7 @@ def test_document_risk_signals_injected_into_semantic_payload_and_protected():
     assert seen_payloads[0]["document_risk_signals"][0]["doan_id"] == "D_TRAP"
 
 
-def test_risk_routing_blocks_other_risk_broadcast_and_disjoint_subtopics(tmp_path):
+def test_risk_routing_blocks_other_risk_broadcast_and_disjoint_subtopics():
     calls = 0
 
     class CountingClient:
@@ -392,19 +392,17 @@ def test_risk_routing_blocks_other_risk_broadcast_and_disjoint_subtopics(tmp_pat
                 10,
             )
 
-    scanner = DocumentRiskScanner(CountingClient(), tmp_path)
+    scanner = DocumentRiskScanner(CountingClient())
     first_map = scanner.scan(_ctx(), _profile(), _chunks(), _coverage())
     assert first_map is not None
     assert calls == 1
-    assert first_map.diagnostic.get("cached") is not True
 
-    # Second scan hits disk cache even when orchestration workload mode is off
-    scanner_cached = DocumentRiskScanner(CountingClient(), tmp_path)
+    # Each scan reads the contract again: a stored answer would hide how much the model varies.
+    scanner_cached = DocumentRiskScanner(CountingClient())
     second_map = scanner_cached.scan(_ctx(), _profile(), _chunks(), _coverage())
     assert second_map is not None
-    assert calls == 1
-    assert second_map.calls == 0
-    assert second_map.diagnostic.get("cached") is True
+    assert calls == 2
+    assert second_map.calls == 1
 
     knowledge = SimpleNamespace(
         versions={"PV_FIN": {"requirement_id": "REQ_FIN"}},
@@ -450,3 +448,70 @@ def test_risk_routing_blocks_other_risk_broadcast_and_disjoint_subtopics(tmp_pat
     assert "TC_NOI_THAT" in sigs
     assert any(s["topic"] == "OTHER_RISK" for s in sigs["TC_NOI_THAT"])
     assert all(s["topic"] != "OTHER_RISK" for s in sigs["TC_BAO_TRI"])
+
+
+def test_parallel_scan_gives_the_sequential_result():
+    import threading
+    import time
+
+    class SlowFirstClient:
+        """Answers the first part last, and needs a second try for one part."""
+
+        def __init__(self):
+            self.lock, self.running, self.most, self.failed = threading.Lock(), 0, 0, False
+
+        def complete(self, context, *, payload, **kwargs):
+            with self.lock:
+                self.running += 1
+                self.most = max(self.most, self.running)
+                fail = payload["batch_id"] == "R2" and not self.failed
+                self.failed = self.failed or fail
+            time.sleep(0.2 if payload["batch_id"] == "R1" else 0.05)
+            with self.lock:
+                self.running -= 1
+            if fail:
+                raise LlmClientError("TIMEOUT")
+            answer = {
+                "reviewed_chunks": [c["chunk_alias"] for c in payload["chunks"]],
+                "flagged_clauses": [
+                    {
+                        "chunk_alias": "D1",
+                        "summary": payload["chunks"][0]["text"][:20],
+                        "topic": "WARRANTY_AND_QUALITY",
+                        "risk_kind": "EXEMPTION_OR_LIMITATION",
+                    }
+                ],
+            }
+            return LlmResponse(json.dumps(answer), "FAKE_MODEL", "req", 10, 10)
+
+    chunks = [
+        Chunk(
+            doan_id=f"D_{i}",
+            hop_dong_id="HD_RS",
+            page_start=i,
+            page_end=i,
+            noi_dung=f"Điều {i}. " + "nội dung " * 400,
+        )
+        for i in range(1, 6)
+    ]
+
+    def scan(parallel, **kwargs):
+        client = SlowFirstClient()
+        scanner = DocumentRiskScanner(
+            client,
+            max_batch_chars=4000,
+            max_parallel_calls=parallel,
+            **kwargs,
+        )
+        return client, scanner.scan(_ctx(), _profile(), chunks, _coverage())
+
+    (one, expected), (many, got) = scan(1), scan(4)
+    assert (one.most, many.most) == (1, 4)
+    assert len(expected.flagged) == 5
+    assert (got.flagged, got.calls, got.diagnostic) == (
+        expected.flagged,
+        expected.calls,
+        expected.diagnostic,
+    )
+    # A short budget still bounds how many parts are sent.
+    assert len(scan(4, max_calls=2)[1].flagged) == 2
