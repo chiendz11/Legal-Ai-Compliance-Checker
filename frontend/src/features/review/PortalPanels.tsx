@@ -94,7 +94,7 @@ export function ClientReviewPanel({ record }: { record: ReportRecord }) {
                   : ""}
                 {officialId === report.bao_cao_id
                   ? "Luật sư đã rà soát kết luận và chịu trách nhiệm chuyên môn."
-                  : "Bạn đang xem bản nháp AI trước đó; hãy dùng bản chính thức."}
+                  : "Đây là báo cáo sơ bộ trước đó. Vui lòng sử dụng bản chính thức."}
               </p>
             </div>
             {officialId && (
@@ -144,7 +144,7 @@ export function ClientReviewPanel({ record }: { record: ReportRecord }) {
           <div className="review-status-row">
             <div>
               <h3>Cần ý kiến pháp lý chính thức?</h3>
-              <p>Bản nháp AI này chỉ bạn nhìn thấy. Luật sư chỉ xem được sau khi bạn đồng ý gửi.</p>
+              <p>Báo cáo sơ bộ này chỉ bạn xem được. Luật sư chỉ tiếp cận sau khi bạn đồng ý gửi.</p>
             </div>
             <div className="review-status-actions">
               <button type="button" className="button primary" onClick={() => setOpen(true)}>

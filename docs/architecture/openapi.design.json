@@ -11005,6 +11005,31 @@
         ],
         "title": "LegalArticleRef"
       },
+      "LegalTextSource": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "retrieved": {
+            "type": "string",
+            "title": "Retrieved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "url",
+          "retrieved"
+        ],
+        "title": "LegalTextSource",
+        "description": "Where the published wording shown instead of a misread scan was taken from."
+      },
       "Output_LegalSourceDetail": {
         "properties": {
           "id": {
@@ -11048,6 +11073,16 @@
               }
             ],
             "title": "Text Note"
+          },
+          "text_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LegalTextSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pages": {
             "anyOf": [
@@ -11135,7 +11170,7 @@
           "cited_articles"
         ],
         "title": "LegalSourceDetail",
-        "description": "One law opened for reading; the text is exactly what the pinned snapshot stores."
+        "description": "One law opened for reading: the stored text, or its published wording (text_source)."
       },
       "Input_RegisterRequest": {
         "properties": {

@@ -157,7 +157,17 @@ class _Summary:
         return doc
 
     def _conclusion(self) -> None:
-        ok, insufficient = self.shown["COMPLIANT"], self.shown["INSUFFICIENT"]
+        # The same words and numbers as the web (attention.ts): how many rules have an answer is
+        # part of the conclusion, because "no problem found" means little when few were answered.
+        ok = self.shown["COMPLIANT"]
+        pointed = {id(p.requirement) for p in self.points}
+        insufficient = sum(
+            requirement_display_status(r) == "INSUFFICIENT" and id(r) not in pointed
+            for r in self.results
+        )
+        concluded = ok + len(self.points)
+        ratio = f"{concluded} trong {concluded + insufficient} quy định"
+        broken = wording.ai_broken(self.content.compliance.criterion_results)
         if not self.results:
             headline, text = (
                 "Chưa có kết quả kiểm tra",
@@ -166,14 +176,34 @@ class _Summary:
         elif self.total:
             headline, text = (
                 f"Hợp đồng có {self.total} điểm cần xem lại",
-                "Từng điểm được nêu bên dưới, kèm việc nên làm. Sửa trong hợp đồng (đã ký thì sửa "
-                "bằng phụ lục), rồi tải bản mới lên để kiểm tra lại.",
+                (
+                    "AI bị lỗi trong lần chạy này nên có thể còn điểm khác chưa phát hiện. "
+                    if broken
+                    else f"Mới kết luận được {ratio}, nên có thể còn điểm khác. "
+                    if insufficient
+                    else ""
+                )
+                + "Sửa trong hợp đồng (đã ký thì sửa bằng phụ lục), rồi tải bản mới lên để kiểm "
+                "tra lại.",
+            )
+        elif broken:
+            headline, text = (
+                "Phân tích chưa hoàn tất",
+                "Không kết nối được dịch vụ AI nên hợp đồng chưa được đọc. Đừng dùng kết quả này; "
+                "hãy phân tích lại khi hệ thống hoạt động.",
+            )
+        elif ok > insufficient > 0:
+            headline, text = (
+                "Chưa thấy vấn đề trong phần đã kiểm tra",
+                f"Đã kết luận được {ratio} và đều đạt. Phần còn lại cần xem thêm.",
             )
         elif insufficient:
             headline, text = (
-                "Chưa phát hiện dấu hiệu trái quy định",
-                f"Tuy nhiên còn {insufficient} quy định chưa kết luận được vì thiếu thông tin, "
-                "nên chưa thể khẳng định hợp đồng đáp ứng đầy đủ.",
+                "Chưa đủ cơ sở để kết luận",
+                f"Mới kết luận được {ratio} và đều đạt. Điều này chưa có nghĩa là hợp đồng an toàn."
+                if ok
+                else f"Chưa kết luận được quy định nào trong {insufficient} quy định. Điều này "
+                "không có nghĩa là hợp đồng an toàn.",
             )
         elif ok:
             headline, text = (
@@ -304,17 +334,22 @@ class _Summary:
         by_requirement: dict[str, list[Any]] = {}
         for criterion in self.content.compliance.criterion_results:
             by_requirement.setdefault(criterion.yeu_cau_ca_id, []).append(criterion)
+        pointed = {p.requirement.yeu_cau_ca_id for p in self.points if p.requirement}
         who: Counter = Counter()
         missing: Counter = Counter()
         for result in self.results:
             if requirement_display_status(result) != "INSUFFICIENT":
                 continue
             key = result.yeu_cau_ca_id
+            if key in pointed:
+                continue  # already listed as a point to look at
             owner, fields = wording.who_can_settle(
                 self.applicable.get(key), by_requirement.get(key, [])
             )
             who[owner] += 1
             missing.update(fields)
+        if not who:
+            return
         doc.heading(f"{who.total()} quy định chưa kết luận được", 2)
         doc.paragraph("Đây không phải là vi phạm. Hệ thống chỉ kết luận khi có đủ thông tin.")
         if n := who[wording.CONTRACT]:

@@ -23,14 +23,24 @@ export function readingNotes(text: string | null | undefined): string[] {
       note
         .replace(/\s+(?:tại|ở|trong|theo)\s+D\d+(?!\w)/g, "") // "… tại D16": label and preposition
         .replace(/\bD\d+(?!\w)/g, "một đoạn hợp đồng")
-        .replace(/\btrong batch\b|\bBatch này\b|\bbatch này\b/g, (m) =>
-          m.startsWith("trong") ? "trong phần này" : m[0] === "B" ? "Phần này" : "phần này",
-        )
+        .replace(/\b(b)atch\b(?: này\b)?/gi, (_, b) => (b === "B" ? "Phần này" : "phần này"))
         .trim()
         .replace(/^./, (c) => c.toUpperCase())
         .replace(/[.\s]*$/, "."),
     )
     .filter((note) => note.length > 1);
+}
+
+// Sentences about the AI's own inputs (its fact sheet, risk signals), not about the contract.
+const ABOUT_INPUTS =
+  /fact[ _]?sheet|risk signal|tín hiệu|placeholder|\bC\d\d\b|tiêu chí này|(?:dữ liệu|dữ kiện) (?:được |đã |hiện )?(?:cung cấp|cấp|có)/i;
+
+/** The one or two sentences of a machine explanation that are about the contract itself. */
+export function passageNote(text: string | null | undefined): string | null {
+  const sentences = readingNotes(text)
+    .flatMap((note) => note.split(/(?<=[.!?])\s+(?=\p{Lu})/u))
+    .filter((s) => plain(s) && !ABOUT_INPUTS.test(s));
+  return sentences.slice(0, 2).join(" ") || null;
 }
 
 /** The catalogue's description of a risk as stored. */

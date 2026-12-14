@@ -147,7 +147,7 @@ export function ReviewQueuePage() {
         </Empty>
       ) : (
         <>
-          <Table>
+          <Table cards>
             <thead>
               <tr>
                 <th>Hợp đồng</th>

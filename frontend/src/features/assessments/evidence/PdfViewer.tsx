@@ -14,7 +14,26 @@ import { useEffect, useMemo, useRef, useState } from "react";
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 /** Where to look: the evidence pages and the quoted text to highlight on them. */
-export type PdfTarget = { page: number; pageEnd?: number; quote?: string; nonce: number };
+export type PdfTarget = {
+  page: number;
+  pageEnd?: number;
+  quote?: string;
+  /** Exact place in the stored text, for contracts shown as text (Word files). */
+  doanId?: string;
+  start?: number;
+  /** Chosen in the contract itself: the reader is looking at it, so do not move it. */
+  picked?: boolean;
+  nonce: number;
+};
+
+/** A passage to colour on every page it may be on; a click tells what rests on it. */
+export type PdfMark = {
+  id: string;
+  tone: string;
+  page: number;
+  pageEnd: number;
+  quote: string;
+};
 
 type Hit = { page: number; items: TextItem[] } | null;
 type Match = { status: "found" | "notFound" | "noText"; page: number } | null;
@@ -25,11 +44,12 @@ const PAGE_GAP = 12; // .pdf-page margin-bottom
  * Scroll only the PDF pane. scrollIntoView also scrolls every scrollable ancestor (the whole
  * page), which made the report column beside the PDF jump on each evidence click.
  */
-function scrollInsidePane(el: HTMLElement, align: "start" | "center") {
+export function scrollInsidePane(el: HTMLElement, align: "start" | "center" | "nearest") {
   const pane = el.closest<HTMLElement>(".pdf-scroll");
   if (!pane) return;
   const offset = el.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-  const shift = align === "center" ? (pane.clientHeight - el.offsetHeight) / 2 : 8;
+  if (align === "nearest" && offset >= 0 && offset + el.offsetHeight <= pane.clientHeight) return;
+  const shift = align !== "start" ? (pane.clientHeight - el.offsetHeight) / 2 : 8;
   pane.scrollTop += offset - shift;
 }
 
@@ -122,15 +142,62 @@ async function visibleOccurrence(page: PDFPageProxy, items: TextItem[], found: n
   );
 }
 
+const NO_MARKS: PdfMark[] = [];
+
+/** Text items of each mark on this page; an item belongs to the last mark that covers it. */
+async function markedItems(page: PDFPageProxy, marks: PdfMark[]) {
+  const content = await page.getTextContent();
+  const items = content.items.filter((i): i is TextItem => "str" in i);
+  const owner = new Map<number, PdfMark>();
+  for (const mark of marks) {
+    const chosen = await visibleOccurrence(page, items, findQuotes(items, mark.quote));
+    for (const i of chosen ?? []) if (items[i]!.str.trim()) owner.set(i, mark);
+  }
+  return [...owner].map(([i, mark]) => ({ item: items[i]!, mark }));
+}
+
+/** Where a text item is drawn, in CSS pixels of the page box. */
+function itemBox(viewport: PageViewport, item: TextItem) {
+  const tx = Util.transform(viewport.transform, item.transform);
+  const size = Math.hypot(tx[2], tx[3]);
+  return {
+    left: tx[4] - 2,
+    top: tx[5] - size * 0.95,
+    width: item.width * viewport.scale + 4,
+    height: size * 1.25,
+  };
+}
+
+type Box = ReturnType<typeof itemBox>;
+
+/** Many files store one item per word: join neighbours on a line, so overlaps do not darken. */
+function joinBoxes(boxes: Box[]): Box[] {
+  const lines: Box[] = [];
+  const sorted = [...boxes].sort((a, b) =>
+    Math.abs(a.top - b.top) < a.height / 2 ? a.left - b.left : a.top - b.top,
+  );
+  for (const box of sorted) {
+    const last = lines[lines.length - 1];
+    const gap = last ? box.left - (last.left + last.width) : 0;
+    if (last && Math.abs(box.top - last.top) < last.height / 2 && gap < last.height) {
+      last.width = Math.max(last.width, box.left + box.width - last.left);
+    } else lines.push({ ...box });
+  }
+  return lines;
+}
+
 /** Renders the PDF itself (not the browser viewer) so evidence can be highlighted in place. */
 export function PdfViewer({
   url,
   target,
-  onPage,
+  marks = NO_MARKS,
+  onMark,
 }: {
   url: string;
   target: PdfTarget | null;
-  onPage?: (page: number) => void;
+  /** Least urgent first: a later mark is drawn over an earlier one. */
+  marks?: PdfMark[];
+  onMark?: (id: string) => void;
 }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -170,7 +237,7 @@ export function PdfViewer({
     const box = scroller.current;
     if (!box) return;
     const measure = () => {
-      setWidth(Math.max(0, Math.floor(box.clientWidth - 24)));
+      setWidth(Math.max(0, Math.floor(box.clientWidth - 8)));
       setView({ top: box.scrollTop, height: box.clientHeight });
     };
     measure();
@@ -203,26 +270,24 @@ export function PdfViewer({
         page: found?.page ?? target.page,
       });
       const page = found?.page ?? target.page;
-      onPage?.(page);
       const el = document.getElementById(`pdf-page-${page}`);
-      if (el) scrollInsidePane(el, "start");
+      if (el && !target.picked) scrollInsidePane(el, "start");
     })();
     return () => {
       cancelled = true;
     };
-  }, [doc, target, onPage]);
+  }, [doc, target]);
 
   if (error) return <p className="pdf-message">Không mở được tệp PDF: {error}</p>;
   if (!doc) return <p className="pdf-message">Đang mở hợp đồng…</p>;
   return (
     <div className="pdf-viewer">
-      {match && (
+      {/* A passage that was found shows itself; only a miss needs words. */}
+      {match && match.status !== "found" && (
         <p className={`pdf-match ${match.status}`}>
-          {match.status === "found"
-            ? `Đoạn được tô vàng ở trang ${match.page}.`
-            : match.status === "noText"
-              ? `Trang ${match.page} là bản scan (ảnh), không tô sáng được; hãy tìm đoạn này trên trang.`
-              : `Không dò được đúng đoạn trên trang ${match.page}; đang hiển thị trang đó.`}
+          {match.status === "noText"
+            ? `Trang ${match.page} là bản scan (ảnh), không tô sáng được; hãy tìm đoạn này trên trang.`
+            : `Không dò được đúng đoạn trên trang ${match.page}; đang hiển thị trang đó.`}
         </p>
       )}
       <div
@@ -249,6 +314,9 @@ export function PdfViewer({
                 near={near}
                 highlight={hit?.page === n ? hit.items : null}
                 nonce={target?.nonce}
+                picked={target?.picked}
+                marks={marks}
+                onMark={onMark}
               />
             );
           })}
@@ -265,6 +333,9 @@ function PdfPage({
   near,
   highlight,
   nonce,
+  picked,
+  marks,
+  onMark,
 }: {
   doc: PDFDocumentProxy;
   number: number;
@@ -273,6 +344,9 @@ function PdfPage({
   near: boolean;
   highlight: TextItem[] | null;
   nonce?: number;
+  picked?: boolean;
+  marks: PdfMark[];
+  onMark?: (id: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -315,29 +389,60 @@ function PdfPage({
 
   const rects = useMemo(() => {
     if (!viewport || !highlight) return [];
-    return highlight.map((item) => {
-      const tx = Util.transform(viewport.transform, item.transform);
-      const size = Math.hypot(tx[2], tx[3]);
-      return {
-        left: tx[4] - 2,
-        top: tx[5] - size * 0.95,
-        width: item.width * viewport.scale + 4,
-        height: size * 1.25,
-      };
-    });
+    return joinBoxes(highlight.map((item) => itemBox(viewport, item)));
   }, [viewport, highlight]);
+
+  // Marks of this page, looked up once the page is drawn.
+  const [marked, setMarked] = useState<Awaited<ReturnType<typeof markedItems>>>([]);
+  const markBoxes = useMemo(() => {
+    if (!viewport) return [];
+    const byMark = new Map<PdfMark, Box[]>();
+    for (const { item, mark } of marked)
+      byMark.set(mark, [...(byMark.get(mark) ?? []), itemBox(viewport, item)]);
+    return [...byMark].flatMap(([mark, boxes]) => joinBoxes(boxes).map((box) => ({ mark, box })));
+  }, [viewport, marked]);
+  useEffect(() => {
+    const here = marks.filter((m) => m.page <= number && number <= m.pageEnd);
+    if (!viewport || !here.length) {
+      setMarked([]);
+      return;
+    }
+    let cancelled = false;
+    doc
+      .getPage(number)
+      .then((page) => markedItems(page, here))
+      .then(
+        (found) => !cancelled && setMarked(found),
+        () => undefined, // the page stays readable without its marks
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, number, viewport, marks]);
 
   // Center the first highlighted line once it is drawn (inside the PDF pane only).
   useEffect(() => {
     if (!rects.length) return;
     const line = box.current?.querySelector<HTMLElement>(".pdf-hl");
-    if (line) scrollInsidePane(line, "center");
-  }, [rects, nonce]);
+    if (line) scrollInsidePane(line, picked ? "nearest" : "center");
+  }, [rects, nonce, picked]);
+  const [hot, setHot] = useState<string | null>(null); // the whole passage is framed, not one line
 
   const height = viewport?.height ?? width * aspect;
   return (
     <div className="pdf-page" id={`pdf-page-${number}`} ref={box} style={{ height, width }}>
       <canvas ref={canvas} />
+      {markBoxes.map(({ mark, box }, i) => (
+        // The report lists the same results as buttons; this is the mouse shortcut to them.
+        <span
+          key={i}
+          className={`pdf-mark tone-${mark.tone}${hot === mark.id ? " hot" : ""}`}
+          style={box}
+          onMouseEnter={() => setHot(mark.id)}
+          onMouseLeave={() => setHot(null)}
+          onClick={() => onMark?.(mark.id)}
+        />
+      ))}
       {rects.map((r, i) => (
         <span key={i} className="pdf-hl" style={r} />
       ))}

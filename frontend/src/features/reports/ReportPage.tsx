@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useParams } from "react-router-dom";
 
 import type { AssessmentCase, ReportRecord } from "../../shared/api/client";
-import { useCases, useLegalBasis, useReport, useRequirementNames } from "../../shared/api/queries";
+import { useCases, useLegalBasis, useReport, useRequirementNames, useRunResults } from "../../shared/api/queries";
 import { Icon } from "../../shared/components/icons";
 import { LoadState, MachineText, Notice } from "../../shared/components/ui";
 import { useWorkspaceMode } from "../../shared/auth";
@@ -12,6 +12,7 @@ import { ModeSwitch, useViewMode } from "../../shared/viewMode";
 import { CitationsSection } from "../assessments/citations/CitationsSection";
 import { TopicsSection } from "../assessments/compliance/ComplianceSection";
 import { contractSourceUrl, EvidenceProvider } from "../assessments/evidence/EvidenceViewer";
+import { ContractText } from "../assessments/evidence/ContractText";
 import { PdfViewer, type PdfTarget } from "../assessments/evidence/PdfViewer";
 import { ProfileSection } from "../assessments/profile/ProfileSection";
 import { ClientReviewPanel, LawyerRequestPanel, useOfficialReportId } from "../review/PortalPanels";
@@ -19,7 +20,7 @@ import { ReviewWorkbench } from "../review/ReviewWorkbench";
 import { viDate } from "./explain";
 import { LegalBasisContext } from "./legalBasis";
 import { LegalDrawerProvider } from "./LegalDrawer";
-import { focusDomId, TABS, type TabId, useReportNav } from "./nav";
+import { focusDomId, PickedContext, TABS, type TabId, useReportNav } from "./nav";
 import { OverviewSection } from "./OverviewSection";
 import {
   buildIndex,
@@ -31,6 +32,9 @@ import { SimpleReport } from "./SimpleReport";
 import { TechnicalSection } from "./TechnicalSection";
 import { ReportPresentationContext } from "./assessmentStatus";
 import { useConclusion } from "./attention";
+import { type Bucket, BUCKET_TEXT, BUCKETS } from "./buckets";
+import { type ContractMark, type MarkCheck, useContractMarks } from "./contractMarks";
+import { MarkPanel } from "./MarkPanel";
 
 export function ReportPage() {
   const { baoCaoId = "" } = useParams();
@@ -59,13 +63,44 @@ function ReportView({ record }: { record: ReportRecord }) {
       ),
     [requirementNames.data],
   );
-  const { tab, focus, split, setSplit } = useReportNav();
-  const [pdfPage, setPdfPage] = useState(1);
+  const { tab, focus, go, split, chosen, setSplit } = useReportNav();
+  const client = useWorkspaceMode() === "client";
+  const simple = useViewMode() === "simple" || client;
   const [pdfTarget, setPdfTarget] = useState<PdfTarget | null>(null);
   const source = useContractSource(content.case);
-  // Evidence clicks open the original PDF beside the report and highlight the quote there;
-  // without a readable PDF they fall back to the text drawer.
-  const pdfMode = content.case.source.mime_type === "application/pdf" && !source.error;
+  // Evidence clicks open the contract beside the report and highlight the quote there: the PDF
+  // itself, or the stored text of a Word file. Otherwise they fall back to the text drawer.
+  const readable = isPdf(content.case) ? !source.error : !mockEnabled;
+  // The plain report starts beside the contract where there is room, unless the reader once
+  // closed it. The advanced view has its own columns and opens the contract on request.
+  useEffect(() => {
+    if (chosen || !simple || !readable || mockEnabled) return;
+    if (window.innerWidth >= 1280 && localStorage.getItem(SPLIT_KEY) !== "off") setSplit(true);
+  }, [chosen, simple, readable, setSplit]);
+  const marks = useContractMarks(content, record.run_id, split && readable, record.presentation);
+  // The passage on screen, however the reader got there: a click, the arrows or the report.
+  const current = useMemo(
+    () =>
+      marks.find(
+        (m) =>
+          pdfTarget?.doanId === m.doanId &&
+          (pdfTarget.start ?? 0) === (m.start ?? 0) &&
+          pdfTarget.quote === m.quote,
+      ) ?? null,
+    [marks, pdfTarget],
+  );
+  const picked = useMemo(() => {
+    const ids = (current?.checks ?? []).flatMap((c) => c.requirement ?? c.citation ?? []);
+    return new Set(focus && ids.includes(focus) ? ids : []);
+  }, [current, focus]);
+  const openCheck = useCallback(
+    (check: MarkCheck) => {
+      if (simple) go("overview", check.requirement ?? check.citation);
+      else if (check.criterion) go("topics", check.criterion);
+      else go("contract", check.citation);
+    },
+    [simple, go],
+  );
   // Opening the PDF narrows the report column and reflows it; keep the clicked button where
   // the reader saw it instead of letting the page jump.
   const anchor = useRef<{ el: HTMLElement; top: number } | null>(null);
@@ -103,6 +138,7 @@ function ReportView({ record }: { record: ReportRecord }) {
 
   return (
     <ReportPresentationContext.Provider value={record.presentation ?? null}>
+    <PickedContext.Provider value={picked}>
     <ReportIndexContext.Provider value={index}>
       <RequirementNamesContext.Provider value={namesById}>
         <LegalBasisContext.Provider value={basisById}>
@@ -110,7 +146,7 @@ function ReportView({ record }: { record: ReportRecord }) {
           <EvidenceProvider
             caseInfo={content.case}
             runId={record.run_id}
-            onLocate={pdfMode ? locate : undefined}
+            onLocate={readable ? locate : undefined}
           >
             {/* One tree for both layouts: toggling the PDF must not remount the report, which
                 would close every opened topic and lose the reader's place. */}
@@ -118,10 +154,13 @@ function ReportView({ record }: { record: ReportRecord }) {
               {split && (
                 <SourcePane
                   caseInfo={content.case}
+                  runId={record.run_id}
                   source={source}
-                  page={pdfPage}
                   target={pdfTarget}
-                  onPage={setPdfPage}
+                  marks={marks}
+                  current={current}
+                  onCheck={openCheck}
+                  onLocate={locate}
                 />
               )}
               <div className={split ? "split-report" : undefined}>
@@ -133,16 +172,19 @@ function ReportView({ record }: { record: ReportRecord }) {
         </LegalBasisContext.Provider>
       </RequirementNamesContext.Provider>
     </ReportIndexContext.Provider>
+    </PickedContext.Provider>
     </ReportPresentationContext.Provider>
   );
 }
+
+const isPdf = (caseInfo: AssessmentCase) => caseInfo.source.mime_type === "application/pdf";
 
 /** The original PDF as a same-origin blob URL (checks tenant access; one download per page). */
 function useContractSource(caseInfo: AssessmentCase) {
   const url = contractSourceUrl(caseInfo.hop_dong_id);
   const source = useQuery({
     queryKey: ["contract-source", caseInfo.hop_dong_id],
-    enabled: caseInfo.source.mime_type === "application/pdf",
+    enabled: isPdf(caseInfo),
     staleTime: Infinity,
     retry: false,
     queryFn: async () => {
@@ -157,37 +199,150 @@ function useContractSource(caseInfo: AssessmentCase) {
   return source;
 }
 
+const SPLIT_KEY = "lc.splitContract";
+
+const targetOf = (mark: ContractMark) => ({
+  page: mark.page,
+  pageEnd: mark.pageEnd,
+  quote: mark.quote,
+  doanId: mark.doanId,
+  start: mark.start,
+});
+/** What the colours in the contract mean, and a way to walk through them one by one. */
+function MarkBar({
+  marks,
+  current,
+  hidden,
+  onHidden,
+  onLocate,
+  onStep,
+  still,
+}: {
+  marks: ContractMark[];
+  current: ContractMark | null;
+  hidden: Bucket[];
+  onHidden: (tones: Bucket[]) => void;
+  onLocate: (target: Omit<PdfTarget, "nonce">) => void;
+  onStep: (mark: ContractMark) => void;
+  /** The reader is already at a passage: do not move the page. */
+  still: boolean;
+}) {
+  const list = marks.filter((m) => !hidden.includes(m.tone));
+  const at = current ? list.indexOf(current) : -1;
+  const urgent = list.findIndex((m) => m.tone === "attention");
+  // Open the contract at the first passage to look at, not at its cover.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    // The report keeps showing its conclusion until the reader picks a passage.
+    if (!still && list[urgent]) onLocate(targetOf(list[urgent]));
+  });
+  const step = (by: number) => {
+    const next =
+      at >= 0 ? (at + by + list.length) % list.length : by > 0 ? Math.max(0, urgent) : list.length - 1;
+    const mark = list[next];
+    if (mark) onStep(mark);
+  };
+  return (
+    <div className="mark-bar">
+      {BUCKETS.map((tone) => {
+        const n = marks.filter((m) => m.tone === tone).length;
+        return (
+          n > 0 && (
+            <button
+              key={tone}
+              type="button"
+              className="mark-key"
+              aria-pressed={!hidden.includes(tone)}
+              title={hidden.includes(tone) ? "Bấm để tô lại" : "Bấm để ẩn màu này"}
+              onClick={() =>
+                onHidden(hidden.includes(tone) ? hidden.filter((t) => t !== tone) : [...hidden, tone])
+              }
+            >
+              <i className={`swatch b-${tone}`} />
+              {BUCKET_TEXT[tone]} · {n} đoạn
+            </button>
+          )
+        );
+      })}
+      {list.length > 0 && (
+        <span className="mark-steps">
+          <button type="button" className="circle-btn" aria-label="Đoạn trước" onClick={() => step(-1)}>
+            <Icon name="chevronLeft" />
+          </button>
+          {at >= 0 && `${at + 1}/${list.length}`}
+          <button type="button" className="circle-btn" aria-label="Đoạn sau" onClick={() => step(1)}>
+            <Icon name="chevronRight" />
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** Original contract beside the findings; evidence clicks highlight the quote in it. */
 function SourcePane({
   caseInfo,
+  runId,
   source,
-  page,
   target,
-  onPage,
+  marks,
+  current,
+  onCheck,
+  onLocate,
 }: {
   caseInfo: AssessmentCase;
+  runId: string;
   source: ReturnType<typeof useContractSource>;
-  page: number;
   target: PdfTarget | null;
-  onPage: (page: number) => void;
+  marks: ContractMark[];
+  current: ContractMark | null;
+  onCheck: (check: MarkCheck) => void;
+  onLocate: (target: Omit<PdfTarget, "nonce">) => void;
 }) {
-  const pdf = caseInfo.source.mime_type === "application/pdf";
+  const [hidden, setHidden] = useState<Bucket[]>([]);
+  // Least urgent first, so the passages to look at are drawn on top.
+  const shown = useMemo(
+    () => [...BUCKETS].reverse().flatMap((t) => (hidden.includes(t) ? [] : marks.filter((m) => m.tone === t))),
+    [marks, hidden],
+  );
+  const pdf = isPdf(caseInfo);
+  const results = useRunResults(caseInfo.ca_id, runId, !pdf);
+  const [closed, setClosed] = useState<number | null>(null);
+  const close = useCallback(() => setClosed(target?.nonce ?? null), [target]);
+  const openMark = (id: string) => {
+    const mark = marks.find((m) => m.id === id);
+    if (!mark) return;
+    onLocate({ ...targetOf(mark), picked: true });
+    if (mark.checks[0]) onCheck(mark.checks[0]);
+  };
+  const stepTo = (mark: ContractMark) => {
+    onLocate(targetOf(mark));
+    if (mark.checks[0]) onCheck(mark.checks[0]);
+  };
   const url = contractSourceUrl(caseInfo.hop_dong_id);
   return (
     <aside className="pdf-pane" aria-label="Hợp đồng gốc">
-      <div className="pdf-pane-head small">
-        <span>
-          Hợp đồng gốc · trang {page} · SHA-256 <code>{caseInfo.source.sha256.slice(0, 12)}…</code>
-        </span>
-        {!source.error && (
-          <a href={`${url}#page=${page}`} target="_blank" rel="noreferrer">
-            Mở tab mới
-          </a>
-        )}
-      </div>
+      {(source.data || results.data) && marks.length > 0 && (
+        <MarkBar
+          marks={marks}
+          current={current}
+          hidden={hidden}
+          onHidden={setHidden}
+          onLocate={onLocate}
+          onStep={stepTo}
+          still={target !== null}
+        />
+      )}
       {pdf ? (
         source.data ? (
-          <PdfViewer url={source.data} target={target} onPage={onPage} />
+          <PdfViewer
+            url={source.data}
+            target={target}
+            marks={shown}
+            onMark={openMark}
+          />
         ) : source.error ? (
           <Notice tone="warn">
             <strong>Chưa xem được tệp gốc ở đây.</strong> Tệp PDF của ca này nằm trên máy chủ lưu
@@ -214,9 +369,26 @@ function SourcePane({
           <p className="muted small">Đang tải tệp gốc…</p>
         )
       ) : (
-        <p className="muted small">
-          Tệp DOCX không xem trực tiếp được trong trình duyệt. <a href={url}>Tải tệp gốc</a>.
-        </p>
+        <>
+          {results.data ? (
+            <ContractText
+              chunks={results.data.chunks}
+              target={target}
+              marks={shown}
+              onMark={openMark}
+            />
+          ) : (
+            <p className="muted small">
+              {results.error ? "Chưa tải được nội dung hợp đồng." : "Đang tải hợp đồng…"}
+            </p>
+          )}
+          <p className="contract-source">
+            Nội dung đọc từ tệp Word. <a href={url}>Tải tệp gốc</a>
+          </p>
+        </>
+      )}
+      {current && closed !== target?.nonce && (
+        <MarkPanel mark={current} onOpen={onCheck} onClose={close} />
       )}
     </aside>
   );
@@ -298,11 +470,11 @@ function ReportHeader({ record }: { record: ReportRecord }) {
         <span className={`badge tone-${published ? "good" : "warn"}`}>
           {published
             ? client
-              ? "Bản chính thức · luật sư đã xác nhận"
+              ? "Bản chính thức · Luật sư đã xác nhận"
               : "Đã phát hành"
             : client
-              ? "Bản nháp AI · chưa có luật sư xác nhận"
-              : "Bản nháp · chưa duyệt"}
+              ? "Báo cáo sơ bộ · Chưa qua luật sư thẩm định"
+              : "Báo cáo sơ bộ · Chưa phát hành"}
         </span>
         {kase.assessment_context.review_mode === "DRAFT_REVIEW" && (
           <span className="badge tone-neutral">Rà soát dự thảo trước khi ký</span>
@@ -322,7 +494,7 @@ function ReportHeader({ record }: { record: ReportRecord }) {
           // The short file holds what this view shows; the full one is in the advanced view.
           <a className="button" href={exportUrl("pdf&detail=summary")}>
             <Icon name="download" />
-            {published ? "Tải báo cáo (PDF)" : "Tải bản nháp (PDF)"}
+            {published ? "Tải báo cáo (PDF)" : "Tải báo cáo sơ bộ (PDF)"}
           </a>
         )}
         {!mockEnabled && !simple && (
@@ -356,7 +528,10 @@ function ReportHeader({ record }: { record: ReportRecord }) {
 function SplitToggle() {
   const { split, setSplit } = useReportNav();
   return (
-    <button type="button" className="button" aria-pressed={split} onClick={() => setSplit(!split)}>
+    <button type="button" className="button" aria-pressed={split} onClick={() => {
+        localStorage.setItem(SPLIT_KEY, split ? "off" : "on");
+        setSplit(!split);
+      }}>
       {split ? "Đóng hợp đồng gốc" : "Xem cùng hợp đồng gốc"}
     </button>
   );

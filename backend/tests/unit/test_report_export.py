@@ -52,11 +52,11 @@ def paragraphs(document):
 
 def test_unpublished_and_replayed_reports_are_marked_on_every_export():
     text = " ".join(paragraphs(exporter.report_document(minimal_report())))
-    assert "BẢN NHÁP – chưa rà soát" in text
-    assert "chưa được luật sư duyệt" in text
+    assert "BÁO CÁO SƠ BỘ – chưa rà soát" in text
+    assert "chưa qua luật sư thẩm định" in text
     assert "kết quả mẫu được phát lại" in text
     clean = exporter.report_document(minimal_report("PUBLISHED", "MODULES"))
-    assert not any("BẢN NHÁP" in p or "THAM CHIẾU" in p for p in paragraphs(clean))
+    assert not any("BÁO CÁO SƠ BỘ" in p or "THAM CHIẾU" in p for p in paragraphs(clean))
 
 
 def test_unknown_values_stay_visible():

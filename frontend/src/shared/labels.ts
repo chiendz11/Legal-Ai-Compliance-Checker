@@ -48,7 +48,7 @@ const table: Record<string, Record<string, Label>> = {
     VERIFICATION: { text: "Cần xác minh", tone: "neutral" },
   },
   reportStatus: {
-    DRAFT: { text: "Bản nháp", tone: "warn" },
+    DRAFT: { text: "Báo cáo sơ bộ", tone: "warn" },
     REVIEW_REQUIRED: { text: "Chờ duyệt", tone: "warn" },
     PUBLISHED: { text: "Đã phát hành", tone: "good" },
   },

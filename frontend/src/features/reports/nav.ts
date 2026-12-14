@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { createContext, useCallback, useContext } from "react";
 import { useSearchParams } from "react-router-dom";
 
 /**
@@ -51,17 +51,27 @@ export function useReportNav() {
     },
     [params, setParams],
   );
-  const split = params.get("view") === "split";
+  const view = params.get("view"); // null until the reader (or the page, once) chose a layout
+  const split = view === "split";
   const setSplit = useCallback(
     (on: boolean) => {
       const next = new URLSearchParams(params);
-      if (on) next.set("view", "split");
-      else next.delete("view");
+      next.set("view", on ? "split" : "report");
       setParams(next, { replace: true });
     },
     [params, setParams],
   );
-  return { tab, focus, go, split, setSplit };
+  return { tab, focus, go, split, chosen: view !== null, setSplit };
+}
+
+/** Every item the passage picked in the contract rests on, when the focused one is among them. */
+export const PickedContext = createContext<ReadonlySet<string>>(new Set());
+
+/** Whether an item is framed: the one opened, or another one of the same passage. */
+export function useFramed() {
+  const { focus } = useReportNav();
+  const picked = useContext(PickedContext);
+  return (id: string) => focus === id || picked.has(id);
 }
 
 export const focusDomId = (id: string) => `focus-${id}`;

@@ -1,4 +1,4 @@
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import type {
@@ -8,19 +8,20 @@ import type {
   RiskResult,
 } from "../../shared/api/client";
 import { StatusBadge } from "../../shared/components/ui";
-import { fieldLabel } from "../../shared/fieldLabels";
 import { label } from "../../shared/labels";
 import { profileValue, roleLabel } from "../../shared/profileValues";
 import { displayText } from "../../shared/text";
 import { useWorkspaceMode } from "../../shared/auth";
 import { useOpenEvidence } from "../assessments/evidence/EvidenceViewer";
-import { requirementDisplayStatus, useReportPresentation } from "./assessmentStatus";
+import { useReportPresentation } from "./assessmentStatus";
 import { type AttentionPoint, useConclusion } from "./attention";
-import { useInsufficientCauses } from "./causes";
-import { aiUsage, type Cause } from "./explain";
+import type { Bucket } from "./buckets";
+import { aiUsage } from "./explain";
 import { LegalBasis, LegalBasisContext } from "./legalBasis";
 import { consequence, plain, readingNotes } from "./plainText";
+import { focusDomId, useFramed, useReportNav } from "./nav";
 import { recommendedAction } from "./recommendation";
+import { ResultBar, TopicMap } from "./ResultMap";
 import {
   criterionText,
   requirementIdOf,
@@ -30,21 +31,6 @@ import {
   useRequirementName,
 } from "./reportIndex";
 
-// Who can resolve a requirement the system could not conclude: the contract's author (the
-// contract lacks a fact or a clause), a legal reviewer, or nobody yet (a system limit).
-const FROM_CONTRACT = new Set<Cause>(["PARTY", "MISSING_FACT", "DATE", "NO_EVIDENCE"]);
-const FROM_REVIEWER = new Set<Cause>(["NEEDS_REVIEWER", "AI_PENDING"]);
-// Missing contract facts as the question the contract leaves open (field names read as labels).
-const OPEN_QUESTIONS: Record<string, string> = {
-  la_nha_o_xa_hoi: "căn hộ có phải nhà ở xã hội không",
-  la_nha_xay_moi: "căn hộ có phải nhà xây mới không",
-  la_giao_dich_dien_tu: "hợp đồng có được giao kết bằng phương thức điện tử không",
-  la_hop_dong_theo_mau: "có dùng hợp đồng theo mẫu không",
-  co_thoa_thuan_trong_tai: "có thỏa thuận trọng tài không",
-  co_thoa_thuan_dat_coc: "có thỏa thuận đặt cọc không",
-  ben_ban_co_von_nuoc_ngoai: "bên bán có vốn nước ngoài không",
-  tinh_trang_tai_san: "nhà có sẵn hay hình thành trong tương lai",
-};
 const CITATION_ORDER = ["INVALID", "STALE", "UNKNOWN"];
 const CITATION_WORDS: Record<string, string> = {
   VALID: "hợp lệ",
@@ -64,9 +50,17 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
   const index = useReportIndex();
   const client = useWorkspaceMode() === "client";
   const results = content.compliance.requirement_results;
-  const { attention, ok, insufficient, outside, head, topicOf } = useConclusion(content);
-  const causes = useInsufficientCauses(content);
+  const { attention, outside, head, topicOf } = useConclusion(content);
+  const [only, setOnly] = useState<Bucket | null>(null);
+  const { focus } = useReportNav();
+  useEffect(() => setOnly(null), [focus]); // a passage picked in the contract may be filtered out
+  const pick = (bucket: Bucket) => {
+    setOnly(bucket);
+    const to = bucket === "attention" && attention.points[0] ? focusDomId(attention.points[0].key) : "topic-map";
+    setTimeout(() => document.getElementById(to)?.scrollIntoView({ block: "start" }), 50);
+  };
   const nameOf = useRequirementName();
+  const framed = useFramed();
   // The two branches stay apart (BRD 8.8, AC-11): compliance issues come from the applicable
   // law, citation issues from the legal documents the contract itself names.
   const { points, looseRisks } = attention;
@@ -76,21 +70,6 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
   const citationProblems = findings
     .filter((f) => f.status !== "VALID")
     .sort((a, b) => CITATION_ORDER.indexOf(a.status) - CITATION_ORDER.indexOf(b.status));
-  // Why the rest has no conclusion, by who can do something about it.
-  const sum = (keep: (cause: Cause) => boolean) =>
-    causes.filter(([cause]) => keep(cause)).reduce((n, [, entry]) => n + entry.count, 0);
-  const fromContract = sum((c) => FROM_CONTRACT.has(c));
-  const fromReviewer = sum((c) => FROM_REVIEWER.has(c));
-  const fromSystem = insufficient - fromContract - fromReviewer;
-  const missing = new Map<string, number>();
-  for (const [cause, entry] of causes)
-    if (FROM_CONTRACT.has(cause))
-      for (const [field, n] of entry.fields) missing.set(field, (missing.get(field) ?? 0) + n);
-  const missingFields = [...missing]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5)
-    .map(([field]) => OPEN_QUESTIONS[field] ?? fieldLabel(field).toLowerCase());
-
   const titleOf = (issue: AttentionPoint) =>
     nameOf(requirementIdOf(index, issue.key)) ??
     (issue.requirement ? requirementText(issue.requirement) : null) ??
@@ -98,15 +77,14 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
   // Open only when there is something to act on: a law that is wrong or no longer in force.
   const citationToFix =
     attention.citationRisks.length > 0 || citationCount("INVALID") + citationCount("STALE") > 0;
-  const passed = results.filter((r) => requirementDisplayStatus(r) === "COMPLIANT");
-  const { total, called } = aiUsage(content.compliance.criterion_results);
+  const { total, called, broken } = aiUsage(content.compliance.criterion_results);
 
   const notes = [
     report.report_status === "PUBLISHED"
       ? "Báo cáo này đã được luật sư duyệt và phát hành."
-      : "Đây là kết quả do máy phân tích, chưa được luật sư duyệt. Chỉ nên dùng để tham khảo.",
+      : "Kết quả do AI phân tích, chưa qua luật sư thẩm định, chỉ dùng để tham khảo.",
     "Hệ thống là công cụ hỗ trợ rà soát, không thay thế ý kiến của luật sư hoặc quyết định của cơ quan có thẩm quyền.",
-    ...(total > 0 && called === 0
+    ...(total > 0 && called === 0 && !broken
       ? ["Lần phân tích này chưa dùng AI để đọc nội dung điều khoản, nên phần lớn nội dung chưa kết luận được."]
       : []),
     ...(outside > 0
@@ -122,22 +100,7 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
           <h2>{head.title}</h2>
           <p>{head.text}</p>
         </div>
-        {results.length > 0 && (
-          <ul className="simple-counts" aria-label="Tóm tắt kết quả">
-            <li className={attention.total ? "tone-bad" : undefined}>
-              <strong>{attention.total}</strong>
-              <span>cần xem lại</span>
-            </li>
-            <li>
-              <strong>{ok}</strong>
-              <span>đạt</span>
-            </li>
-            <li>
-              <strong>{insufficient}</strong>
-              <span>chưa kết luận được</span>
-            </li>
-          </ul>
-        )}
+        <ResultBar content={content} onPick={pick} />
       </section>
 
       {status}
@@ -147,7 +110,7 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
           <h3 className="simple-head">Nội dung chưa đáp ứng quy định pháp luật</h3>
           <ol className="issue-list">
             {points.map((issue, i) => (
-              <li key={issue.key} className="issue">
+              <li key={issue.key} className={`issue${framed(issue.key) ? " focused" : ""}`} id={focusDomId(issue.key)}>
                 <IssueHead
                   number={i + 1}
                   topic={topicOf(issue.key)}
@@ -187,40 +150,9 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
         </p>
       )}
 
-      <div className="simple-extra">
-        {insufficient > 0 && (
-          // With nothing to fix, this is the main thing left to read.
-          <details className="simple-more" open={attention.total === 0}>
-            <summary>
-              {insufficient} quy định chưa kết luận được
-              <span className="simple-more-note">không phải là vi phạm</span>
-            </summary>
-            <p>Hệ thống chỉ kết luận khi có đủ thông tin và bằng chứng.</p>
-            <ul className="pending-list">
-              {fromContract > 0 && (
-                <li>
-                  <strong>{fromContract} quy định cần thêm thông tin từ hợp đồng.</strong>{" "}
-                  {missingFields.length > 0
-                    ? `Hợp đồng chưa ghi rõ: ${missingFields.join("; ")}. Làm rõ các thông tin này trong hợp đồng hoặc phụ lục rồi kiểm tra lại.`
-                    : "Hệ thống chưa tìm thấy điều khoản hoặc thông tin liên quan trong hợp đồng."}
-                </li>
-              )}
-              {fromReviewer > 0 && (
-                <li>
-                  <strong>{fromReviewer} quy định cần luật sư xác minh</strong> trước khi
-                  kết luận.
-                </li>
-              )}
-              {fromSystem > 0 && (
-                <li>
-                  <strong>{fromSystem} quy định hệ thống hiện chưa tự đánh giá được.</strong> Đây là
-                  giới hạn của hệ thống, không phải do hợp đồng.
-                </li>
-              )}
-            </ul>
-          </details>
-        )}
+      {results.length > 0 && <TopicMap content={content} only={only} onOnly={setOnly} />}
 
+      <div className="simple-extra">
         {findings.length > 0 && (
           <details className="simple-more" open={citationToFix}>
             <summary>
@@ -241,7 +173,7 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
                 {citationProblems.map((f) => {
                   const reason = label("reasonCode", f.reason_code);
                   return (
-                    <li key={f.finding_id} className="issue">
+                    <li key={f.finding_id} className={`issue${framed(f.finding_id) ? " focused" : ""}`} id={focusDomId(f.finding_id)}>
                       <header className="issue-head">
                         <h4>{index.citationById.get(f.vien_dan_id)?.raw_text ?? "Viện dẫn trong hợp đồng"}</h4>
                         <StatusBadge kind="citation" code={f.status} />
@@ -260,19 +192,6 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
                 })}
               </ul>
             )}
-          </details>
-        )}
-
-        {passed.length > 0 && (
-          <details className="simple-more">
-            <summary>{passed.length} quy định đạt</summary>
-            <ul>
-              {passed.map((r) => (
-                <li key={r.tuan_thu_id}>
-                  {nameOf(requirementIdOf(index, r.yeu_cau_ca_id)) ?? requirementText(r)}
-                </li>
-              ))}
-            </ul>
           </details>
         )}
 

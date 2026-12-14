@@ -25,6 +25,7 @@ export type Cause =
   | "MARKER"
   | "DATE"
   | "NO_AI"
+  | "AI_FAILED"
   | "NEEDS_REVIEWER"
   | "OUTSIDE_SCOPE"
   | "NOT_TRIGGERED"
@@ -56,6 +57,10 @@ export const CAUSES: Record<Cause, { title: string; hint: string }> = {
   NO_AI: {
     title: "Chưa chạy AI đánh giá nội dung",
     hint: "Lần chạy này không gọi AI (hoặc đã hết lượt gọi), nên các điểm kiểm tra còn “chưa xác định”. Bật AI rồi chạy lại.",
+  },
+  AI_FAILED: {
+    title: "Không gọi được AI",
+    hint: "Dịch vụ AI báo lỗi trong lần chạy này nên AI chưa đọc các quy định này. Khắc phục kết nối rồi chạy lại.",
   },
   NEEDS_REVIEWER: {
     title: "Cần luật sư xác minh dữ kiện",
@@ -178,6 +183,12 @@ export function explainApplicable(a: ApplicableRequirement): Explanation {
 }
 
 const AI_NOT_CALLED = "NO_LLM_CALL";
+// C07 keeps this name when the provider gave no usable answer; its reason says what happened.
+const AI_NO_ANSWER = "UNAVAILABLE_PROVIDER_MODEL";
+
+/** The AI service refused or failed: nothing was read, whatever the stored status says. */
+export const aiFailed = (c: CriterionResult) =>
+  c.model_version === AI_NO_ANSWER && /lỗi API|QUOTA_EXHAUSTED/.test(c.uncertainty_reason ?? "");
 
 function noted(criteria: CriterionResult[], pattern: RegExp) {
   return criteria.some((c) => pattern.test(c.uncertainty_reason ?? ""));
@@ -217,12 +228,14 @@ export function explainRequirement(
   }
   if (criteria.length === 0)
     return { cause: "OTHER", text: "Chưa có điểm kiểm tra nào cho quy định này." };
-  const read = criteria.find((c) => c.model_version !== AI_NOT_CALLED);
+  const read = criteria.find((c) => c.model_version !== AI_NOT_CALLED && !aiFailed(c));
   if (read)
     return {
       cause: "AI_PENDING",
       text: explainCriterion(read) ?? "AI đã đọc hợp đồng nhưng chưa kết luận được.",
     };
+  if (criteria.some(aiFailed))
+    return { cause: "AI_FAILED", text: "Không gọi được AI nên chưa kiểm tra quy định này." };
   if (noted(criteria, /offline/i))
     return { cause: "NO_AI", text: "Chưa chạy AI để đọc và đánh giá nội dung hợp đồng." };
   if (noted(criteria, /giới hạn|CALL_LIMIT/i))
@@ -333,10 +346,19 @@ export function explainCriterion(c: CriterionResult): string | null {
   return readableReason(reason) ?? "Chưa kết luận được vì thiếu thông tin.";
 }
 
-/** How many criteria actually went to the AI in this run. */
+/**
+ * The language rule is checked over the whole contract; its stored quote is only a sample line
+ * (often a heading about something else), so it must not be shown as the reason for the result.
+ */
+export const checksWholeContract = (c: CriterionResult) =>
+  (c.model_version ?? "").startsWith("BACKEND_LANGUAGE_CHECK");
+
+/** How many criteria the AI read in this run; the backend's own checks (BACKEND_…) are not AI. */
 export function aiUsage(criteria: CriterionResult[]) {
-  return {
-    total: criteria.length,
-    called: criteria.filter((c) => c.model_version !== AI_NOT_CALLED).length,
-  };
+  const called = criteria.filter(
+    (c) => !/^(?:NO_LLM|BACKEND_|UNAVAILABLE_)/.test(c.model_version ?? ""),
+  ).length;
+  const failed = criteria.filter(aiFailed).length;
+  // Mostly failed = the contract was not read, so the report has no conclusion to give.
+  return { total: criteria.length, called, failed, broken: failed > called };
 }

@@ -28,6 +28,7 @@ export function useInsufficientCauses(content: ReportContent) {
 export const NEXT_STEP: Partial<Record<Cause, string>> = {
   NO_AI:
     "Lần chạy này chưa dùng AI đọc nội dung điều khoản. Liên hệ quản trị viên để bật AI rồi chạy lại hợp đồng từ danh sách.",
+  AI_FAILED: "Dịch vụ AI báo lỗi. Quản trị viên kiểm tra khóa và hạn mức AI, rồi chạy lại hợp đồng.",
   PARTY:
     "Bổ sung các thông tin còn thiếu về giao dịch (ví dụ căn hộ có phải nhà xây mới, nhà ở xã hội) hoặc để luật sư xác nhận ở mục Rà soát.",
   MISSING_FACT:

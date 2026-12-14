@@ -30,7 +30,7 @@ class Document:
 
 
 def add_banners(doc: Document, report: FinalReport) -> None:
-    """What the reader must know first: a draft, made-up facts, or sample data."""
+    """What the reader must know first: not yet official, made-up facts, or sample data."""
     content = report.report_json
     if content.audit.get("evidence_mode") == "SYNTHETIC":
         doc.paragraph(
@@ -41,8 +41,8 @@ def add_banners(doc: Document, report: FinalReport) -> None:
     if report.report_status != "PUBLISHED":
         doc.paragraph(
             f"{label('reportStatus', report.report_status).upper()} – "
-            f"{label('review', report.review_status).lower()}. Đây là kết quả do máy phân tích, "
-            "chưa được luật sư duyệt. Không dùng như kết luận pháp lý.",
+            f"{label('review', report.review_status).lower()}. Kết quả do AI phân tích, chưa "
+            "qua luật sư thẩm định, không thay thế ý kiến pháp lý.",
             emphasis=True,
         )
     if content.audit.get("module_source") == "MODULES_DI_REFERENCE":

@@ -159,14 +159,23 @@ class LegalArticleRef(Model):
     title: str
 
 
+class LegalTextSource(Model):
+    """Where the published wording shown instead of a misread scan was taken from."""
+
+    name: str
+    url: str
+    retrieved: str
+
+
 class LegalSourceDetail(Model):
-    """One law opened for reading; the text is exactly what the pinned snapshot stores."""
+    """One law opened for reading: the stored text, or its published wording (text_source)."""
 
     id: str
     kind: Literal["DOCUMENT", "ARTICLE"]
     title: str
     text: str | None = None
     text_note: Literal["OCR", "MAY_BE_CUT"] | None = None
+    text_source: LegalTextSource | None = None
     pages: list[int | None] | None = None
     url: str | None = None
     verification: str | None = None

@@ -3158,8 +3158,20 @@ export interface components {
             title: string;
         };
         /**
+         * LegalTextSource
+         * @description Where the published wording shown instead of a misread scan was taken from.
+         */
+        LegalTextSource: {
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+            /** Retrieved */
+            retrieved: string;
+        };
+        /**
          * LegalSourceDetail
-         * @description One law opened for reading; the text is exactly what the pinned snapshot stores.
+         * @description One law opened for reading: the stored text, or its published wording (text_source).
          */
         Output_LegalSourceDetail: {
             /** Id */
@@ -3175,6 +3187,7 @@ export interface components {
             text?: string | null;
             /** Text Note */
             text_note?: ("OCR" | "MAY_BE_CUT") | null;
+            text_source?: components["schemas"]["LegalTextSource"] | null;
             /** Pages */
             pages?: (number | null)[] | null;
             /** Url */

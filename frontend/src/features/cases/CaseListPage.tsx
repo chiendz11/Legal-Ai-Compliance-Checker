@@ -105,7 +105,7 @@ export function CaseListPage() {
           )}
         </div>
       ) : (
-        <Table>
+        <Table cards>
           <thead>
             <tr>
               <th>Tài liệu</th>

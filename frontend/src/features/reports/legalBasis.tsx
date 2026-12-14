@@ -1,6 +1,8 @@
-import { createContext, useContext } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import type { LegalBasisItem } from "../../shared/api/client";
+import { viDate } from "./explain";
 import { useLawDrawer } from "./LegalDrawer";
 import { legalSourceUrl, validityTag } from "./lawText";
 
@@ -24,17 +26,66 @@ function chipText(item: LegalBasisItem): string {
   }
 }
 
-function tooltip(item: LegalBasisItem): string {
-  return [
-    item.id,
-    item.kind === "REQUIREMENT_VERSION" || item.kind === "ARTICLE" ? item.title : null,
-    item.document?.ten_van_ban,
-    item.effective_from && `Hiệu lực từ ${item.effective_from}${item.effective_to ? ` đến ${item.effective_to}` : ""}`,
-    item.excerpt,
-    item.verification && `Xác minh: ${item.verification}`,
-  ]
-    .filter(Boolean)
-    .join("\n");
+const CARD_WIDTH = 360;
+
+/** Pointing at a law, or reaching it with Tab, shows what it is before opening it. */
+function WithPreview({
+  item,
+  hint,
+  children,
+}: {
+  item: LegalBasisItem;
+  hint: string | null;
+  children: ReactNode;
+}) {
+  const [at, setAt] = useState<DOMRect | null>(null);
+  const hide = () => setAt(null);
+  useEffect(() => {
+    if (!at) return;
+    // The card does not follow the page; scrolling puts it away.
+    window.addEventListener("scroll", hide, true);
+    return () => window.removeEventListener("scroll", hide, true);
+  }, [at]);
+  const law = item.kind === "DOCUMENT" ? null : item.document?.ten_van_ban;
+  const below = !!at && at.top < 240;
+  return (
+    <span
+      className={`basis${hint ? " opens" : ""}`}
+      onMouseEnter={(event) => setAt(event.currentTarget.getBoundingClientRect())}
+      onMouseLeave={hide}
+      onFocus={(event) =>
+        event.target.matches(":focus-visible") &&
+        setAt(event.currentTarget.getBoundingClientRect())
+      }
+      onBlur={hide}
+      onClick={hide}
+    >
+      {children}
+      {at &&
+        createPortal(
+          <span
+            className="law-card"
+            role="tooltip"
+            style={{
+              left: Math.max(12, Math.min(at.left, window.innerWidth - CARD_WIDTH - 12)),
+              ...(below ? { top: at.bottom + 6 } : { bottom: window.innerHeight - at.top + 6 }),
+            }}
+          >
+            <b>{item.title}</b>
+            {law && <span>{law}</span>}
+            {item.effective_from && (
+              <span>
+                Hiệu lực từ {viDate(item.effective_from)}
+                {item.effective_to && ` đến ${viDate(item.effective_to)}`}
+              </span>
+            )}
+            {item.excerpt && <span className="law-card-text">{item.excerpt}</span>}
+            {hint && <span className="law-card-hint">{hint}</span>}
+          </span>,
+          document.body,
+        )}
+    </span>
+  );
 }
 
 function searchText(item: LegalBasisItem): string {
@@ -100,7 +151,11 @@ export function LegalBasis({ ids, empty = "—" }: { ids: string[] | undefined; 
         const href = law ? null : legalSourceUrl(item.url, searchText(item));
         const validity = validityTag(item);
         return (
-          <span key={id} className="basis" title={tooltip(item)}>
+          <WithPreview
+            key={id}
+            item={item}
+            hint={law ? "Bấm để đọc toàn văn" : href ? "Bấm để mở văn bản" : null}
+          >
             {law ? (
               <button type="button" className="link" onClick={() => law.open(id)}>
                 {text}
@@ -114,7 +169,7 @@ export function LegalBasis({ ids, empty = "—" }: { ids: string[] | undefined; 
             )}
             {validity && <span className="tag quiet">{validity}</span>}
             {pending && <span className="tag">chưa duyệt</span>}
-          </span>
+          </WithPreview>
         );
       })}
     </span>

@@ -143,7 +143,7 @@ def test_the_short_file_says_what_is_wrong_and_what_to_do():
         ("Nên làm", "Sửa mức phạt về tối đa 12%."),
     ]
     text = str(found)
-    assert "BẢN NHÁP" in text  # a draft is marked in the short file too
+    assert "BÁO CÁO SƠ BỘ" in text  # a draft is marked in the short file too
     assert "Quy định B" not in text and "Quy định C" not in text  # only counted
     assert report.model_dump(mode="json") == before
 
@@ -179,8 +179,23 @@ def test_an_empty_report_and_one_without_problems_do_not_claim_success():
     report = minimal_report()
     report.report_json.compliance.requirement_results = [requirement("C", "INSUFFICIENT")]
     text = str(blocks(report))
-    assert "Chưa phát hiện dấu hiệu trái quy định" in text
-    assert "chưa thể khẳng định hợp đồng đáp ứng đầy đủ" in text
+    assert "Chưa đủ cơ sở để kết luận" in text
+    assert "không có nghĩa là hợp đồng an toàn" in text
+    # Few answers stay "not enough", whatever those answers are; most answers may say more.
+    rows = report.report_json.compliance.requirement_results
+    rows += [requirement("A", "COMPLIANT")]
+    assert "Mới kết luận được 1 trong 2 quy định" in str(blocks(report))
+    rows += [requirement("B", "COMPLIANT")]
+    assert "Chưa thấy vấn đề trong phần đã kiểm tra" in str(blocks(report))
+
+
+def test_a_run_the_ai_could_not_read_gives_no_conclusion():
+    failed = check("Không phân tích được criterion: lỗi API AUTHENTICATION.", FAILED)
+    assert wording.ai_broken([failed, check("", "BACKEND_LANGUAGE_CHECK_V1")])
+    assert not wording.ai_broken([failed, check("", "gpt"), check("", "gpt")])
+    # Another reason to have no model name (a rejected answer) is not a service failure.
+    assert not wording.ai_broken([check("QUOTE_MISMATCH", FAILED)])
+    assert wording.who_can_settle(None, [failed]) == (wording.SYSTEM, [])
 
 
 @pytest.mark.parametrize("fmt,magic", [("pdf", b"%PDF"), ("docx", b"PK")])
@@ -191,10 +206,13 @@ def test_the_short_file_renders(fmt, magic):
 
 
 def test_open_questions_are_the_ones_the_web_asks():
-    web = Path(__file__).parents[3] / "frontend/src/features/reports/SimpleReport.tsx"
+    web = Path(__file__).parents[3] / "frontend/src/features/reports/ResultMap.tsx"
     source = web.read_text(encoding="utf-8")
-    table = source[source.index("OPEN_QUESTIONS") : source.index("CITATION_ORDER")]
+    table = source[source.index("OPEN_QUESTIONS") : source.index("const partsOf")]
     assert dict(re.findall(r'^  (\w+): "([^"]+)"', table, re.M)) == wording.OPEN_QUESTIONS
+
+
+FAILED = "UNAVAILABLE_PROVIDER_MODEL"
 
 
 def scope(**kwargs):

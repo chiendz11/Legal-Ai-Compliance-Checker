@@ -80,7 +80,7 @@ function LegalDrawer({
   onClose: () => void;
 }) {
   const { data, error } = useLegalSource(baoCaoId, id);
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const latest = useRef(onClose);
   latest.current = onClose;
   useEffect(() => {
@@ -97,7 +97,7 @@ function LegalDrawer({
   }, [id]);
 
   return (
-    <aside ref={panel} className="drawer law" role="dialog" aria-label="Điều luật" tabIndex={-1}>
+    <aside className="drawer law" role="dialog" aria-label="Điều luật">
       <header className="drawer-head">
         {onBack && (
           <button type="button" className="button" onClick={onBack}>
@@ -109,6 +109,8 @@ function LegalDrawer({
           Đóng
         </button>
       </header>
+      {/* Focused on opening, so the arrow keys scroll the text. */}
+      <div ref={panel} className="drawer-body" tabIndex={-1}>
       {error ? (
         <Notice tone="warn">Chưa mở được điều luật này. Thử lại sau ít phút.</Notice>
       ) : !data ? (
@@ -120,6 +122,7 @@ function LegalDrawer({
       ) : (
         <LawBody source={data} onOpen={onOpen} />
       )}
+      </div>
     </aside>
   );
 }
@@ -181,6 +184,15 @@ function LawBody({ source, onOpen }: { source: LegalSourceDetail; onOpen: (id: s
           {lawParagraphs(source.text).map((paragraph, i) => (
             <p key={i}>{paragraph}</p>
           ))}
+          {source.text_source && (
+            <p className="small muted">
+              Nội dung theo{" "}
+              <a href={source.text_source.url} target="_blank" rel="noreferrer">
+                {source.text_source.name}
+              </a>
+              .
+            </p>
+          )}
         </section>
       ) : (
         !isDocument && <p className="muted">Kho luật chưa có nội dung của điều này.</p>

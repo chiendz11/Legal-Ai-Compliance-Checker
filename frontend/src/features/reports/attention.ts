@@ -5,6 +5,7 @@ import type {
   RiskResult,
 } from "../../shared/api/client";
 import { requirementDisplayStatus } from "./assessmentStatus";
+import { aiUsage } from "./explain";
 import { type ReportIndex, requirementIdOf, useReportIndex, useRequirementGroup } from "./reportIndex";
 import { topicTitle } from "./topics";
 
@@ -107,6 +108,12 @@ export function useConclusion(content: ReportContent): Conclusion {
     ...new Set(attention.points.map((p) => topicOf(p.key)).filter(Boolean)),
   ].slice(0, 3);
 
+  // Requirements with an answer. "No problem found" means little when few were answered, so the
+  // headline says how many (summary.py writes the same words in the short file).
+  const concluded = ok + attention.points.length;
+  const assessed = results.length - outside - notTriggered;
+  const broken = aiUsage(content.compliance.criterion_results).broken;
+
   const head: Conclusion["head"] =
     results.length === 0
       ? {
@@ -118,14 +125,34 @@ export function useConclusion(content: ReportContent): Conclusion {
         ? {
             tone: attention.anyViolation ? "bad" : "warn",
             title: `Hợp đồng có ${attention.total} điểm cần xem lại`,
-            text: `${topics.length ? `Liên quan đến: ${topics.join("; ")}. ` : ""}Từng điểm được nêu bên dưới, kèm đoạn hợp đồng liên quan và việc nên làm.`,
+            text: `${topics.length ? `Liên quan đến: ${topics.join("; ")}. ` : ""}${
+              broken
+                ? "AI bị lỗi trong lần chạy này nên có thể còn điểm khác chưa phát hiện."
+                : insufficient > 0
+                  ? `Mới kết luận được ${concluded} trong ${assessed} quy định, nên có thể còn điểm khác.`
+                  : "Từng điểm được nêu bên dưới."
+            }`,
           }
-        : insufficient > 0
+        : broken
           ? {
-              tone: "unknown",
-              title: "Chưa phát hiện dấu hiệu trái quy định",
-              text: `Tuy nhiên còn ${insufficient} quy định chưa kết luận được vì thiếu thông tin, nên chưa thể khẳng định hợp đồng đáp ứng đầy đủ.`,
+              tone: "warn",
+              title: "Phân tích chưa hoàn tất",
+              text: "Không kết nối được dịch vụ AI nên hợp đồng chưa được đọc. Đừng dùng kết quả này; hãy phân tích lại khi hệ thống hoạt động.",
             }
+        : insufficient > 0
+          ? ok > insufficient
+            ? {
+                tone: "unknown",
+                title: "Chưa thấy vấn đề trong phần đã kiểm tra",
+                text: `Đã kết luận được ${concluded} trong ${assessed} quy định và đều đạt. Phần còn lại cần xem thêm.`,
+              }
+            : {
+                tone: "unknown",
+                title: "Chưa đủ cơ sở để kết luận",
+                text: ok
+                  ? `Mới kết luận được ${concluded} trong ${assessed} quy định và đều đạt. Điều này chưa có nghĩa là hợp đồng an toàn.`
+                  : `Chưa kết luận được quy định nào trong ${assessed} quy định. Điều này không có nghĩa là hợp đồng an toàn.`,
+              }
           : ok > 0
             ? {
                 tone: "good",
@@ -143,7 +170,7 @@ export function useConclusion(content: ReportContent): Conclusion {
     insufficient,
     outside,
     notTriggered,
-    assessed: results.length - outside - notTriggered,
+    assessed,
     head,
     topicOf,
   };

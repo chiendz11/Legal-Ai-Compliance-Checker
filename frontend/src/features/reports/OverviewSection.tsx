@@ -2,18 +2,28 @@ import { useSearchParams } from "react-router-dom";
 
 import type { FinalReport } from "../../shared/api/client";
 import { fieldLabel } from "../../shared/fieldLabels";
-import { label } from "../../shared/labels";
 import { requirementDisplayStatus } from "./assessmentStatus";
 import { type AttentionPoint, useConclusion } from "./attention";
+import type { Bucket } from "./buckets";
 import { NEXT_STEP, useInsufficientCauses } from "./causes";
 import { aiUsage, type Cause, CAUSES, viDate } from "./explain";
 import { useReportNav } from "./nav";
 import { useReportIndex } from "./reportIndex";
+import { ResultBar } from "./ResultMap";
 import {
   RequirementCard,
   useRequirementReason,
 } from "../assessments/compliance/ComplianceSection";
 import { RiskCard } from "../assessments/risks/RisksSection";
+
+/** The result list filters by stored status; the open groups share one. */
+const BUCKET_STATUS: Record<Bucket, string> = {
+  attention: "ATTENTION",
+  ok: "COMPLIANT",
+  reviewer: "INSUFFICIENT",
+  contract: "INSUFFICIENT",
+  system: "INSUFFICIENT",
+};
 
 /** Why a requirement without a conclusion is still a point to review. */
 function pointReason({ requirement, criteria }: AttentionPoint): string | null {
@@ -30,7 +40,7 @@ export function OverviewSection({ report }: { report: FinalReport }) {
   const [, setParams] = useSearchParams();
   const scope = content.applicable_legal_scope;
   const notApplicable = scope.filter((a) => a.applicability_status === "NOT_APPLICABLE").length;
-  const { attention, ok, insufficient, outside, notTriggered, assessed, head } =
+  const { attention, insufficient, outside, notTriggered, assessed, head } =
     useConclusion(content);
   const reasonOf = useRequirementReason();
   const index = useReportIndex();
@@ -55,38 +65,14 @@ export function OverviewSection({ report }: { report: FinalReport }) {
 
   return (
     <div className="overview">
-      <section className={`verdict tone-${head.tone}`} aria-label="Kết luận">
-        <p className="verdict-kicker">Kết luận</p>
-        <h2>{head.title}</h2>
-        <p>{head.text}</p>
+      <section className={`verdict summary tone-${head.tone}`} aria-label="Kết luận">
+        <div>
+          <p className="verdict-kicker">Kết luận</p>
+          <h2>{head.title}</h2>
+          <p>{head.text}</p>
+        </div>
+        <ResultBar content={content} onPick={(b) => openResults({ status: BUCKET_STATUS[b] })} />
       </section>
-
-      <div className="stats">
-        <button
-          type="button"
-          className={`stat${attention.total ? " tone-bad" : ""}`}
-          onClick={() =>
-            document
-              .getElementById("attention-block")
-              ?.scrollIntoView({ block: "start", behavior: "smooth" })
-          }
-        >
-          <strong>{attention.total}</strong>
-          <span>cần xem lại</span>
-        </button>
-        <button type="button" className="stat" onClick={() => openResults({ status: "COMPLIANT" })}>
-          <strong>{ok}</strong>
-          <span>đạt</span>
-        </button>
-        <button
-          type="button"
-          className="stat"
-          onClick={() => openResults({ status: "INSUFFICIENT" })}
-        >
-          <strong>{insufficient}</strong>
-          <span>chưa kết luận được</span>
-        </button>
-      </div>
       <p className="muted small scope-line">
         {[
           `Đã kiểm tra ${assessed} trên ${scope.length} quy định đối chiếu`,
@@ -191,15 +177,17 @@ export function OverviewSection({ report }: { report: FinalReport }) {
 /** Everything a reader must know before trusting the numbers, in one box instead of banners. */
 function ResultNotes({ report }: { report: FinalReport }) {
   const content = report.report_json;
-  const { total, called } = aiUsage(content.compliance.criterion_results);
+  const { total, called, failed } = aiUsage(content.compliance.criterion_results);
   const assessed = content.case.assessment_context;
   const notes: string[] = [];
   notes.push(
     report.report_status === "PUBLISHED"
       ? "Báo cáo đã được luật sư duyệt và phát hành."
-      : `Đây là kết quả máy, chưa được luật sư duyệt (${label("reportStatus", report.report_status).text.toLowerCase()}). Không dùng như ý kiến pháp lý chính thức.`,
+      : "Kết quả do AI phân tích, chưa qua luật sư thẩm định, không thay thế ý kiến pháp lý.",
   );
-  if (total > 0 && called === 0)
+  if (failed > 0)
+    notes.push(`Dịch vụ AI báo lỗi ở ${failed} điểm kiểm tra; AI đọc được ${called} điểm.`);
+  else if (total > 0 && called === 0)
     notes.push(
       "Lần chạy này không dùng AI, nên hệ thống chưa đọc hiểu nội dung từng điều khoản: mọi điểm kiểm tra là “chưa xác định”.",
     );

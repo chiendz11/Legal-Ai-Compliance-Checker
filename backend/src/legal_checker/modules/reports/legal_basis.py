@@ -12,6 +12,7 @@ from typing import Any
 
 from legal_checker.modules.citation_validation.temporal_validator import validate_temporal
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
+from legal_checker.modules.reports.official_text import official_text
 from legal_checker.shared.contracts.report import FinalReport
 
 # vbpl.vn moved to a new site: the old document pages (".../Pages/vbpq-thuoctinh.aspx?ItemID=N"
@@ -258,6 +259,8 @@ def describe(knowledge: KnowledgeSnapshot, legal_id: str) -> dict[str, Any]:
     if article := knowledge.articles.get(legal_id):
         document_id = article.get("van_ban_id") or article.get("source_van_ban_id")
         text = article.get("noi_dung_nguon") or article.get("noi_dung") or ""
+        if published := official_text(legal_id, text):
+            text = published[0]
         return {
             "id": legal_id,
             "kind": "ARTICLE",
@@ -307,8 +310,9 @@ def legal_source_for(
 ) -> dict[str, Any] | None:
     """One law as the reader opens it: full stored text, validity and related documents.
 
-    The text is returned exactly as stored; a catalogue entry opens the article it comes
-    from, or its document when it names none. None when the snapshot has no such source.
+    The text is the stored one, or its published wording where the stored one was misread from a
+    scan (`text_source` then says where that comes from). A catalogue entry opens the article it
+    comes from, or its document when it names none. None when the snapshot has no such source.
     """
     _require_pinned(report, knowledge)
     if version := knowledge.versions.get(legal_id):
@@ -323,6 +327,8 @@ def legal_source_for(
     if article is None and document is None:
         return None
     row = describe(knowledge, legal_id)
+    text = (article.get("noi_dung_nguon") or article.get("noi_dung") or None) if article else None
+    published = official_text(legal_id, text)
     document_id = document["van_ban_id"] if document else None
     siblings = [
         {"id": other_id, "title": knowledge.articles[other_id].get("vi_tri") or other_id}
@@ -335,10 +341,9 @@ def legal_source_for(
         "id": legal_id,
         "kind": row["kind"],
         "title": row["title"],
-        "text": (article.get("noi_dung_nguon") or article.get("noi_dung") or None)
-        if article
-        else None,
-        "text_note": _text_note(article),
+        "text": published[0] if published else text,
+        "text_note": None if published else _text_note(article),
+        "text_source": published[1] if published else None,
         "pages": row.get("pages"),
         "url": row.get("url") or live_source_url((document or {}).get("url_nguon")),
         "verification": row.get("verification"),

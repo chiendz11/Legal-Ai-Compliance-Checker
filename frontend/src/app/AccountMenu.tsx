@@ -33,13 +33,7 @@ export function AccountMenu() {
   if (!session) return null;
   const account = signedIn(session);
   const lawyer = workspace === "lawyer";
-  const role = !account
-    ? "Chế độ dev · đủ quyền"
-    : lawyer
-      ? session.roles.includes("publisher")
-        ? "Luật sư · phát hành"
-        : "Luật sư · thẩm định"
-      : null; // a client needs no label for being a client
+  const role = !account ? "Chế độ dev · Đủ quyền" : lawyer ? "Luật sư" : "Khách hàng";
   return (
     <div className="account" ref={box}>
       {open && (
@@ -112,7 +106,7 @@ export function AccountMenu() {
         )}
         <span className="who">
           <b>{session.display_name}</b>
-          {role && <span>{role}</span>}
+          <span>{role}</span>
         </span>
         <span className="account-caret">
           <Icon name="chevronsUpDown" />

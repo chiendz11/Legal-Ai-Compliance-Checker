@@ -25,7 +25,7 @@ export function clientStage(item: CaseRecord): ClientStage {
 
 export const STAGE_TEXT: Record<ClientStage, string> = {
   analysing: "Đang phân tích",
-  draft: "Bản nháp AI (riêng tư)",
+  draft: "Báo cáo sơ bộ (chỉ bạn xem)",
   lawyer: "Chờ luật sư / đang thẩm định",
   official: "Đã được luật sư xác nhận",
   declined: "Văn phòng từ chối tiếp nhận",

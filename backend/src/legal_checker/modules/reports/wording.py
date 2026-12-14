@@ -46,7 +46,7 @@ LABELS: dict[str, dict[str, str]] = {
         "REVIEW_REQUIRED": "Cần luật sư xem xét",
     },
     "reportStatus": {
-        "DRAFT": "Bản nháp",
+        "DRAFT": "Báo cáo sơ bộ",
         "REVIEW_REQUIRED": "Chờ duyệt",
         "PUBLISHED": "Đã phát hành",
     },
@@ -334,9 +334,23 @@ _BORROWED_WORDS = {
 _BORROWED = re.compile(r"\b(?:" + "|".join(_BORROWED_WORDS) + r")\b")
 
 
+# "Q3", "Q9–Q10", "các đoạn Q24 và Q27": numbers of the quotes the AI was given.
+_QUOTE_LABELS = re.compile(
+    r"(^|.\s*)(?:các (?:dòng|đoạn|trích đoạn) )?\bQ\d+(?:\s*[–-]\s*Q?\d+)?"
+    r"(?:(?:, | và )Q\d+(?:\s*[–-]\s*Q?\d+)?)*",
+    re.IGNORECASE,
+)
+
+
 def strip_engine_marks(text: str) -> str:
     text = re.sub(r"Conclusion target:[^.]*\.\s*", "", text)
-    return re.sub(r"\[(?:MACHINE_DRAFT_REVIEW|BACKEND_LANGUAGE_CHECK)\]\s*", "", text).strip()
+    text = re.sub(r"\[(?:MACHINE_DRAFT_REVIEW|BACKEND_LANGUAGE_CHECK)\]\s*", "", text)
+
+    def contract(match: re.Match[str]) -> str:
+        starts = re.search(r"^$|[.:;]\s*$", match[1])
+        return f"{match[1]}{'Hợp đồng' if starts else 'hợp đồng'}"
+
+    return _QUOTE_LABELS.sub(contract, text).strip()
 
 
 def _plain_words(text: str) -> str:
@@ -364,8 +378,17 @@ def _notes(text: str) -> list[str]:
             continue
         note = re.sub(r"\s+(?:tại|ở|trong|theo)\s+D\d+(?!\w)", "", part)
         note = re.sub(r"\bD\d+(?!\w)", "một đoạn hợp đồng", note)
-        note = note.replace("trong batch", "trong phần này").replace("Batch này", "Phần này")
-        note = _plain_words(note.replace("batch này", "phần này")).strip()
+        note = re.sub(
+            r"\b(b)atch\b(?: này\b)?",
+            lambda m: "Phần này" if m[1] == "B" else "phần này",
+            note,
+            flags=re.IGNORECASE,
+        )
+        note = re.sub(
+            r"\b(?:document[ _])?fact[ _]sheet\b", "thông tin trích từ hợp đồng", note, flags=re.I
+        )
+        note = re.sub(r"\brisk signal\b", "tín hiệu rủi ro", note, flags=re.I)
+        note = _plain_words(note).strip()
         if len(note) > 1:
             note = note[0].upper() + note[1:]
             note = note.rstrip(". \n") + "."
@@ -521,6 +544,22 @@ def open_question(name: str) -> str:
     return OPEN_QUESTIONS.get(name) or field_label(name).lower()
 
 
+def ai_failed(criterion: Any) -> bool:
+    """The AI service refused or failed, so nothing was read (explain.ts aiFailed)."""
+    return criterion.model_version == "UNAVAILABLE_PROVIDER_MODEL" and bool(
+        re.search(r"lỗi API|QUOTA_EXHAUSTED", criterion.uncertainty_reason or "")
+    )
+
+
+def ai_broken(criteria: list[Any]) -> bool:
+    """Mostly failed calls: the contract was not read and the report has no conclusion to give."""
+    failed = sum(map(ai_failed, criteria))
+    read = sum(
+        not re.match(r"NO_LLM|BACKEND_|UNAVAILABLE_", c.model_version or "") for c in criteria
+    )
+    return failed > read
+
+
 def who_can_settle(applicable: Any, criteria: list[Any]) -> tuple[str, list[str]]:
     """Who can settle an inconclusive requirement, and the contract facts it lacks.
 
@@ -541,8 +580,10 @@ def who_can_settle(applicable: Any, criteria: list[Any]) -> tuple[str, list[str]
                 return CONTRACT, []
     if not criteria:
         return SYSTEM, []
-    if any(c.model_version != "NO_LLM_CALL" for c in criteria):
+    if any(c.model_version != "NO_LLM_CALL" and not ai_failed(c) for c in criteria):
         return REVIEWER, []  # read by the AI without a conclusion
+    if any(map(ai_failed, criteria)):
+        return SYSTEM, []
     trace = "\n".join(c.uncertainty_reason or "" for c in criteria)
     if re.search(r"offline|giới hạn|CALL_LIMIT", trace, re.I):
         return SYSTEM, []

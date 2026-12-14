@@ -40,7 +40,7 @@ const SECTIONS = [
   ],
   [
     "Xem trong hợp đồng",
-    "Ở bất kỳ đâu có nút này, bấm vào sẽ mở bản PDF gốc bên cạnh và tô vàng đúng đoạn được nhắc tới.",
+    "Ở bất kỳ đâu có nút này, bấm vào sẽ mở hợp đồng gốc bên cạnh và đóng khung đúng đoạn được nhắc tới. Màu tô trong hợp đồng giống màu ở bảng kết luận.",
   ],
 ];
 
@@ -53,7 +53,7 @@ const TERMS = [
   ["Quy định áp dụng", "Một yêu cầu pháp luật (ví dụ: đặt cọc không quá 5% giá bán) mà hợp đồng loại này phải đáp ứng tại ngày ký."],
   ["Điểm kiểm tra", "Một ý cụ thể cần kiểm tra trong một quy định. Mỗi quy định có một hoặc nhiều điểm kiểm tra."],
   ["Chưa xác định", "Điểm kiểm tra chưa có kết luận, thường vì chưa chạy AI hoặc chưa tìm thấy đoạn hợp đồng liên quan."],
-  ["Bản nháp / Đã phát hành", "Bản nháp là kết quả máy, chưa được luật sư duyệt. Chỉ bản Đã phát hành mới dùng như kết luận chính thức."],
+  ["Báo cáo sơ bộ / Đã phát hành", "Báo cáo sơ bộ do AI phân tích, chưa qua luật sư thẩm định. Chỉ bản Đã phát hành mới dùng như kết luận chính thức."],
 ];
 
 /** Plain-language guide: what the system does, how to read a report, and the terms it uses. */
@@ -61,7 +61,7 @@ export function HelpPage() {
   return (
     <Section
       title="Hướng dẫn sử dụng"
-      description="Hệ thống kiểm tra hợp đồng mua bán căn hộ chung cư với quy định pháp luật hiện hành và chỉ ra điểm cần xem lại. Kết quả là bản nháp hỗ trợ luật sư, không thay thế ý kiến pháp lý."
+      description="Hệ thống kiểm tra hợp đồng mua bán căn hộ chung cư với quy định pháp luật hiện hành và chỉ ra điểm cần xem lại. Kết quả là báo cáo sơ bộ hỗ trợ luật sư, không thay thế ý kiến pháp lý."
     >
       <h3 className="subhead">Cách hoạt động</h3>
       <ol className="help-steps">

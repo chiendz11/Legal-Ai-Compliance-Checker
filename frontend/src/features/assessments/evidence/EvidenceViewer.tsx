@@ -5,6 +5,7 @@ import { useRunResults } from "../../../shared/api/queries";
 import { Notice } from "../../../shared/components/ui";
 import { displayText } from "../../../shared/text";
 import { useLawDrawer } from "../../reports/LegalDrawer";
+import type { PdfTarget } from "./PdfViewer";
 
 export const contractSourceUrl = (hopDongId: string) =>
   `/api/v1/contracts/${encodeURIComponent(hopDongId)}/source`;
@@ -33,7 +34,7 @@ export function EvidenceProvider({
 }: {
   caseInfo: AssessmentCase;
   runId: string;
-  onLocate?: (target: { page: number; pageEnd?: number; quote?: string }) => void;
+  onLocate?: (target: Omit<PdfTarget, "nonce">) => void;
   children: ReactNode;
 }) {
   const [target, setTarget] = useState<EvidenceTarget | null>(null);
@@ -71,6 +72,8 @@ export function EvidenceProvider({
       page: chunk.page_start,
       pageEnd: chunk.page_end,
       quote: target.quote ?? span ?? chunk.noi_dung.slice(0, 160),
+      doanId: chunk.doan_id,
+      start: target.start ?? 0,
     });
     setTarget(null); // a later click on the same evidence locates it again
   }, [chunk, target, onLocate]);
@@ -88,6 +91,7 @@ export function EvidenceProvider({
               Đóng
             </button>
           </header>
+          <div className="drawer-body">
           {results.isPending && <p className="muted">Đang tải văn bản của run…</p>}
           {results.error && (
             <Notice tone="bad">
@@ -115,6 +119,7 @@ export function EvidenceProvider({
               <ChunkText text={chunk.noi_dung} target={target} />
             </>
           )}
+          </div>
         </aside>
       )}
     </EvidenceContext.Provider>

@@ -594,6 +594,11 @@ svg.i {
   color: var(--ink-2);
 }
 
+.button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--ink-2);
+  border-color: var(--ink-2);
+}
+
 /* Toggles (filters, split view): the selected pill turns ink. */
 .button[aria-pressed="true"] {
   background: var(--ink);
@@ -874,6 +879,53 @@ tbody.loading {
   font-size: 0.85em;
 }
 
+.basis.opens {
+  transition: background 0.12s;
+}
+.basis.opens:hover {
+  background: rgb(37 99 235 / 0.14);
+}
+.basis .link,
+.basis .link:hover,
+.basis a:hover {
+  text-decoration: none;
+}
+
+.law-card {
+  position: fixed;
+  z-index: 70;
+  display: grid;
+  gap: 4px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: #fff;
+  box-shadow: 0 12px 32px -8px rgb(15 23 42 / 0.3);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+.law-card b {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.law-card-text {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 4px;
+  color: var(--ink-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.law-card-hint {
+  margin-top: 4px;
+  color: var(--blue);
+  font-weight: 500;
+}
+
 /* ---------- Evidence drawer ---------- */
 .drawer {
   position: fixed;
@@ -885,15 +937,28 @@ tbody.loading {
   background: var(--frame);
   border-radius: var(--r-xl);
   box-shadow: 0 24px 60px rgb(15 23 42 / 0.18);
-  padding: 18px 22px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .drawer-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 12px;
+  padding: 14px 22px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Only the body scrolls, between the header and the rounded corners, so its scrollbar never
+   crosses either of them. */
+.drawer-body {
+  flex: 1;
+  min-height: 0;
+  margin: 4px 4px 16px 0;
+  padding: 12px 18px 4px 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
 }
 
 .drawer-head .button {
@@ -917,21 +982,10 @@ tbody.loading {
 }
 
 /* ---------- Law drawer ---------- */
-.drawer.law {
-  outline: none;
+.drawer.law .drawer-body {
   display: grid;
   align-content: start;
   gap: 14px;
-}
-
-.drawer.law .drawer-head {
-  position: sticky;
-  top: -18px;
-  z-index: 1;
-  margin: -18px -22px 0;
-  padding: 14px 22px 10px;
-  background: var(--frame);
-  border-bottom: 1px solid var(--line);
 }
 
 .law-loading {
@@ -1332,8 +1386,9 @@ tbody.loading {
   gap: 6px 10px;
 }
 
+/* Ink, not a colour: the five result colours each mean something. */
 .focused {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
 
@@ -1475,6 +1530,66 @@ blockquote.raw {
   background: var(--row-hover);
 }
 
+/* A list of contracts too wide for its box turns each row into a card: name and buttons on top,
+   the rest under them. Nothing is cut off or reached by sideways scrolling. */
+.table-wrap.cards {
+  container-type: inline-size;
+}
+@container (max-width: 1000px) {
+  .cards .table,
+  .cards .table tbody {
+    display: block;
+  }
+  .cards .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .cards .table tr {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 8px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--card);
+  }
+  .cards .table tbody tr:hover {
+    background: var(--row-hover);
+  }
+  .cards .table td,
+  .cards .table tbody tr:hover td {
+    padding: 0;
+    background: none;
+  }
+  .cards .table td:first-child {
+    flex: 1 1 100%;
+    padding-right: 240px; /* room for the buttons in the corner */
+    overflow-wrap: anywhere;
+  }
+  .cards .table td:last-child {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+  }
+}
+@container (max-width: 560px) {
+  .cards .table td:first-child {
+    padding-right: 0;
+  }
+  .cards .table td:last-child {
+    position: static;
+    flex: 1 1 100%;
+  }
+  .cards .row-actions {
+    justify-content: flex-start;
+  }
+}
+
 .disclosure {
   margin-top: 14px;
   background: var(--surface);
@@ -1517,13 +1632,6 @@ blockquote.raw {
   flex-direction: column;
   gap: 8px;
   height: calc(100vh - 24px);
-}
-
-.pdf-pane-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--muted);
 }
 
 .pdf-pane iframe {
@@ -1649,6 +1757,7 @@ ins {
   .app,
   .app.collapsed {
     grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr; /* a short page must not stretch the top bar */
   }
   .sidebar {
     position: sticky;
@@ -1677,7 +1786,7 @@ ins {
     flex-direction: row;
     order: 3;
     width: 100%;
-    overflow-x: auto;
+    flex-wrap: wrap;
   }
   .sb-foot {
     display: none;
@@ -2720,12 +2829,17 @@ ins {
   }
   .section-nav {
     position: static;
-    flex-direction: row;
-    overflow-x: auto;
+    flex-flow: row wrap; /* every section stays in sight: no sideways scrolling */
   }
   .section-nav button {
     width: auto;
+    min-height: 36px;
+    padding: 6px 8px;
+    gap: 6px;
     white-space: nowrap;
+  }
+  .section-nav .section-num {
+    display: none;
   }
   .section-nav button.muted-item {
     margin-top: 0;
@@ -2778,53 +2892,133 @@ ins {
   color: var(--red-ink);
   max-width: 80ch;
 }
+/* Run page: one centred column, the steps joined by a line; only the current one explains itself. */
+.run-page {
+  max-width: 560px;
+  margin: 4vh auto 0;
+}
+.run-head {
+  margin-bottom: 20px;
+}
+.run-head h2 {
+  margin: 4px 0 0;
+  font-size: 26px;
+  font-weight: 600;
+}
+.run-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.run-file .i {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.run-note {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
 .steps {
   list-style: none;
-  padding: 0;
-  margin: 0 0 18px;
-  display: grid;
-  gap: 10px;
-  max-width: 820px;
-}
-.step {
-  display: grid;
-  grid-template-columns: 36px 1fr auto;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
+  padding: 22px 22px 4px;
+  margin: 0 0 14px;
   border: 1px solid var(--line);
   border-radius: var(--r);
   background: var(--surface);
 }
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 14px;
+  min-height: 58px;
+  padding-bottom: 18px;
+}
+.step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 32px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.step.tone-good:not(:last-child)::before {
+  background: var(--green);
+}
+.step.tone-good,
+.step.tone-info,
+.step.tone-bad,
+.step.tone-neutral {
+  background: none;
+}
 .step-num {
-  width: 32px;
-  height: 32px;
+  position: relative;
+  width: 28px;
+  height: 28px;
   border-radius: 99px;
   display: grid;
   place-items: center;
+  font-size: 13px;
   font-weight: 600;
   background: var(--row);
   color: var(--muted);
+}
+.step-num .i {
+  width: 16px;
+  height: 16px;
 }
 .step.tone-good .step-num {
   background: var(--green);
   color: #fff;
 }
 .step.tone-info .step-num {
-  background: var(--blue);
-  color: #fff;
+  background: var(--blue-50);
+  color: var(--blue-ink);
 }
-.step.tone-bad {
-  border-color: rgb(220 38 38 / 0.35);
+.step.tone-info .step-num::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 2px solid transparent;
+  border-top-color: var(--blue);
+  border-right-color: var(--blue);
+  border-radius: 99px;
+  animation: step-spin 1s linear infinite;
 }
 .step.tone-bad .step-num {
   background: var(--red);
   color: #fff;
 }
+.step.tone-bad .step-body {
+  color: var(--red-ink);
+}
 .step-body {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  padding-top: 3px;
+  color: var(--ink);
+}
+.step.tone-neutral .step-body {
+  color: var(--muted);
+}
+.step.tone-neutral .step-body strong,
+.step.tone-good .step-body strong {
+  font-weight: 500;
+}
+@keyframes step-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ---------- Contract profile ---------- */
@@ -2912,9 +3106,8 @@ ins {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background: #e5e7eb;
-  border-radius: var(--r-lg);
-  padding: 12px;
+  overscroll-behavior: contain;
+  padding: 2px 4px; /* no box of its own: the scrollbar would stick out of rounded corners */
 }
 .pdf-page {
   position: relative;
@@ -2927,8 +3120,8 @@ ins {
 }
 .pdf-hl {
   position: absolute;
-  background: rgb(250 204 21 / 0.45);
-  outline: 2px solid rgb(234 179 8 / 0.9);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
   border-radius: 2px;
   mix-blend-mode: multiply;
   pointer-events: none;
@@ -2937,11 +3130,11 @@ ins {
 @keyframes pdf-hl-pulse {
   0% {
     outline-offset: 6px;
-    outline-color: rgb(234 179 8 / 0);
+    outline-color: rgb(17 24 39 / 0);
   }
   100% {
     outline-offset: 0;
-    outline-color: rgb(234 179 8 / 0.9);
+    outline-color: rgb(17 24 39 / 0.9);
   }
 }
 .pdf-page-no {
@@ -2956,10 +3149,6 @@ ins {
   font-size: 13px;
   padding: 6px 12px;
   border-radius: var(--r-sm);
-}
-.pdf-match.found {
-  background: rgb(250 204 21 / 0.18);
-  color: #854d0e;
 }
 .pdf-match.notFound,
 .pdf-match.noText {
@@ -2990,13 +3179,16 @@ ins {
   position: sticky;
   top: 0;
   z-index: 4;
-  flex-direction: row;
-  overflow-x: auto;
+  flex-flow: row wrap;
   padding: 6px;
   box-shadow: 0 4px 12px -8px rgb(15 23 42 / 0.25);
 }
+.split-report .section-nav .section-num {
+  display: none;
+}
 .split-report .section-nav button {
   width: auto;
+  gap: 6px;
   white-space: nowrap;
   min-height: 34px;
   font-size: 13px;
@@ -3125,46 +3317,10 @@ ins {
   flex: 1 1 380px;
   min-width: 0;
 }
-.verdict.summary .simple-counts {
-  flex: 0 1 420px;
-}
 .simple-report {
   display: grid;
   gap: 20px;
   font-size: 15.5px;
-}
-.simple-counts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.simple-counts li {
-  display: flex;
-  flex-direction: column;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--surface);
-  color: var(--ink);
-}
-.simple-counts strong {
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.15;
-}
-.simple-counts span {
-  color: var(--muted);
-  font-size: 13.5px;
-}
-.simple-counts li.tone-bad {
-  background: var(--red-50);
-  border-color: rgb(220 38 38 / 0.25);
-}
-.simple-counts li.tone-bad strong {
-  color: var(--red);
 }
 .simple-head {
   font-size: 18px;
@@ -3303,12 +3459,10 @@ ins {
   .issue-facts > div {
     grid-template-columns: 1fr;
   }
-  .simple-counts,
   .overview .stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
-  .simple-counts li,
   .overview .stat {
     padding: 10px;
   }
@@ -3830,8 +3984,9 @@ ins {
   bottom: calc(100% + 10px);
   left: 0;
   width: 340px;
+  display: flex;
+  flex-direction: column;
   max-height: 440px;
-  overflow: auto;
   background: var(--frame);
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -3840,13 +3995,10 @@ ins {
 }
 
 .bell-head {
-  position: sticky;
-  top: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px;
-  background: var(--frame);
   border-bottom: 1px solid var(--line);
 }
 
@@ -3857,8 +4009,10 @@ ins {
 
 .bell-list {
   list-style: none;
-  margin: 0;
-  padding: 6px;
+  min-height: 0;
+  margin: 2px 2px 10px 0;
+  padding: 4px 4px 0 6px;
+  overflow: auto; /* below the header and above the rounded corner */
 }
 
 .bell-item {
@@ -4753,7 +4907,7 @@ a.recent-card:hover {
 .table td .cell-title,
 .table td .cell-note,
 .table td > .muted.small,
-.table td > span {
+.table td > span:not([class]) {
   display: block;
 }
 
@@ -4821,13 +4975,17 @@ a.recent-card:hover {
   .app.menu-open .client-sidebar .sb-history {
     max-height: 50vh;
   }
-  .bell-pop {
-    position: fixed;
-    left: 12px;
-    right: 12px;
+  /* The account row is at the top of the page here: what it opens goes down, not up. */
+  .account-menu {
+    top: calc(100% + 8px);
     bottom: auto;
-    top: 64px;
-    width: auto;
+  }
+  .bell-pop {
+    top: calc(100% + 10px);
+    bottom: auto;
+    left: auto;
+    right: 0;
+    width: min(340px, calc(100vw - 28px));
   }
   .hero {
     min-height: 0;
@@ -4858,6 +5016,14 @@ a.recent-card:hover {
 }
 
 @media (max-width: 560px) {
+  /* The pages do not fit on one line of a phone: they open with the menu button. */
+  .sb-nav {
+    display: none;
+  }
+  .app.menu-open .sb-nav {
+    display: flex;
+    flex-direction: column;
+  }
   .section-head {
     flex-wrap: wrap;
   }
@@ -4887,4 +5053,463 @@ a.recent-card:hover {
     flex-direction: column;
     align-items: stretch;
   }
+}
+
+/* ---------- Result chart: every checked rule in one bar, then by subject ---------- */
+/* Red and green never touch (colour-blind readers); each part is named with its count. */
+.b-attention {
+  background: #dc2626;
+}
+.b-reviewer {
+  background: #2563eb;
+}
+.b-contract {
+  background: #d97706;
+}
+.b-system {
+  background: #a3adba;
+}
+.b-ok {
+  background: #15803d;
+}
+.verdict.summary .result-bar {
+  flex: 1 1 100%;
+}
+.rbar {
+  display: flex;
+  gap: 2px;
+  height: 16px;
+}
+.rbar-box {
+  position: relative;
+  display: block;
+}
+.rbar > i {
+  min-width: 5px;
+  flex-basis: 0;
+  transition: opacity 0.12s;
+}
+.rbar > i.dim {
+  opacity: 0.3;
+}
+.result-bar .rbar > i {
+  position: relative;
+  cursor: pointer;
+}
+.rbar > i > i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+/* The thin bar keeps a comfortable target around it. */
+.rbar-box.thin .rbar {
+  height: 24px;
+}
+.rbar-box.thin .rbar > i {
+  padding: 8px 0;
+}
+.rbar-tip {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  bottom: calc(100% + 6px);
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: #fff;
+  box-shadow: 0 8px 24px -8px rgb(15 23 42 / 0.3);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  pointer-events: none;
+}
+.rbar-tip.one {
+  padding: 8px 12px;
+  color: var(--muted);
+  font-style: normal;
+}
+.rbar-tip.one.end {
+  right: 0;
+  left: auto;
+}
+.rbar-tip.one b {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.rbar-box.thin .rbar-tip {
+  bottom: calc(100% - 2px);
+}
+.rbar-tip > span {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: var(--r-sm);
+}
+.rbar-tip > span.on {
+  background: var(--row);
+  font-weight: 600;
+}
+.rbar-tip strong {
+  min-width: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.rbar-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 4px 8px;
+  margin: 12px -8px -6px;
+  padding: 0;
+  list-style: none;
+}
+.rbar-legend button {
+  display: grid;
+  grid-template-columns: 10px auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.rbar-legend button.on:enabled {
+  background: rgb(255 255 255 / 0.7);
+}
+.rbar-legend button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.rbar-legend strong {
+  font-size: 18px;
+  font-weight: 600;
+}
+.rbar-legend small {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.topic-map {
+  container-type: inline-size;
+  scroll-margin-top: 16px;
+}
+@media (max-width: 900px) {
+  .app.collapsed .sb-head {
+    flex-direction: row; /* beside the contract the bar is collapsed; across the top it stays a row */
+  }
+  .topic-map,
+  .issue {
+    scroll-margin-top: 80px; /* below the fixed top bar */
+  }
+}
+.topic-map > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.topic-map .simple-head {
+  margin: 0;
+}
+.topic-line > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 96px;
+  align-items: center;
+  gap: 16px;
+  padding: 7px 12px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  list-style: none;
+}
+.topic-line > summary::-webkit-details-marker {
+  display: none;
+}
+.topic-rest > summary:hover,
+.topic-line:not([open]) > summary:hover {
+  background: var(--row);
+}
+/* An open subject is one framed block, apart from the row under the pointer. */
+.topic-line {
+  margin: 2px 0;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+}
+.topic-line[open] {
+  margin: 6px 0;
+  border-color: var(--line);
+}
+.topic-name::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 10px 2px 0;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.topic-line[open] .topic-name::before {
+  margin-bottom: 4px;
+  transform: rotate(45deg);
+}
+.topic-rest > summary {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  color: var(--ink-2);
+  font-weight: 500;
+  cursor: pointer;
+}
+.topic-name {
+  padding-left: 16px;
+  text-indent: -16px; /* a second line starts under the name, not under the arrow */
+  font-weight: 500;
+}
+.topic-track > span {
+  display: block;
+}
+.topic-count {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+}
+@container (max-width: 560px) {
+  .topic-line > summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+  }
+  .topic-track {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .rule-list li {
+    grid-template-columns: 10px minmax(0, 1fr);
+  }
+  .rule-list li > button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+.simple-report .rule-list {
+  margin: 4px 0 12px;
+  padding: 0 4px;
+  list-style: none;
+}
+.rule-list li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 6px;
+  border-radius: var(--r-sm);
+}
+.rule-list li.focused {
+  outline-offset: -2px; /* two rules of one passage may be neighbours */
+  background: rgb(15 23 42 / 0.04);
+}
+.rule-list b {
+  display: block;
+  font-weight: 500;
+  font-size: 14.5px;
+}
+.rule-list div > span {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.rule-list button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* The contract stays put while the report scrolls: it starts where it sticks, the page ends where
+   it ends, and reaching its last page does not move the report. */
+@media (min-width: 961px) {
+  .split-layout {
+    margin-bottom: -44px;
+  }
+  .split-layout .pdf-pane {
+    margin-top: -16px;
+  }
+}
+/* ---------- Passages behind the results, coloured in the contract ---------- */
+.pdf-mark {
+  position: absolute;
+  mix-blend-mode: multiply;
+  cursor: pointer;
+}
+/* The five colours of the report's chart (.b-…), light enough to read the text through. */
+.tone-attention {
+  --tone: 220 38 38;
+}
+.tone-reviewer {
+  --tone: 37 99 235;
+}
+.tone-contract {
+  --tone: 217 119 6;
+}
+.tone-system {
+  --tone: 100 116 139;
+}
+.tone-ok {
+  --tone: 21 128 61;
+}
+.pdf-mark,
+.contract-mark[class*="tone-"] {
+  background: rgb(var(--tone) / 0.2);
+  box-shadow: inset 0 -2px rgb(var(--tone) / 0.7);
+}
+.contract-sheet {
+  max-width: 820px;
+  margin: 0 auto 12px;
+  padding: clamp(20px, 6%, 56px);
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(15 23 42 / 0.15);
+  font-size: 15px;
+  line-height: 1.7;
+}
+.contract-sheet p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.contract-sheet .title {
+  font-weight: 600;
+  text-align: center;
+}
+.contract-sheet .article {
+  margin-top: 18px;
+  font-weight: 600;
+}
+.contract-mark {
+  background: none;
+  color: inherit;
+}
+.contract-mark[class*="tone-"] {
+  cursor: pointer;
+}
+/* Pointing at a passage frames all of it; a click keeps the frame, as in the report beside it. */
+.contract-mark.aimed,
+.contract-mark.hot,
+.pdf-mark.hot {
+  border-radius: 4px;
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.mark-panel {
+  flex: none;
+  overflow: auto;
+  max-height: 38%;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ink);
+  background: #fff;
+  font-size: 14px;
+}
+.mark-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mark-panel .circle-btn {
+  width: 28px;
+  height: 28px;
+}
+.mark-panel ul {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.mark-panel p {
+  margin: 4px 0 2px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.mark-panel li {
+  padding-left: 12px;
+  border-left: 2px solid transparent;
+}
+.mark-panel li.on {
+  border-left-color: var(--ink);
+}
+.mark-panel b {
+  display: block;
+}
+.mark-tag {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.contract-source {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.mark-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.mark-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 11px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.mark-key:hover {
+  border-color: var(--muted-2);
+}
+.mark-key[aria-pressed="false"] {
+  background: none;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.mark-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--muted);
+}
+.mark-steps .circle-btn {
+  width: 28px;
+  height: 28px;
 }
