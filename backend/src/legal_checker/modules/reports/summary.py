@@ -235,7 +235,7 @@ class _Summary:
                 "Không có quy định nào cần kết luận",
                 "Các quy định được xét đều không áp dụng cho hợp đồng này trong phạm vi đã chọn.",
             )
-        if self.results and not broken and wording.scan_incomplete(self.content.audit):
+        if self.results and not broken and wording.scan_incomplete(self.content):
             text = f"{text} {wording.SCAN_INCOMPLETE}"
         self.doc.heading(headline, 2)
         self.doc.paragraph(text)

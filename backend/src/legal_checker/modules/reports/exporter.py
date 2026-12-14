@@ -45,7 +45,7 @@ from legal_checker.shared.contracts.report import FinalReport
 
 # Raised when the wording or layout of the files changes, so a file rendered before is not
 # served again for the same report.
-LAYOUT = "3"
+LAYOUT = "4"
 
 MEDIA_TYPES = {
     "pdf": "application/pdf",

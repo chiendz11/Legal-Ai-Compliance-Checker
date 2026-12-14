@@ -698,12 +698,17 @@ def ai_failed(criterion: Any) -> bool:
     )
 
 
-def ai_broken(criteria: list[Any]) -> bool:
-    """Mostly failed calls: the contract was not read and the report has no conclusion to give."""
-    failed = sum(map(ai_failed, criteria))
+def _ai_calls(criteria: list[Any]) -> tuple[int, int]:
+    """How many checks the AI service failed on, and how many the AI read."""
     read = sum(
         not re.match(r"NO_LLM|BACKEND_|UNAVAILABLE_", c.model_version or "") for c in criteria
     )
+    return sum(map(ai_failed, criteria)), read
+
+
+def ai_broken(criteria: list[Any]) -> bool:
+    """Mostly failed calls: the contract was not read and the report has no conclusion to give."""
+    failed, read = _ai_calls(criteria)
     return failed > read
 
 
@@ -715,16 +720,18 @@ def ai_unused(criteria: list[Any]) -> bool:
 
 
 SCAN_INCOMPLETE = (
-    "Bước đọc toàn văn chưa hoàn tất trong lần phân tích này, nên một số quy định chưa được AI "
-    "xem. Nên phân tích lại."
+    "AI chưa đọc hết hợp đồng trong lần phân tích này, nên một số quy định chưa được xem. Nên "
+    "phân tích lại."
 )
 
 
-def scan_incomplete(audit: Any) -> bool:
-    """The whole-contract scan stopped early (explain.ts scanIncomplete)."""
-    return any(
+def scan_incomplete(content: Any) -> bool:
+    """The whole-contract scan stopped early, or the AI service failed on more than 5% of the
+    checks (explain.ts scanIncomplete)."""
+    failed, read = _ai_calls(content.compliance.criterion_results)
+    return 20 * failed > failed + read or any(
         isinstance(d, dict) and d.get("step") == "FULL_DOCUMENT_REVIEW"
-        for d in (audit or {}).get("diagnostics") or []
+        for d in (content.audit or {}).get("diagnostics") or []
     )
 
 

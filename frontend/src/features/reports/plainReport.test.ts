@@ -128,8 +128,17 @@ it("reads the AI's fix apart from what it found", () => {
 });
 
 it("knows when the whole-contract scan did not finish", () => {
-  const report = (diagnostics: unknown[]) =>
-    ({ audit: { diagnostics } }) as unknown as Parameters<typeof scanIncomplete>[0];
+  const report = (diagnostics: unknown[], criterion_results: unknown[] = []) =>
+    ({ audit: { diagnostics }, compliance: { criterion_results } }) as unknown as Parameters<
+      typeof scanIncomplete
+    >[0];
+  const failed = {
+    model_version: "UNAVAILABLE_PROVIDER_MODEL",
+    uncertainty_reason: "Không phân tích được criterion: lỗi API QUOTA_EXHAUSTED.",
+  };
+  const read = Array(40).fill({ model_version: "gpt" });
+  expect(scanIncomplete(report([], [failed, ...read]))).toBe(false);
+  expect(scanIncomplete(report([], [failed, failed, failed, ...read]))).toBe(true);
   expect(scanIncomplete(report([{ module: "C07", code: "DOCUMENT_RISK_SCAN_COMPLETED" }]))).toBe(false);
   expect(
     scanIncomplete(

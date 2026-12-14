@@ -417,10 +417,15 @@ export function aiUsage(criteria: CriterionResult[]) {
 }
 
 export const SCAN_INCOMPLETE =
-  "Bước đọc toàn văn chưa hoàn tất trong lần phân tích này, nên một số quy định chưa được AI xem. Nên phân tích lại.";
+  "AI chưa đọc hết hợp đồng trong lần phân tích này, nên một số quy định chưa được xem. Nên phân tích lại.";
 
-/** The whole-contract scan stopped early (wording.py scan_incomplete). */
+/**
+ * The whole-contract scan stopped early, or the AI service failed on more than 5% of the checks
+ * (wording.py scan_incomplete).
+ */
 export function scanIncomplete(content: ReportContent): boolean {
+  const { failed, called } = aiUsage(content.compliance.criterion_results);
+  if (20 * failed > failed + called) return true;
   const notes = (content.audit as { diagnostics?: unknown }).diagnostics;
   return (
     Array.isArray(notes) &&

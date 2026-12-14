@@ -171,6 +171,19 @@ def test_the_reader_is_told_when_the_whole_contract_scan_did_not_finish():
     assert wording.SCAN_INCOMPLETE in str(blocks(report))
 
 
+def test_the_reader_is_told_when_the_ai_service_failed_on_part_of_the_contract():
+    failed = check("Không phân tích được criterion: lỗi API QUOTA_EXHAUSTED.", FAILED)
+
+    def told(failures, read):
+        rows = [failed] * failures + [check("", "gpt")] * read
+        compliance = SimpleNamespace(criterion_results=rows)
+        return wording.scan_incomplete(SimpleNamespace(compliance=compliance, audit={}))
+
+    assert told(73, 120)
+    assert not told(1, 200)  # one lost answer does not call for a new run
+    assert not told(0, 0)
+
+
 def test_a_lawyers_edit_replaces_the_machine_result():
     review = {
         "ket_qua_tuan_thu": {"R_A": {"status": "PARTIAL"}, "R_C": {"status": "COMPLIANT"}},
