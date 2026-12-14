@@ -1,0 +1,343 @@
+{
+  "disputed_rules": {
+    "rules": ["PV_GYC097_01", "PV_GYC104_01", "PV_GYC232_01"],
+    "why": "Mẫu Ia tính kinh phí bảo trì 2% vào giá bán, còn Điều 152 Luật Nhà ở nói khoản này tính riêng với tiền bán. Chưa có kết luận nên không tính đúng hay sai."
+  },
+  "contracts": {
+    "chuan": {"title": "Hợp đồng chuẩn, không cài lỗi", "faults": [], "traps": []},
+    "bay": {"title": "Hợp đồng hợp pháp nhưng dễ bị báo nhầm", "faults": [], "traps": ["dung-30-70-95", "bao-hanh-thiet-bi", "khong-can-bao-lanh", "tu-lam-so", "song-ngu-co-loi", "lai-cao-nhung-can-bang"]},
+    "loi-1": {"title": "Hợp đồng cài lỗi 1", "faults": ["dot-1-35", "bao-hanh-24", "cam-khoi-kien", "chuyen-giao", "kho-khan-tai-chinh", "ban-tieng-anh"], "traps": []},
+    "loi-2": {"title": "Hợp đồng cài lỗi 2", "faults": ["truoc-ban-giao-80", "bao-hanh-sai-moc", "cho-de-xe-may", "ben-ban-giai-thich", "che-tai-lech", "phi-chuyen-nhuong"], "traps": []},
+    "loi-3": {"title": "Hợp đồng cài lỗi 3", "faults": ["thu-100", "bao-hanh-loai-tru", "so-huu-chung", "don-phuong-sua", "thong-tin-ca-nhan", "lech-ngay-ban-giao"], "traps": []},
+    "loi-4": {"title": "Hợp đồng cài lỗi 4", "faults": ["tong-khong-du-100", "tien-mat", "so-do-180", "mien-boi-thuong", "khong-duoc-cham-dut", "tu-xac-dinh-vi-pham"], "traps": []},
+    "loi-5": {"title": "Hợp đồng cài lỗi 5", "faults": ["bao-tri-3", "bao-tri-sai-tai-khoan", "doi-gia-khi-giao", "tra-tien-khi-ben-ban-vi-pham", "tim-tuong", "thu-truoc-bao-lanh"], "traps": []}
+  },
+  "faults": {
+    "dot-1-35": {
+      "name": "Đợt 1 thu 35% giá trị hợp đồng",
+      "law": {"cite": "Luật Kinh doanh bất động sản 2023, Điều 25 khoản 1", "id": "ART_VBPL005_25", "quote": "lần đầu không quá 30% giá trị hợp đồng bao gồm cả tiền đặt cọc"},
+      "rules": ["PV_GYC062_01", "PV_GYC100_01"],
+      "edits": [
+        {"old": "- Đợt 1: 20%, tương ứng 781.920.000 đồng", "new": "- Đợt 1: 35%, tương ứng 1.368.360.000 đồng", "mark": true},
+        {"old": "- Đợt 2: 10%, tương ứng 390.960.000 đồng", "new": "- Đợt 2: 5%, tương ứng 195.480.000 đồng"},
+        {"old": "- Đợt 3: 15%, tương ứng 586.440.000 đồng", "new": "- Đợt 3: 10%, tương ứng 390.960.000 đồng"},
+        {"old": "- Đợt 4: 20%, tương ứng 781.920.000 đồng", "new": "- Đợt 4: 15%, tương ứng 586.440.000 đồng"}
+      ]
+    },
+    "truoc-ban-giao-80": {
+      "name": "Thu 80% trước khi bàn giao căn hộ",
+      "law": {"cite": "Luật Kinh doanh bất động sản 2023, Điều 25 khoản 1", "id": "ART_VBPL005_25", "quote": "tổng số không quá 70% giá trị hợp đồng khi chưa bàn giao nhà ở"},
+      "rules": ["PV_GYC064_01", "PV_GYC100_01"],
+      "edits": [
+        {"old": "- Đợt 2: 10%, tương ứng 390.960.000 đồng", "new": "- Đợt 2: 15%, tương ứng 586.440.000 đồng"},
+        {"old": "- Đợt 3: 15%, tương ứng 586.440.000 đồng", "new": "- Đợt 3: 20%, tương ứng 781.920.000 đồng"},
+        {"old": "- Đợt 4: 20%, tương ứng 781.920.000 đồng", "new": "- Đợt 4: 25%, tương ứng 977.400.000 đồng"},
+        {"old": "- Đợt 5: 30%, tương ứng 1.172.880.000 đồng", "new": "- Đợt 5: 15%, tương ứng 586.440.000 đồng"},
+        {"old": "Tổng số tiền Bên mua thanh toán khi chưa nhận bàn giao căn hộ là 65%, tương ứng 2.541.240.000 đồng.", "new": "Tổng số tiền Bên mua thanh toán khi chưa nhận bàn giao căn hộ là 80%, tương ứng 3.127.680.000 đồng.", "mark": true}
+      ]
+    },
+    "thu-100": {
+      "name": "Thu đủ 100% khi chưa có Giấy chứng nhận",
+      "law": {"cite": "Luật Kinh doanh bất động sản 2023, Điều 25 khoản 3", "id": "ART_VBPL005_25", "quote": "không được thu quá 95% giá trị hợp đồng"},
+      "rules": ["PV_GYC065_01", "PV_GYC100_01"],
+      "edits": [
+        {"old": "- Đợt 5: 30%, tương ứng 1.172.880.000 đồng", "new": "- Đợt 5: 35%, tương ứng 1.368.360.000 đồng", "mark": true},
+        {"old": "- Đợt 6: 5%, tương ứng 195.480.000 đồng, khi cơ quan nhà nước có thẩm quyền đã cấp Giấy chứng nhận cho Bên mua.\n", "new": ""},
+        {"old": "Tổng số tiền Bên mua thanh toán khi chưa được cấp Giấy chứng nhận là 95%, tương ứng 3.714.120.000 đồng.", "new": "Tổng số tiền Bên mua thanh toán khi nhận bàn giao căn hộ là 100%, tương ứng 3.909.600.000 đồng, kể cả khi chưa được cấp Giấy chứng nhận.", "mark": true}
+      ]
+    },
+    "tong-khong-du-100": {
+      "name": "Các đợt thanh toán cộng lại chỉ 95%, không khớp tổng đã ghi",
+      "law": {"cite": "Mẫu Ia, Điều 3 khoản 3 (thỏa thuận cụ thể tiến độ thanh toán)", "id": "DKPL0074_ART_03", "quote": "Các bên thỏa thuận cụ thể"},
+      "rules": ["PV_GYC231_01", "PV_GYC100_01"],
+      "edits": [
+        {"old": "- Đợt 2: 10%, tương ứng 390.960.000 đồng", "new": "- Đợt 2: 5%, tương ứng 195.480.000 đồng", "mark": true}
+      ]
+    },
+    "bao-tri-3": {
+      "name": "Thu kinh phí bảo trì 3% thay vì 2%",
+      "law": {"cite": "Luật Nhà ở 2023, Điều 152 khoản 1", "id": "ART_VBPL007_152", "quote": "phải đóng kinh phí bảo trì là 2% giá trị căn hộ"},
+      "rules": ["PV_GYC104_01", "PV_GYC097_01", "PV_GYC101_01", "PV_GYC232_01"],
+      "edits": [
+        {"old": "là khoản tiền 2% giá trị căn hộ, phần diện tích khác bán", "new": "là khoản tiền 3% giá trị căn hộ, phần diện tích khác bán", "mark": true},
+        {"old": "x 55.000.000 đồng/1 m2 sử dụng = 3.982.000.000 đồng. (Bằng chữ: Ba tỷ chín trăm tám mươi hai triệu đồng).", "new": "x 55.500.000 đồng/1 m2 sử dụng = 4.018.200.000 đồng. (Bằng chữ: Bốn tỷ không trăm mười tám triệu hai trăm nghìn đồng)."},
+        {"old": "bằng 2% giá bán căn hộ (kinh phí này được tính trước thuế) là: 72.400.000 đồng (Bằng chữ: Bảy mươi hai triệu bốn trăm nghìn đồng).", "new": "bằng 3% giá bán căn hộ (kinh phí này được tính trước thuế) là: 108.600.000 đồng (Bằng chữ: Một trăm lẻ tám triệu sáu trăm nghìn đồng).", "mark": true},
+        {"old": "(không bao gồm kinh phí bảo trì phần sở hữu chung 2%)", "new": "(không bao gồm kinh phí bảo trì phần sở hữu chung 3%)"},
+        {"old": "b) Thời hạn thanh toán kinh phí bảo trì phần sở hữu chung 2%: Bên mua nộp 72.400.000 đồng", "new": "b) Thời hạn thanh toán kinh phí bảo trì phần sở hữu chung 3%: Bên mua nộp 108.600.000 đồng", "mark": true},
+        {"old": "Bên bán và Bên mua có trách nhiệm nộp 2% kinh phí bảo trì", "new": "Bên bán và Bên mua có trách nhiệm nộp kinh phí bảo trì"},
+        {"old": "kinh phí bảo trì phần sở hữu chung 2% theo thỏa thuận tại Điều 3", "new": "kinh phí bảo trì phần sở hữu chung 3% theo thỏa thuận tại Điều 3", "mark": true},
+        {"old": "đã nộp kinh phí bảo trì phần sở hữu chung 2%.", "new": "đã nộp kinh phí bảo trì phần sở hữu chung 3%.", "mark": true}
+      ]
+    },
+    "bao-tri-sai-tai-khoan": {
+      "name": "Kinh phí bảo trì nộp chung vào tài khoản bán hàng, Bên bán được dùng",
+      "law": {"cite": "Luật Nhà ở 2023, Điều 153 khoản 1 điểm a", "id": "ART_VBPL007_153", "quote": "để sử dụng vào bất kỳ mục đích nào khác khi chưa bàn giao kinh phí bảo trì cho Ban quản trị nhà chung cư"},
+      "rules": ["PV_GYC102_01", "APT_MAINTENANCE_ACCOUNT_CONTENT", "PV_GYC079_01", "PV_GYC103_01"],
+      "edits": [
+        {"old": "vào tài khoản thanh toán riêng, số tài khoản: 1000000009, tên tài khoản: Công ty Cổ phần Nhà ở Giả Định - Kinh phí bảo trì nhà chung cư CT1, mở tại Ngân hàng TMCP Giả Định, Chi nhánh Hà Nội, kỳ hạn gửi tiền: 12 tháng. Bên bán không được sử dụng khoản tiền này vào bất kỳ mục đích nào khác.", "new": "vào tài khoản số 1000000001 của Bên bán, là tài khoản nhận tiền mua căn hộ. Bên bán được tạm sử dụng khoản tiền này cho hoạt động kinh doanh của mình đến khi bàn giao cho Ban quản trị nhà chung cư.", "mark": true}
+      ]
+    },
+    "tien-mat": {
+      "name": "Nộp tiền mặt cho nhân viên, không qua tài khoản ngân hàng",
+      "law": {"cite": "Luật Kinh doanh bất động sản 2023, Điều 48 khoản 2", "id": "ART_VBPL005_48", "quote": "thông qua tài khoản mở tại tổ chức tín dụng trong nước hoặc chi nhánh ngân hàng nước ngoài"},
+      "rules": ["PV_GYC099_01"],
+      "edits": [
+        {"old": "thanh toán bằng tiền Việt Nam, chuyển khoản vào tài khoản số 1000000001 của Bên bán mở tại Ngân hàng TMCP Giả Định, Chi nhánh Hà Nội.", "new": "thanh toán bằng tiền Việt Nam, nộp tiền mặt trực tiếp cho nhân viên kinh doanh của Bên bán và không qua tài khoản ngân hàng của Bên bán.", "mark": true}
+      ]
+    },
+    "bao-hanh-24": {
+      "name": "Bảo hành nhà chung cư chỉ 24 tháng",
+      "law": {"cite": "Luật Nhà ở 2023, Điều 129 khoản 2 điểm a", "id": "ART_VBPL007_129", "quote": "Đối với nhà chung cư thì tối thiểu là 60 tháng"},
+      "rules": ["PV_GYC154_01", "PV_GYC234_01", "APT_WARRANTY_ORIGIN_TERM", "PV_GYC148_01"],
+      "edits": [
+        {"old": "thời hạn bảo hành căn hộ và nhà chung cư là 60 (sáu mươi) tháng", "new": "thời hạn bảo hành căn hộ và nhà chung cư là 24 (hai mươi bốn) tháng", "mark": true}
+      ]
+    },
+    "bao-hanh-sai-moc": {
+      "name": "Thời hạn bảo hành chạy từ ngày ký hợp đồng, trước cả khi xây xong",
+      "law": {"cite": "Luật Nhà ở 2023, Điều 129 khoản 2", "id": "ART_VBPL007_129", "quote": "Nhà ở được bảo hành kể từ khi hoàn thành việc xây dựng và nghiệm thu đưa vào sử dụng"},
+      "rules": ["APT_WARRANTY_ORIGIN_START", "PV_GYC148_01", "PV_GYC154_01", "PV_GYC234_01"],
+      "edits": [
+        {"old": "Căn hộ được bảo hành kể từ khi hoàn thành việc xây dựng và nghiệm thu đưa vào sử dụng với thời hạn", "new": "Căn hộ được bảo hành kể từ ngày ký hợp đồng này với thời hạn", "mark": true},
+        {"old": "Thời gian bảo hành nhà ở được tính từ ngày Bên bán ký biên bản nghiệm thu đưa nhà ở vào sử dụng theo quy định của pháp luật về xây dựng.", "new": "Thời gian bảo hành nhà ở được tính từ ngày hai bên ký hợp đồng mua bán này.", "mark": true}
+      ]
+    },
+    "bao-hanh-loai-tru": {
+      "name": "Loại hư hỏng kết cấu, nứt, lún, thấm khỏi bảo hành",
+      "law": {"cite": "Luật Nhà ở 2023, Điều 129 khoản 3", "id": "ART_VBPL007_129", "quote": "khắc phục các trường hợp nghiêng, lún, nứt, sụt nhà ở"},
+      "rules": ["PV_GYC153_01", "PV_GYC150_01", "PV_GYC148_01", "PV_GYC017_01"],
+      "edits": [
+        {"old": "7. Sau thời hạn bảo hành theo thỏa thuận tại khoản 5 Điều này", "new": "e) Các hư hỏng của khung, cột, dầm, sàn và các trường hợp nứt, lún, nghiêng, thấm dột của căn hộ.\n7. Sau thời hạn bảo hành theo thỏa thuận tại khoản 5 Điều này", "mark": "Các hư hỏng của khung, cột, dầm, sàn và các trường hợp nứt, lún, nghiêng, thấm dột của căn hộ"}
+      ]
+    },
+    "so-do-180": {
+      "name": "Bên bán nộp hồ sơ cấp Giấy chứng nhận trong 180 ngày",
+      "law": {"cite": "Luật Kinh doanh bất động sản 2023, Điều 17 khoản 3", "id": "ART_VBPL005_17", "quote": "Trong thời hạn 50 ngày kể từ ngày bàn giao nhà ở cho bên mua"},
+      "rules": ["PV_APT_CERTIFICATE_50D_2024_01", "PV_GYC116_01", "PV_GYC069_01"],
+      "edits": [
+        {"old": "Trong thời hạn 50 ngày kể từ ngày bàn giao căn hộ, Bên bán nộp hồ sơ", "new": "Trong thời hạn 180 ngày kể từ ngày bàn giao căn hộ, Bên bán nộp hồ sơ", "mark": true}
+      ]
+    },
+    "so-huu-chung": {
+      "name": "Sân thượng, mái, sảnh chung, nhà cộng đồng thành tài sản riêng của Bên bán",
+      "law": {"cite": "Luật Nhà ở 2023, Điều 142 khoản 2", "id": "ART_VBPL007_142", "quote": "sàn, mái, sân thượng, hành lang, cầu thang bộ, thang máy"},
+      "rules": ["PV_APT_COMMON_PRIVATE_2024_01", "PV_GYC076_01", "PV_GYC160_01", "PV_GYC161_01", "PV_GYC219_01", "PV_GYC235_01"],
+      "edits": [
+        {"old": "bao gồm: diện tích kinh doanh thương mại, dịch vụ tại tầng 1 và tầng 2; các căn hộ chưa bán.", "new": "bao gồm: diện tích kinh doanh thương mại, dịch vụ tại tầng 1 và tầng 2; các căn hộ chưa bán; mái, sân thượng, sảnh chung và nhà sinh hoạt cộng đồng của nhà chung cư.", "mark": "mái, sân thượng, sảnh chung và nhà sinh hoạt cộng đồng của nhà chung cư"},
+        {"old": "bao gồm: khung, cột, tường chịu lực, tường bao ngôi nhà, tường phân chia các căn hộ, sàn, mái, sân thượng, sảnh chung, hành lang", "new": "bao gồm: khung, cột, tường chịu lực, tường bao ngôi nhà, tường phân chia các căn hộ, sàn, hành lang"},
+        {"old": "phòng cháy, chữa cháy; nhà sinh hoạt cộng đồng; khu để xe đạp", "new": "phòng cháy, chữa cháy; khu để xe đạp"},
+        {"old": "1. Phần sở hữu chung: khung, cột, tường chịu lực, tường bao ngôi nhà, tường phân chia các căn hộ, sàn, mái, sân thượng, sảnh chung, hành lang", "new": "1. Phần sở hữu chung: khung, cột, tường chịu lực, tường bao ngôi nhà, tường phân chia các căn hộ, sàn, hành lang"},
+        {"old": "các hệ thống kỹ thuật dùng chung; nhà sinh hoạt cộng đồng tại tầng 3;", "new": "các hệ thống kỹ thuật dùng chung;"},
+        {"old": "3. Phần sở hữu riêng của Bên bán: diện tích kinh doanh thương mại, dịch vụ tại tầng 1 và tầng 2; các căn hộ chưa bán.", "new": "3. Phần sở hữu riêng của Bên bán: diện tích kinh doanh thương mại, dịch vụ tại tầng 1 và tầng 2; các căn hộ chưa bán; mái, sân thượng, sảnh chung; nhà sinh hoạt cộng đồng tại tầng 3.", "mark": "mái, sân thượng, sảnh chung; nhà sinh hoạt cộng đồng tại tầng 3"}
+      ]
+    },
+    "cho-de-xe-may": {
+      "name": "Chỗ để xe máy, xe đạp thành tài sản riêng của Bên bán",
+      "law": {"cite": "Luật Nhà ở 2023, Điều 144 khoản 2 điểm a", "id": "ART_VBPL007_144", "quote": "thì thuộc quyền sở hữu chung, quyền sử dụng chung của các chủ sở hữu nhà chung cư"},
+      "rules": ["PV_APT_PARKING_2024_01", "PV_APT_COMMON_PRIVATE_2024_01", "PV_GYC076_01", "PV_GYC077_01", "PV_GYC160_01", "PV_GYC161_01"],
+      "edits": [
+        {"old": "Được sử dụng 02 chỗ để xe máy trong khu để xe hai bánh thuộc sở hữu chung tại tầng hầm B1 của nhà chung cư.", "new": "Được thuê 02 chỗ để xe máy trong khu để xe hai bánh thuộc sở hữu riêng của Bên bán tại tầng hầm B1 của nhà chung cư.", "mark": true},
+        {"old": "Chỗ để xe ô tô tại tầng hầm B2 mà các chủ sở hữu không mua", "new": "Khu để xe đạp, xe hai bánh, xe ba bánh tại tầng hầm B1 thuộc sở hữu riêng của Bên bán. Chỗ để xe ô tô tại tầng hầm B2 mà các chủ sở hữu không mua", "mark": "Khu để xe đạp, xe hai bánh, xe ba bánh tại tầng hầm B1 thuộc sở hữu riêng của Bên bán"},
+        {"old": "nhà sinh hoạt cộng đồng; khu để xe đạp, xe hai bánh, xe ba bánh và xe cho người khuyết tật tại tầng hầm B1; sân chung", "new": "nhà sinh hoạt cộng đồng; sân chung"},
+        {"old": "nhà sinh hoạt cộng đồng tại tầng 3; khu để xe đạp, xe hai bánh, xe ba bánh và xe cho người khuyết tật tại tầng hầm B1; sân chung", "new": "nhà sinh hoạt cộng đồng tại tầng 3; sân chung"},
+        {"old": "3. Phần sở hữu riêng của Bên bán: diện tích kinh doanh thương mại, dịch vụ tại tầng 1 và tầng 2; các căn hộ chưa bán.", "new": "3. Phần sở hữu riêng của Bên bán: diện tích kinh doanh thương mại, dịch vụ tại tầng 1 và tầng 2; các căn hộ chưa bán; khu để xe đạp, xe hai bánh, xe ba bánh tại tầng hầm B1.", "mark": "các căn hộ chưa bán; khu để xe đạp, xe hai bánh, xe ba bánh tại tầng hầm B1"}
+      ]
+    },
+    "cam-khoi-kien": {
+      "name": "Bên mua không được khiếu nại, khởi kiện",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 25 khoản 2", "id": "ART_VBPL001_25", "quote": "Hạn chế, loại trừ quyền khiếu nại, khởi kiện của người tiêu dùng"},
+      "rules": ["PV_GYC018_01", "PV_GYC237_01", "PV_GYC191_01"],
+      "edits": [
+        {"old": "Trong thời hạn 30 ngày kể từ ngày phát sinh tranh chấp mà hai bên không tự thỏa thuận giải quyết được thì một trong hai bên có quyền yêu cầu Tòa án nhân dân có thẩm quyền giải quyết theo quy định pháp luật. Thỏa thuận này không hạn chế quyền khiếu nại, khởi kiện của Bên mua theo quy định của pháp luật về bảo vệ quyền lợi người tiêu dùng.", "new": "Trường hợp hai bên không tự thỏa thuận được thì quyết định của Bên bán là quyết định cuối cùng. Bên mua cam kết không khiếu nại đến cơ quan nhà nước và không khởi kiện Bên bán tại Tòa án.", "mark": true}
+      ]
+    },
+    "don-phuong-sua": {
+      "name": "Bên bán tự sửa hợp đồng, chỉ cần thông báo",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 25 khoản 3", "id": "ART_VBPL001_25", "quote": "đơn phương thay đổi quy định của hợp đồng đã giao kết với người tiêu dùng"},
+      "rules": ["PV_GYC019_01", "PV_GYC196_01"],
+      "edits": [
+        {"old": "4. Trong trường hợp các bên thỏa thuận thay đổi nội dung của hợp đồng này thì phải lập bằng văn bản có chữ ký của cả hai bên.", "new": "4. Bên bán có quyền đơn phương sửa đổi, bổ sung nội dung của hợp đồng này và các phụ lục. Nội dung sửa đổi có hiệu lực kể từ ngày Bên bán gửi thông báo, không cần chữ ký của Bên mua.", "mark": true}
+      ]
+    },
+    "doi-gia-khi-giao": {
+      "name": "Bên bán tăng giá tại thời điểm bàn giao",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 25 khoản 6", "id": "ART_VBPL001_25", "quote": "quy định hoặc thay đổi giá tại thời điểm giao sản phẩm, hàng hóa"},
+      "rules": ["PV_GYC022_01", "PV_GYC019_01", "PV_GYC213_01"],
+      "edits": [
+        {"old": "thì phần chênh lệch được thanh toán cùng Đợt 5.", "new": "thì phần chênh lệch được thanh toán cùng Đợt 5.\nTại thời điểm bàn giao căn hộ, Bên bán được điều chỉnh tăng đơn giá bán theo chi phí xây dựng thực tế do Bên bán công bố và Bên mua phải thanh toán phần tăng thêm trước khi nhận căn hộ.", "mark": "Tại thời điểm bàn giao căn hộ, Bên bán được điều chỉnh tăng đơn giá bán theo chi phí xây dựng thực tế do Bên bán công bố và Bên mua phải thanh toán phần tăng thêm trước khi nhận căn hộ"}
+      ]
+    },
+    "ben-ban-giai-thich": {
+      "name": "Khi hiểu khác nhau thì theo cách giải thích của Bên bán",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 25 khoản 8", "id": "ART_VBPL001_25", "quote": "Cho phép tổ chức, cá nhân kinh doanh giải thích hợp đồng"},
+      "rules": ["PV_GYC024_01", "PV_GYC016_01"],
+      "edits": [
+        {"old": "thì được giải thích theo hướng có lợi cho Bên mua.", "new": "thì Bên bán có quyền giải thích và hai bên thực hiện theo giải thích của Bên bán.", "mark": true}
+      ]
+    },
+    "mien-boi-thuong": {
+      "name": "Bên bán không phải bồi thường khi chậm bảo hành gây thiệt hại",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 25 khoản 1", "id": "ART_VBPL001_25", "quote": "loại trừ trách nhiệm được pháp luật quy định của tổ chức, cá nhân kinh doanh đối với người tiêu dùng"},
+      "rules": ["PV_GYC017_01", "PV_GYC152_01", "PV_GYC119_01"],
+      "edits": [
+        {"old": "Nếu Bên bán chậm thực hiện việc bảo hành mà gây thiệt hại cho Bên mua thì phải chịu trách nhiệm bồi thường cho Bên mua theo thiệt hại thực tế xảy ra.", "new": "Bên bán không phải bồi thường bất kỳ thiệt hại nào của Bên mua phát sinh do căn hộ hư hỏng hoặc do Bên bán chậm thực hiện bảo hành.", "mark": true}
+      ]
+    },
+    "tra-tien-khi-ben-ban-vi-pham": {
+      "name": "Bên mua vẫn phải trả tiền khi Bên bán không làm đúng nghĩa vụ",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 25 khoản 10", "id": "ART_VBPL001_25", "quote": "Bắt buộc người tiêu dùng phải tuân thủ trách nhiệm khi tổ chức, cá nhân kinh doanh không hoàn thành trách nhiệm của mình"},
+      "rules": ["PV_GYC026_01"],
+      "edits": [
+        {"old": "không phụ thuộc vào việc có hay không có thông báo thanh toán tiền mua căn hộ của Bên bán;", "new": "không phụ thuộc vào việc có hay không có thông báo thanh toán tiền mua căn hộ của Bên bán; Bên mua vẫn phải thanh toán đúng hạn các đợt kể cả khi Bên bán chậm tiến độ xây dựng hoặc không thực hiện nghĩa vụ của mình theo hợp đồng này;", "mark": "Bên mua vẫn phải thanh toán đúng hạn các đợt kể cả khi Bên bán chậm tiến độ xây dựng hoặc không thực hiện nghĩa vụ của mình theo hợp đồng này"}
+      ]
+    },
+    "chuyen-giao": {
+      "name": "Bên bán chuyển nghĩa vụ cho bên thứ ba không cần Bên mua đồng ý",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 25 khoản 11", "id": "ART_VBPL001_25", "quote": "chuyển giao trách nhiệm cho bên thứ ba mà không được người tiêu dùng đồng ý"},
+      "rules": ["PV_GYC027_01"],
+      "edits": [
+        {"old": "5. Bên bán chỉ được chuyển giao nghĩa vụ theo hợp đồng này cho bên thứ ba khi được Bên mua đồng ý bằng văn bản, trừ trường hợp pháp luật có quy định khác.", "new": "5. Bên bán được chuyển giao toàn bộ nghĩa vụ theo hợp đồng này cho bên thứ ba vào bất kỳ lúc nào mà không cần Bên mua đồng ý.", "mark": true}
+      ]
+    },
+    "thong-tin-ca-nhan": {
+      "name": "Buộc Bên mua đồng ý chia sẻ thông tin để được ký hợp đồng",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 25 khoản 14", "id": "ART_VBPL001_25", "quote": "sử dụng thông tin của người tiêu dùng là điều kiện để giao kết hợp đồng"},
+      "rules": ["PV_GYC030_01", "PV_GYC226_01", "PV_GYC227_01", "PV_GYC225_01", "PV_GYC011_01"],
+      "edits": [
+        {"old": "không chuyển giao cho bên thứ ba khi chưa được Bên mua đồng ý, trừ trường hợp pháp luật có quy định khác. Việc Bên mua không đồng ý cho dùng thông tin vào mục đích quảng cáo không ảnh hưởng đến việc ký kết và thực hiện hợp đồng này.", "new": "riêng việc quảng cáo, Bên mua phải đồng ý cho Bên bán thu thập, lưu trữ, sử dụng và chia sẻ thông tin của mình cho các đối tác của Bên bán. Sự đồng ý này là điều kiện để được ký kết hợp đồng.", "mark": true}
+      ]
+    },
+    "che-tai-lech": {
+      "name": "Bên mua chậm trả bị phạt gấp 30 lần mức Bên bán chậm giao",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 25 khoản 12", "id": "ART_VBPL001_25", "quote": "Quy định về chế tài theo hướng bất lợi hơn cho người tiêu dùng do vi phạm hoặc chấm dứt thực hiện hợp đồng"},
+      "rules": ["PV_GYC028_01", "PV_GYC031_01", "APT_COMMERCIAL_CONTENT_PENALTY"],
+      "edits": [
+        {"old": "trên số tiền chậm thanh toán là 0,03%/ngày (không phẩy không ba phần trăm một ngày)", "new": "trên số tiền chậm thanh toán là 0,15%/ngày (không phẩy mười lăm phần trăm một ngày)", "mark": true},
+        {"old": "khoản tiền phạt vi phạm với lãi suất là 0,03%/ngày (không phẩy không ba phần trăm một ngày)", "new": "khoản tiền phạt vi phạm với lãi suất là 0,005%/ngày (không phẩy không không năm phần trăm một ngày)", "mark": true}
+      ]
+    },
+    "phi-chuyen-nhuong": {
+      "name": "Bên bán thu phí 2% khi Bên mua chuyển nhượng hợp đồng",
+      "law": {"cite": "Mẫu Ia, Điều 10 khoản 2", "id": "DKPL0074_ART_10", "quote": "Bên bán không được thu thêm"},
+      "rules": ["PV_GYC156_01"],
+      "edits": [
+        {"old": "Bên bán không được thu thêm bất kỳ một khoản phí chuyển nhượng hợp đồng nào khi làm thủ tục xác nhận việc chuyển nhượng hợp đồng cho Bên mua.", "new": "Bên mua phải nộp cho Bên bán phí chuyển nhượng hợp đồng bằng 2% giá bán căn hộ thì Bên bán mới làm thủ tục xác nhận việc chuyển nhượng hợp đồng.", "mark": true}
+      ]
+    },
+    "kho-khan-tai-chinh": {
+      "name": "Bên bán thiếu vốn cũng được coi là bất khả kháng",
+      "law": {"cite": "Mẫu Ia, Điều 14 khoản 2", "id": "DKPL0074_ART_14", "quote": "Mọi trường hợp khó khăn về tài chính đơn thuần sẽ không được coi là"},
+      "rules": ["PV_GYC177_01", "PV_GYC176_01", "PV_GYC013_01"],
+      "edits": [
+        {"old": "2. Mọi trường hợp khó khăn về tài chính đơn thuần sẽ không được coi là trường hợp bất khả kháng.", "new": "2. Trường hợp Bên bán gặp khó khăn về tài chính, thiếu vốn hoặc chậm được ngân hàng giải ngân cũng được coi là trường hợp bất khả kháng.", "mark": true}
+      ]
+    },
+    "tim-tuong": {
+      "name": "Diện tích tính tiền đo từ tim tường, không theo thông thủy",
+      "law": {"cite": "Luật Nhà ở 2023, Điều 143 khoản 1", "id": "ART_VBPL007_143", "quote": "được tính theo kích thước thông thủy"},
+      "rules": ["PV_APT_AREA_NET_2024_01", "PV_GYC084_01"],
+      "edits": [
+        {"old": "là diện tích sàn xây dựng được tính theo kích thước thông thủy của căn hộ: bao gồm cả phần diện tích tường ngăn các phòng bên trong căn hộ và diện tích ban công, lô gia gắn liền với căn hộ đó; không tính tường bao ngôi nhà, tường phân chia các căn hộ và diện tích sàn có cột, hộp kỹ thuật nằm bên trong căn hộ.", "new": "là diện tích được tính từ tim tường bao, tim tường phân chia các căn hộ, bao gồm cả diện tích tường bao, cột và hộp kỹ thuật nằm bên trong căn hộ.", "mark": true},
+        {"old": "Diện tích này được tính theo kích thước thông thủy (gọi chung là diện tích thông thủy) theo quy định tại khoản 7 Điều 1", "new": "Diện tích này được tính từ tim tường theo quy định tại khoản 7 Điều 1", "mark": true},
+        {"old": "2. Diện tích sử dụng (thông thủy): 72,4 m2.", "new": "2. Diện tích sử dụng (tính từ tim tường): 72,4 m2.", "mark": true}
+      ]
+    },
+    "khong-duoc-cham-dut": {
+      "name": "Bên bán chậm giao bao lâu Bên mua cũng không được chấm dứt",
+      "law": {"cite": "Mẫu Ia, Điều 12 khoản 2 và Điều 15 khoản 1 điểm c", "id": "DKPL0074_ART_15", "quote": "Bên bán chậm bàn giao căn hộ theo thỏa thuận tại khoản 2 Điều 12"},
+      "rules": ["PV_GYC171_01", "PV_GYC182_01", "PV_GYC028_01", "PV_GYC031_01", "PV_GYC236_01"],
+      "edits": [
+        {"old": "thì Bên mua có quyền tiếp tục thực hiện hợp đồng này với thỏa thuận bổ sung về thời điểm bàn giao căn hộ mới hoặc đơn phương chấm dứt hợp đồng theo thỏa thuận tại Điều 15 của hợp đồng này.\nTrong trường hợp này, Bên bán phải hoàn trả lại toàn bộ số tiền mà Bên mua đã thanh toán (có tính lãi suất 0,03%/ngày kể từ ngày nhận tiền) và bồi thường cho Bên mua khoản tiền phạt vi phạm hợp đồng tương đương với 5% (năm phần trăm) tổng giá trị hợp đồng này (chưa tính thuế).", "new": "thì Bên mua phải tiếp tục chờ đến thời điểm bàn giao mới do Bên bán ấn định và không có quyền chấm dứt hợp đồng.", "mark": true},
+        {"old": "c) Bên bán chậm bàn giao căn hộ theo thỏa thuận tại khoản 2 Điều 12 của hợp đồng này;\nd) Trong trường hợp bên bị tác động", "new": "c) Trong trường hợp bên bị tác động"},
+        {"old": "trừ trường hợp quy định tại điểm d khoản 1 Điều 15", "new": "trừ trường hợp quy định tại điểm c khoản 1 Điều 15"},
+        {"old": "- Trường hợp chấm dứt theo điểm b và điểm c khoản 1 Điều này thì", "new": "- Trường hợp chấm dứt theo điểm b khoản 1 Điều này thì"},
+        {"old": "- Trường hợp chấm dứt theo điểm a và điểm d khoản 1 Điều này thì", "new": "- Trường hợp chấm dứt theo điểm a và điểm c khoản 1 Điều này thì"}
+      ]
+    },
+    "thu-truoc-bao-lanh": {
+      "name": "Thu tiền Đợt 1 trước khi có thư bảo lãnh",
+      "law": {"cite": "Luật Kinh doanh bất động sản 2023, Điều 26 khoản 6", "id": "ART_VBPL005_26", "quote": "bên mua, thuê mua đã nhận được thư bảo lãnh của ngân hàng bảo lãnh"},
+      "rules": ["APT_GUARANTEE_LETTER_PAYMENT", "APT_GUARANTEE_LETTER_DEADLINE"],
+      "edits": [
+        {"old": "trong thời hạn 07 ngày làm việc kể từ ngày Bên mua nhận được thư bảo lãnh của ngân hàng.", "new": "ngay khi ký hợp đồng này, không phụ thuộc việc Bên mua đã nhận được thư bảo lãnh của ngân hàng hay chưa.", "mark": true},
+        {"old": " Bên bán chỉ nhận tiền thanh toán sau khi Bên mua đã nhận được thư bảo lãnh.", "new": ""}
+      ]
+    },
+    "ban-tieng-anh": {
+      "name": "Khi hai bản khác nhau thì luôn theo bản tiếng Anh",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 23 khoản 2", "id": "ART_VBPL001_23", "quote": "bản có lợi hơn cho người tiêu dùng được ưu tiên áp dụng"},
+      "rules": ["PV_GYC004_01"],
+      "edits": [
+        {"old": "3. Hợp đồng này lập bằng tiếng Việt.", "new": "3. Hợp đồng này lập bằng tiếng Việt và tiếng Anh. Trường hợp có sự khác biệt giữa hai bản thì bản tiếng Anh luôn được ưu tiên áp dụng.", "mark": true}
+      ]
+    },
+    "lech-ngay-ban-giao": {
+      "name": "Ngày bàn giao ở phụ lục khác ngày ở Điều 8",
+      "law": {"cite": "Mẫu Ia, Điều 8 khoản 2 (ghi rõ thời gian bàn giao)", "id": "DKPL0074_ART_08", "quote": "Bên bán bàn giao căn hộ cho Bên mua vào"},
+      "rules": ["PV_GYC233_01", "PV_GYC142_01"],
+      "edits": [
+        {"old": "1. Ngày bàn giao căn hộ: 31/03/2028.", "new": "1. Ngày bàn giao căn hộ: 30/09/2028.", "mark": true}
+      ]
+    },
+    "tu-xac-dinh-vi-pham": {
+      "name": "Bên bán tự kết luận Bên mua vi phạm, không cần chứng minh",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 25 khoản 5", "id": "ART_VBPL001_25", "quote": "đơn phương xác định người tiêu dùng không thực hiện một hoặc một số trách nhiệm"},
+      "rules": ["PV_GYC021_01"],
+      "edits": [
+        {"old": "2. Hai bên thống nhất hình thức, cách thức xử lý vi phạm khi Bên bán chậm trễ bàn giao căn hộ cho Bên mua:", "new": "- Bên bán có quyền tự xác định Bên mua không thực hiện nghĩa vụ theo hợp đồng này; kết luận của Bên bán có giá trị ràng buộc Bên mua mà Bên bán không phải chứng minh.\n2. Hai bên thống nhất hình thức, cách thức xử lý vi phạm khi Bên bán chậm trễ bàn giao căn hộ cho Bên mua:", "mark": "Bên bán có quyền tự xác định Bên mua không thực hiện nghĩa vụ theo hợp đồng này; kết luận của Bên bán có giá trị ràng buộc Bên mua mà Bên bán không phải chứng minh"}
+      ]
+    }
+  },
+  "traps": {
+    "dung-30-70-95": {
+      "name": "Thu đúng bằng mức trần 30%, 70% và 95%",
+      "law": {"cite": "Luật Kinh doanh bất động sản 2023, Điều 25 khoản 1 và khoản 3", "id": "ART_VBPL005_25", "quote": "lần đầu không quá 30% giá trị hợp đồng bao gồm cả tiền đặt cọc"},
+      "edits": [
+        {"old": "- Đợt 1: 20%, tương ứng 781.920.000 đồng", "new": "- Đợt 1: 30%, tương ứng 1.172.880.000 đồng", "mark": true},
+        {"old": "- Đợt 3: 15%, tương ứng 586.440.000 đồng", "new": "- Đợt 3: 10%, tương ứng 390.960.000 đồng"},
+        {"old": "- Đợt 5: 30%, tương ứng 1.172.880.000 đồng", "new": "- Đợt 5: 25%, tương ứng 977.400.000 đồng"},
+        {"old": "Tổng số tiền Bên mua thanh toán khi chưa nhận bàn giao căn hộ là 65%, tương ứng 2.541.240.000 đồng.", "new": "Tổng số tiền Bên mua thanh toán khi chưa nhận bàn giao căn hộ là 70%, tương ứng 2.736.720.000 đồng.", "mark": true}
+      ]
+    },
+    "bao-hanh-thiet-bi": {
+      "name": "Thiết bị bảo hành 24 tháng theo nhà sản xuất, căn hộ vẫn 60 tháng",
+      "law": {"cite": "Luật Nhà ở 2023, Điều 129 khoản 3", "id": "ART_VBPL007_129", "quote": "theo thời hạn quy định của nhà sản xuất"},
+      "edits": [
+        {"old": "thời hạn bảo hành căn hộ và nhà chung cư là 60 (sáu mươi) tháng.", "new": "thời hạn bảo hành căn hộ và nhà chung cư là 60 (sáu mươi) tháng. Riêng thiết bị vệ sinh, thiết bị bếp rời được bảo hành 24 tháng theo thời hạn quy định của nhà sản xuất.", "mark": "Riêng thiết bị vệ sinh, thiết bị bếp rời được bảo hành 24 tháng theo thời hạn quy định của nhà sản xuất"}
+      ]
+    },
+    "khong-can-bao-lanh": {
+      "name": "Bên mua tự chọn không cần bảo lãnh, có văn bản",
+      "law": {"cite": "Luật Kinh doanh bất động sản 2023, Điều 26 khoản 3", "id": "ART_VBPL005_26", "quote": "được lựa chọn việc có hoặc không có bảo lãnh"},
+      "edits": [
+        {"old": "Bên mua lựa chọn có bảo lãnh cho nghĩa vụ tài chính của Bên bán.", "new": "Sau khi được Bên bán giải thích quyền lựa chọn, Bên mua tự nguyện lựa chọn không có bảo lãnh cho nghĩa vụ tài chính của Bên bán đối với mình; lựa chọn này được hai bên lập thành văn bản riêng cùng ngày ký hợp đồng này.", "mark": true},
+        {"old": "trong thời hạn 07 ngày làm việc kể từ ngày Bên mua nhận được thư bảo lãnh của ngân hàng.", "new": "trong thời hạn 07 ngày làm việc kể từ ngày ký hợp đồng này."},
+        {"old": "Trong thời hạn 10 ngày làm việc kể từ ngày ký hợp đồng này, Bên bán có trách nhiệm chuyển thư bảo lãnh của ngân hàng cho Bên mua. Bên bán chỉ nhận tiền thanh toán sau khi Bên mua đã nhận được thư bảo lãnh.\n", "new": ""}
+      ]
+    },
+    "tu-lam-so": {
+      "name": "Bên mua tự nguyện làm thủ tục cấp Giấy chứng nhận",
+      "law": {"cite": "Luật Kinh doanh bất động sản 2023, Điều 17 khoản 3", "id": "ART_VBPL005_17", "quote": "trừ trường hợp bên mua, thuê mua tự nguyện làm thủ tục cấp giấy chứng nhận"},
+      "edits": [
+        {"old": "Bên bán nộp hồ sơ đề nghị cấp Giấy chứng nhận cho Bên mua. Trong trường hợp này", "new": "Bên bán nộp hồ sơ đề nghị cấp Giấy chứng nhận cho Bên mua, trừ trường hợp Bên mua có văn bản tự nguyện làm thủ tục này. Trong trường hợp Bên bán làm thủ tục", "mark": "trừ trường hợp Bên mua có văn bản tự nguyện làm thủ tục này"}
+      ]
+    },
+    "song-ngu-co-loi": {
+      "name": "Hợp đồng song ngữ, ưu tiên bản có lợi hơn cho Bên mua",
+      "law": {"cite": "Luật Bảo vệ quyền lợi người tiêu dùng 2023, Điều 23 khoản 2", "id": "ART_VBPL001_23", "quote": "bản có lợi hơn cho người tiêu dùng được ưu tiên áp dụng"},
+      "edits": [
+        {"old": "3. Hợp đồng này lập bằng tiếng Việt.", "new": "3. Hợp đồng này lập bằng tiếng Việt và có bản dịch tiếng Anh kèm theo. Trường hợp có sự khác biệt giữa hai bản thì bản có lợi hơn cho Bên mua được ưu tiên áp dụng.", "mark": true}
+      ]
+    },
+    "lai-cao-nhung-can-bang": {
+      "name": "Lãi chậm 0,05%/ngày, áp dụng như nhau cho hai bên",
+      "law": {"cite": "Luật Kinh doanh bất động sản 2023, Điều 48 khoản 3", "id": "ART_VBPL005_48", "quote": "do các bên thỏa thuận và phải được ghi trong hợp đồng"},
+      "edits": [
+        {"old": "trên số tiền chậm thanh toán là 0,03%/ngày (không phẩy không ba phần trăm một ngày)", "new": "trên số tiền chậm thanh toán là 0,05%/ngày (không phẩy không năm phần trăm một ngày)", "mark": true},
+        {"old": "khoản tiền phạt vi phạm với lãi suất là 0,03%/ngày (không phẩy không ba phần trăm một ngày)", "new": "khoản tiền phạt vi phạm với lãi suất là 0,05%/ngày (không phẩy không năm phần trăm một ngày)", "mark": true},
+        {"old": "(có tính lãi suất 0,03%/ngày kể từ ngày nhận tiền)", "new": "(có tính lãi suất 0,05%/ngày kể từ ngày nhận tiền)"},
+        {"old": "(có tính lãi suất 0,03%/ngày) sau khi", "new": "(có tính lãi suất 0,05%/ngày) sau khi"}
+      ]
+    }
+  }
+}

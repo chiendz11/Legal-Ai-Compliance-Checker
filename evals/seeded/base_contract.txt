@@ -1,0 +1,292 @@
+^ CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+^ Độc lập - Tự do - Hạnh phúc
+Hà Nội, ngày 20 tháng 11 năm 2026
+^ HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ
+^ Số: 1207/2026/HĐMB-GĐ
+Căn cứ Bộ luật Dân sự ngày 24 tháng 11 năm 2015;
+Căn cứ Luật Kinh doanh bất động sản ngày 28 tháng 11 năm 2023;
+Căn cứ Luật Nhà ở ngày 27 tháng 11 năm 2023;
+Căn cứ Luật Bảo vệ quyền lợi người tiêu dùng ngày 20 tháng 6 năm 2023;
+Căn cứ Nghị định số 96/2024/NĐ-CP ngày 24 tháng 7 năm 2024 của Chính phủ quy định chi tiết một số điều của Luật Kinh doanh bất động sản;
+Căn cứ các văn bản, hồ sơ pháp lý dự án, căn hộ chung cư.
+Ngày giao kết: 20/11/2026
+Các Bên dưới đây gồm:
+# I. BÊN BÁN NHÀ Ở (sau đây gọi tắt là Bên bán)
+- Tên tổ chức, cá nhân: CÔNG TY CỔ PHẦN NHÀ Ở GIẢ ĐỊNH
+- Giấy chứng nhận đăng ký doanh nghiệp số: 0100000001 do Sở Tài chính thành phố Hà Nội cấp ngày 12/03/2018. Bên bán là doanh nghiệp trong nước, không có vốn đầu tư nước ngoài.
+- Người đại diện theo pháp luật: Ông Nguyễn Văn An. Chức vụ: Tổng Giám đốc
+- Địa chỉ: số 01 đường Giả Định, phường An Bình, thành phố Hà Nội
+- Điện thoại liên hệ: 024 0000 0001. Thư điện tử: hopdong@nhaogiadinh.example
+- Số tài khoản: 1000000001 tại Ngân hàng TMCP Giả Định, Chi nhánh Hà Nội. Chủ tài khoản: Công ty Cổ phần Nhà ở Giả Định
+- Mã số thuế: 0100000001
+# II. BÊN MUA NHÀ Ở (sau đây gọi tắt là Bên mua)
+- Tên tổ chức, cá nhân: Bà Trần Thị Bình
+- Căn cước số: 001000000002, cấp ngày 15/08/2024, nơi cấp: Bộ Công an
+- Nơi đăng ký cư trú: số 02 đường Minh Họa, phường Hòa Bình, thành phố Hà Nội
+- Địa chỉ liên hệ: số 02 đường Minh Họa, phường Hòa Bình, thành phố Hà Nội
+- Điện thoại liên hệ: 0900 000 002. Thư điện tử: binh.tran@nguoimua.example
+- Số tài khoản: 2000000002 tại Ngân hàng TMCP Giả Định, Chi nhánh Hà Nội
+- Mã số thuế: 001000000002
+Hai bên đồng ý ký kết bản hợp đồng mua bán căn hộ chung cư này với các điều, khoản sau đây:
+# Điều 1. Giải thích từ ngữ
+Trong hợp đồng này các từ và cụm từ dưới đây được hiểu như sau:
+1. “Căn hộ” là căn hộ có công năng sử dụng để ở và các phần diện tích có công năng sử dụng khác (nếu có) trong nhà chung cư được bán kèm theo căn hộ tại hợp đồng này, bao gồm: “Căn hộ” được xây dựng theo cấu trúc kiểu khép kín theo thiết kế đã được phê duyệt thuộc nhà chung cư do Công ty Cổ phần Nhà ở Giả Định đầu tư xây dựng với các thông tin, đặc điểm của căn hộ chung cư được mô tả tại Điều 2 của hợp đồng này và “Phần diện tích khác” trong nhà chung cư (nếu có) và các trang thiết bị kỹ thuật sử dụng riêng gắn liền với căn hộ và các phần diện tích khác mà Bên mua sẽ mua từ Bên bán theo thỏa thuận giữa các bên tại hợp đồng này; “phần diện tích khác” là các phần diện tích trong nhà chung cư không nằm trong diện tích sàn xây dựng căn hộ nhưng được bán cùng với căn hộ tại hợp đồng này.
+2. “Nhà chung cư” là toàn bộ nhà chung cư có căn hộ mua bán do Công ty Cổ phần Nhà ở Giả Định làm chủ đầu tư, bao gồm các căn hộ, diện tích kinh doanh, thương mại, dịch vụ tại tầng 1 và tầng 2 và các công trình tiện ích chung của tòa nhà, kể cả phần khuôn viên được xây dựng tại ô đất CT1 thuộc dự án Khu nhà ở Giả Định, phường An Bình, thành phố Hà Nội.
+3. “Hợp đồng” là hợp đồng mua bán căn hộ chung cư này và toàn bộ các phụ lục, tài liệu đính kèm cũng như mọi sửa đổi, bổ sung bằng văn bản đối với hợp đồng này do các bên lập và ký kết trong quá trình thực hiện hợp đồng này.
+4. “Giá bán căn hộ” là tổng số tiền bán căn hộ được xác định tại Điều 3 của hợp đồng này.
+5. “Bảo hành nhà ở” là việc Bên bán căn hộ chung cư thực hiện trách nhiệm bảo hành căn hộ chung cư theo thỏa thuận trong hợp đồng và quy định của pháp luật để khắc phục, sửa chữa, thay thế các hạng mục được liệt kê cụ thể tại Điều 9 của hợp đồng này khi bị hư hỏng, khiếm khuyết hoặc khi vận hành sử dụng không bình thường mà không phải do lỗi của người sử dụng căn hộ gây ra trong khoảng thời gian bảo hành theo quy định của pháp luật nhà ở, pháp luật xây dựng và theo thỏa thuận trong hợp đồng này.
+6. “Diện tích sàn xây dựng căn hộ” là diện tích sàn xây dựng của căn hộ bao gồm cả phần diện tích ban công và lô gia gắn liền với căn hộ đó được tính từ tim tường bao, tường ngăn căn hộ, bao gồm cả diện tích sàn có cột, hộp kỹ thuật nằm bên trong căn hộ.
+7. “Diện tích sử dụng căn hộ” là diện tích sàn xây dựng được tính theo kích thước thông thủy của căn hộ: bao gồm cả phần diện tích tường ngăn các phòng bên trong căn hộ và diện tích ban công, lô gia gắn liền với căn hộ đó; không tính tường bao ngôi nhà, tường phân chia các căn hộ và diện tích sàn có cột, hộp kỹ thuật nằm bên trong căn hộ. Khi tính diện tích ban công, lô gia thì tính toàn bộ diện tích sàn, trường hợp ban công, lô gia có phần diện tích tường chung thì tính từ mép trong của tường chung được thể hiện rõ trong bản vẽ thiết kế mặt bằng căn hộ đã được phê duyệt.
+8. “Phần sở hữu riêng của Bên mua” là phần diện tích bên trong căn hộ, bên trong phần diện tích khác trong nhà chung cư (nếu có) và các trang thiết bị kỹ thuật sử dụng riêng gắn liền với căn hộ, phần diện tích khác; các phần diện tích này được công nhận là sở hữu riêng của Bên mua theo quy định của pháp luật về nhà ở.
+9. “Phần sở hữu riêng của Bên bán” là các phần diện tích bên trong và bên ngoài nhà chung cư và hệ thống trang thiết bị kỹ thuật gắn liền với các phần diện tích đó nhưng Bên bán không bán cho Bên mua mà giữ lại để sử dụng hoặc kinh doanh và Bên bán không phân bổ giá trị vốn đầu tư của phần diện tích thuộc sở hữu riêng này vào giá bán cho Bên mua căn hộ; các phần diện tích này được công nhận là sở hữu riêng của Bên bán theo quy định của pháp luật về nhà ở.
+10. “Phần sở hữu chung của nhà chung cư” là phần diện tích còn lại của nhà chung cư ngoài phần diện tích thuộc sở hữu riêng của các chủ sở hữu các căn hộ trong nhà chung cư và các thiết bị sử dụng chung cho nhà chung cư đó theo quy định của pháp luật về nhà ở; bao gồm các phần diện tích, các hệ thống thiết bị, hệ thống hạ tầng kỹ thuật, công trình công cộng được quy định trong pháp luật về nhà ở và các phần diện tích khác được các bên thỏa thuận cụ thể tại Điều 11 của hợp đồng này.
+11. “Kinh phí bảo trì phần sở hữu chung nhà chung cư” là khoản tiền 2% giá trị căn hộ, phần diện tích khác bán; khoản tiền này được tính vào tiền bán và được tính trước thuế để nộp nhằm phục vụ cho việc bảo trì phần sở hữu chung của nhà chung cư.
+12. “Dịch vụ quản lý vận hành nhà chung cư” là các dịch vụ quản lý, vận hành nhà chung cư nhằm đảm bảo cho nhà chung cư hoạt động bình thường.
+13. “Bảo trì nhà chung cư” là việc duy tu, bảo dưỡng nhà ở theo định kỳ và sửa chữa khi có hư hỏng nhằm duy trì chất lượng nhà chung cư; hoạt động bảo trì nhà chung cư bao gồm việc kiểm tra, quan trắc, kiểm định chất lượng, sửa chữa nhỏ, sửa chữa định kỳ và sửa chữa lớn phần xây dựng nhà chung cư; kiểm tra, duy trì hệ thống an toàn phòng cháy, chữa cháy; thay thế các linh kiện hoặc các thiết bị sử dụng chung của tòa nhà, cụm nhà chung cư.
+14. “Bản nội quy nhà chung cư” là bản nội quy quản lý, sử dụng nhà chung cư kèm theo hợp đồng này và tất cả các sửa đổi, bổ sung được Hội nghị nhà chung cư thông qua trong quá trình quản lý, sử dụng nhà ở.
+15. “Đơn vị quản lý vận hành nhà chung cư” là tổ chức hoặc doanh nghiệp có chức năng, năng lực thực hiện việc quản lý, vận hành nhà chung cư sau khi nhà chung cư được xây dựng xong và đưa vào sử dụng.
+16. “Giấy chứng nhận” là Giấy chứng nhận quyền sử dụng đất, quyền sở hữu tài sản gắn liền với đất do cơ quan nhà nước có thẩm quyền cấp cho Bên mua căn hộ theo quy định của pháp luật đất đai.
+# Điều 2. Đặc điểm của căn hộ mua bán
+Bên bán đồng ý bán và Bên mua đồng ý mua căn hộ chung cư với đặc điểm như sau:
+1. Đặc điểm của căn hộ mua bán:
+a) Căn hộ số: 1207 tại tầng 12, thuộc nhà chung cư CT1, dự án Khu nhà ở Giả Định, đường Giả Định, phường An Bình, thành phố Hà Nội. Căn hộ là nhà ở hình thành trong tương lai, được đầu tư xây dựng mới.
+b) Diện tích sử dụng căn hộ là: 72,4 m2. Diện tích này được tính theo kích thước thông thủy (gọi chung là diện tích thông thủy) theo quy định tại khoản 7 Điều 1 của hợp đồng này và là căn cứ để tính tiền mua căn hộ quy định tại Điều 3 của hợp đồng này;
+Hai bên nhất trí rằng, diện tích sử dụng ghi tại điểm này chỉ là tạm tính và có thể tăng lên hoặc giảm đi theo thực tế đo đạc tại thời điểm bàn giao căn hộ. Bên mua có trách nhiệm thanh toán số tiền mua căn hộ cho Bên bán theo diện tích thực tế khi bàn giao căn hộ; trong trường hợp diện tích sử dụng thực tế chênh lệch cao hơn hoặc thấp hơn 1% (một phần trăm) so với diện tích ghi trong hợp đồng này thì hai bên không phải điều chỉnh lại giá bán căn hộ. Nếu diện tích sử dụng thực tế chênh lệch vượt quá 1% (một phần trăm) so với diện tích ghi trong hợp đồng này thì giá bán căn hộ sẽ được điều chỉnh lại theo diện tích đo đạc thực tế khi bàn giao căn hộ, tính theo đúng đơn giá tại Điều 3 của hợp đồng này.
+Trong biên bản bàn giao căn hộ hoặc trong phụ lục của hợp đồng, hai bên nhất trí sẽ ghi rõ diện tích sử dụng thực tế khi bàn giao căn hộ, diện tích sử dụng chênh lệch so với diện tích ghi trong hợp đồng mua bán đã ký (nếu có). Biên bản bàn giao căn hộ và phụ lục của hợp đồng mua bán căn hộ là một bộ phận không thể tách rời của hợp đồng này. Diện tích căn hộ được ghi vào Giấy chứng nhận cấp cho Bên mua được xác định theo diện tích sử dụng thực tế khi bàn giao căn hộ;
+c) Diện tích sàn xây dựng là: 78,9 m2. Diện tích này được xác định theo quy định tại khoản 6 Điều 1 của hợp đồng này;
+d) Mục đích sử dụng căn hộ: để ở.
+đ) Năm hoàn thành xây dựng: năm 2028.
+e) Phần diện tích khác được mua bán cùng với căn hộ: không có.
+2. Đặc điểm về đất xây dựng nhà chung cư có căn hộ nêu tại khoản 1 Điều này:
+a) Thửa đất số: 15.
+b) Tờ bản đồ số: 08, ô đất CT1.
+c) Diện tích đất sử dụng chung: 4.250 m2 (toàn bộ khuôn viên nhà chung cư).
+3. Giấy tờ pháp lý của căn hộ: Bên bán cung cấp cho Bên mua các thông tin, bản sao các giấy tờ sau đây:
+- Hồ sơ, giấy tờ về đất đai: Quyết định giao đất số 1001/QĐ-UBND ngày 10/04/2024 và Giấy chứng nhận quyền sử dụng đất số AA 000001 cấp ngày 05/08/2024.
+- Hồ sơ, giấy tờ về xây dựng: Giấy phép xây dựng số 2001/GPXD ngày 20/12/2024; Biên bản nghiệm thu hoàn thành phần móng ngày 30/06/2026.
+- Hồ sơ, giấy tờ về đầu tư dự án: Quyết định chấp thuận chủ trương đầu tư đồng thời chấp thuận nhà đầu tư số 3001/QĐ-UBND ngày 15/11/2023; Quyết định phê duyệt quy hoạch chi tiết tỷ lệ 1/500 số 3002/QĐ-UBND ngày 20/02/2024.
+- Các thông tin, giấy tờ khác: Văn bản thông báo nhà ở đủ điều kiện được bán nêu tại khoản 5 Điều này.
+4. Thực trạng các công trình hạ tầng, dịch vụ liên quan đến căn hộ: đến ngày ký hợp đồng này, đường giao thông nội bộ, hệ thống cấp nước, thoát nước và cấp điện tới chân công trình đã hoàn thành; trường mầm non và sân chơi chung của dự án đang xây dựng, dự kiến hoàn thành trước ngày 28/02/2028 theo dự án được phê duyệt.
+5. Căn hộ hình thành trong tương lai đã đủ điều kiện đưa vào kinh doanh theo văn bản số 5001/SXD-QLN ngày 15/09/2026 của Sở Xây dựng thành phố Hà Nội. Bên mua lựa chọn có bảo lãnh cho nghĩa vụ tài chính của Bên bán. Ngân hàng TMCP Giả Định đã ký thỏa thuận cấp bảo lãnh về nhà ở số 4001/2026/TTBL ngày 01/09/2026 và đã có văn bản cam kết phát hành thư bảo lãnh số 4002/2026/CKBL ngày 05/09/2026. Kèm theo hợp đồng này là bản sao có chứng thực các văn bản nêu tại khoản này.
+6. Các hạn chế về quyền sở hữu, quyền sử dụng nhà, công trình xây dựng: không có. Căn hộ, dự án và quyền sử dụng đất của dự án không bị thế chấp tại thời điểm ký hợp đồng này.
+# Điều 3. Giá bán căn hộ, kinh phí bảo trì, phương thức và thời hạn thanh toán
+1. Giá bán:
+a) Giá bán căn hộ được tính theo công thức lấy đơn giá 01 m2 diện tích sử dụng căn hộ nhân với tổng diện tích sử dụng căn hộ mua bán; cụ thể là: 72,4 m2 sử dụng x 55.000.000 đồng/1 m2 sử dụng = 3.982.000.000 đồng. (Bằng chữ: Ba tỷ chín trăm tám mươi hai triệu đồng).
+Giá bán căn hộ quy định tại điểm này đã bao gồm giá trị quyền sử dụng đất, tiền sử dụng đất, thuế giá trị gia tăng và kinh phí bảo trì phần sở hữu chung của nhà chung cư, trong đó:
+- Giá bán (đã bao gồm giá trị quyền sử dụng đất, tiền sử dụng đất) là: 3.620.000.000 đồng (Bằng chữ: Ba tỷ sáu trăm hai mươi triệu đồng).
+- Thuế giá trị gia tăng: 289.600.000 đồng; khoản thuế này không tính trên tiền sử dụng đất nộp cho Nhà nước theo quy định của pháp luật (Bằng chữ: Hai trăm tám mươi chín triệu sáu trăm nghìn đồng).
+- Kinh phí bảo trì phần sở hữu chung của nhà chung cư bằng 2% giá bán căn hộ (kinh phí này được tính trước thuế) là: 72.400.000 đồng (Bằng chữ: Bảy mươi hai triệu bốn trăm nghìn đồng).
+b) Giá bán căn hộ quy định tại điểm a khoản này không bao gồm các khoản sau:
+- Các khoản lệ phí trước bạ, phí và lệ phí theo quy định của pháp luật liên quan đến việc thực hiện các thủ tục xin cấp Giấy chứng nhận cho Bên mua. Các khoản lệ phí trước bạ, phí và lệ phí này do Bên mua chịu trách nhiệm thanh toán;
+- Chi phí kết nối, lắp đặt các thiết bị và sử dụng các dịch vụ cho căn hộ gồm: dịch vụ cung cấp gas, dịch vụ bưu chính, viễn thông, truyền hình và các dịch vụ khác mà Bên mua sử dụng cho riêng căn hộ. Các chi phí này Bên mua thanh toán trực tiếp cho đơn vị cung ứng dịch vụ;
+- Kinh phí quản lý vận hành nhà chung cư hàng tháng. Kể từ ngày bàn giao căn hộ cho Bên mua theo thỏa thuận tại Điều 8 của hợp đồng này, Bên mua có trách nhiệm thanh toán kinh phí quản lý vận hành nhà chung cư theo thỏa thuận tại hợp đồng này.
+c) Hai bên thống nhất kể từ ngày bàn giao căn hộ và trong suốt thời hạn sở hữu, sử dụng căn hộ đã mua thì Bên mua phải nộp các nghĩa vụ tài chính theo quy định hiện hành, thanh toán kinh phí quản lý, vận hành nhà chung cư hàng tháng và các loại phí dịch vụ khác do sử dụng các tiện ích như: khí đốt, điện, nước, điện thoại, truyền hình cáp cho nhà cung cấp dịch vụ.
+2. Phương thức thanh toán tiền mua: thanh toán bằng tiền Việt Nam, chuyển khoản vào tài khoản số 1000000001 của Bên bán mở tại Ngân hàng TMCP Giả Định, Chi nhánh Hà Nội.
+3. Thời hạn thanh toán:
+a) Thời hạn thanh toán tiền mua căn hộ (không bao gồm kinh phí bảo trì phần sở hữu chung 2%). Tỷ lệ dưới đây tính trên số tiền 3.909.600.000 đồng, là giá bán đã bao gồm thuế giá trị gia tăng và chưa bao gồm kinh phí bảo trì. Trước khi ký hợp đồng này, Bên mua chưa đặt cọc hoặc nộp bất kỳ khoản tiền nào cho Bên bán.
+- Đợt 1: 20%, tương ứng 781.920.000 đồng, trong thời hạn 07 ngày làm việc kể từ ngày Bên mua nhận được thư bảo lãnh của ngân hàng.
+- Đợt 2: 10%, tương ứng 390.960.000 đồng, khi xây dựng xong sàn tầng 5 và không sớm hơn ngày 15/01/2027.
+- Đợt 3: 15%, tương ứng 586.440.000 đồng, khi xây dựng xong sàn tầng 12 và không sớm hơn ngày 15/04/2027.
+- Đợt 4: 20%, tương ứng 781.920.000 đồng, khi cất nóc nhà chung cư và không sớm hơn ngày 31/07/2027.
+- Đợt 5: 30%, tương ứng 1.172.880.000 đồng, khi Bên bán bàn giao căn hộ cho Bên mua theo Điều 8 của hợp đồng này.
+- Đợt 6: 5%, tương ứng 195.480.000 đồng, khi cơ quan nhà nước có thẩm quyền đã cấp Giấy chứng nhận cho Bên mua.
+Tổng số tiền Bên mua thanh toán khi chưa nhận bàn giao căn hộ là 65%, tương ứng 2.541.240.000 đồng.
+Tổng số tiền Bên mua thanh toán khi chưa được cấp Giấy chứng nhận là 95%, tương ứng 3.714.120.000 đồng.
+Trường hợp có chênh lệch về diện tích sử dụng thực tế theo điểm b khoản 1 Điều 2 của hợp đồng này thì phần chênh lệch được thanh toán cùng Đợt 5.
+Trong thời hạn 10 ngày làm việc kể từ ngày ký hợp đồng này, Bên bán có trách nhiệm chuyển thư bảo lãnh của ngân hàng cho Bên mua. Bên bán chỉ nhận tiền thanh toán sau khi Bên mua đã nhận được thư bảo lãnh.
+b) Thời hạn thanh toán kinh phí bảo trì phần sở hữu chung 2%: Bên mua nộp 72.400.000 đồng trong thời hạn 07 ngày trước ngày nhận bàn giao căn hộ và sao gửi xác nhận đã nộp cho Bên bán.
+Bên bán và Bên mua có trách nhiệm nộp 2% kinh phí bảo trì vào tài khoản thanh toán riêng, số tài khoản: 1000000009, tên tài khoản: Công ty Cổ phần Nhà ở Giả Định - Kinh phí bảo trì nhà chung cư CT1, mở tại Ngân hàng TMCP Giả Định, Chi nhánh Hà Nội, kỳ hạn gửi tiền: 12 tháng. Bên bán không được sử dụng khoản tiền này vào bất kỳ mục đích nào khác.
+Việc bàn giao kinh phí bảo trì phần sở hữu chung của nhà chung cư được các bên thực hiện theo quy định của pháp luật về nhà ở.
+# Điều 4. Chất lượng công trình nhà ở
+1. Bên bán cam kết bảo đảm chất lượng công trình nhà chung cư, trong đó có căn hộ nêu tại Điều 2 hợp đồng này theo đúng thiết kế đã được phê duyệt và sử dụng đúng (hoặc tương đương) các vật liệu xây dựng căn hộ mà hai bên đã cam kết trong hợp đồng này.
+2. Tiến độ xây dựng: Hai bên thống nhất Bên bán có trách nhiệm thực hiện việc xây dựng nhà ở theo đúng tiến độ thỏa thuận dưới đây:
+a) Giai đoạn 1: hoàn thành sàn tầng 5 trước ngày 15/01/2027;
+b) Giai đoạn 2: hoàn thành sàn tầng 12 trước ngày 15/04/2027 và cất nóc trước ngày 31/07/2027;
+c) Giai đoạn 3: hoàn thiện căn hộ, nghiệm thu nhà chung cư đưa vào sử dụng trước ngày 29/02/2028.
+3. Bên bán phải thực hiện xây dựng các công trình hạ tầng kỹ thuật và hạ tầng xã hội phục vụ nhu cầu ở tại khu nhà chung cư của Bên mua theo đúng quy hoạch, thiết kế, nội dung, tiến độ dự án đã được phê duyệt và bảo đảm chất lượng theo đúng quy chuẩn, tiêu chuẩn xây dựng do Nhà nước quy định.
+4. Bên bán phải hoàn thành việc xây dựng các công trình hạ tầng phục vụ nhu cầu ở thiết yếu của Bên mua tại khu nhà chung cư theo nội dung dự án và tiến độ đã được phê duyệt trước ngày bàn giao căn hộ cho Bên mua, bao gồm: hệ thống đường giao thông; hệ thống điện chiếu sáng công cộng, điện sinh hoạt; hệ thống cung cấp nước sinh hoạt, nước thải; hệ thống cung cấp chất đốt; hệ thống thông tin liên lạc; hệ thống công trình hạ tầng xã hội gồm trường mầm non và sân chơi chung.
+# Điều 5. Quyền và nghĩa vụ của Bên bán
+1. Quyền của Bên bán:
+a) Yêu cầu Bên mua trả tiền mua căn hộ theo đúng thỏa thuận tại Điều 3 của hợp đồng và được tính lãi suất trong trường hợp Bên mua chậm thanh toán theo tiến độ thỏa thuận tại Điều 3 của hợp đồng này. Việc tính lãi suất chậm thanh toán được quy định cụ thể tại khoản 1 Điều 12 của hợp đồng này;
+b) Yêu cầu Bên mua nhận bàn giao căn hộ theo đúng thời hạn thỏa thuận ghi trong hợp đồng này;
+c) Được quyền từ chối bàn giao căn hộ hoặc bàn giao bản chính Giấy chứng nhận của Bên mua cho đến khi Bên mua thanh toán tiền theo thỏa thuận trong hợp đồng này;
+d) Có quyền ngừng hoặc yêu cầu nhà cung cấp ngừng cung cấp điện, nước và các dịch vụ tiện ích khác nếu Bên mua (hoặc bên nhận chuyển nhượng hợp đồng mua bán căn hộ từ Bên mua) vi phạm Quy chế quản lý sử dụng nhà chung cư do Bộ Xây dựng ban hành và Bản nội quy nhà chung cư đính kèm theo hợp đồng này;
+đ) Được quyền thay đổi trang thiết bị, vật liệu xây dựng công trình nhà chung cư có giá trị chất lượng tương đương theo quy định của pháp luật về xây dựng; trường hợp thay đổi trang thiết bị, vật liệu hoàn thiện bên trong căn hộ thì phải có sự thỏa thuận bằng văn bản với Bên mua;
+e) Thực hiện các quyền và trách nhiệm của Ban quản trị nhà chung cư trong thời gian chưa thành lập Ban quản trị nhà chung cư; ban hành Bản nội quy nhà chung cư; thành lập Ban quản trị nhà chung cư; lựa chọn và ký hợp đồng với doanh nghiệp quản lý, vận hành nhà chung cư để quản lý vận hành nhà chung cư kể từ khi đưa nhà chung cư vào sử dụng cho đến khi Ban quản trị nhà chung cư được thành lập;
+g) Đơn phương chấm dứt hợp đồng mua bán căn hộ theo thỏa thuận tại Điều 15 của hợp đồng này;
+h) Yêu cầu Bên mua nộp phạt vi phạm hợp đồng hoặc bồi thường thiệt hại khi vi phạm các thỏa thuận thuộc diện phải nộp phạt hoặc phải bồi thường trong hợp đồng này hoặc theo quyết định của cơ quan nhà nước có thẩm quyền.
+2. Nghĩa vụ của Bên bán:
+a) Cung cấp cho Bên mua các thông tin chính xác về quy hoạch chi tiết, thiết kế nhà chung cư và thiết kế căn hộ đã được phê duyệt. Cung cấp cho Bên mua kèm theo hợp đồng này 01 bản vẽ thiết kế mặt bằng căn hộ bán, 01 bản vẽ thiết kế mặt bằng tầng nhà có căn hộ bán, 01 bản vẽ thiết kế mặt bằng tòa nhà chung cư có căn hộ bán đã được phê duyệt và các giấy tờ pháp lý có liên quan đến việc mua bán căn hộ;
+b) Xây dựng nhà ở và các công trình hạ tầng theo đúng quy hoạch, nội dung hồ sơ dự án và tiến độ đã được phê duyệt, đảm bảo khi bàn giao căn hộ thì Bên mua có thể sử dụng và sinh hoạt bình thường;
+c) Đảm bảo chất lượng xây dựng, kiến trúc kỹ thuật và mỹ thuật nhà chung cư theo đúng tiêu chuẩn thiết kế, tiêu chuẩn kỹ thuật hiện hành;
+d) Bảo quản căn hộ trong thời gian chưa giao nhà ở cho Bên mua; thực hiện bảo hành căn hộ và nhà chung cư theo quy định tại Điều 9 của hợp đồng này;
+đ) Bàn giao căn hộ và các giấy tờ pháp lý có liên quan đến căn hộ bán cho Bên mua theo đúng thời hạn thỏa thuận trong hợp đồng này;
+e) Hướng dẫn và hỗ trợ Bên mua ký kết hợp đồng sử dụng dịch vụ với nhà cung cấp điện nước, viễn thông, truyền hình cáp;
+g) Nộp tiền sử dụng đất và các khoản thuế, phí, lệ phí khác liên quan đến việc bán căn hộ theo quy định của pháp luật;
+h) Làm thủ tục để cơ quan nhà nước có thẩm quyền cấp Giấy chứng nhận cho Bên mua. Trong thời hạn 50 ngày kể từ ngày bàn giao căn hộ, Bên bán nộp hồ sơ đề nghị cấp Giấy chứng nhận cho Bên mua. Trong trường hợp này, Bên bán sẽ có văn bản thông báo cho Bên mua về việc nộp các giấy tờ liên quan để Bên bán làm thủ tục đề nghị cấp Giấy chứng nhận;
+Trong thời hạn 30 ngày, kể từ ngày nhận được thông báo của Bên bán mà Bên mua không nộp đầy đủ các giấy tờ theo thông báo mà không có lý do chính đáng thì coi như Bên mua tự nguyện đi làm thủ tục cấp Giấy chứng nhận. Khi Bên mua tự nguyện làm thủ tục đề nghị cấp Giấy chứng nhận thì Bên bán phải hỗ trợ và cung cấp đầy đủ hồ sơ pháp lý về căn hộ bán cho Bên mua;
+i) Tổ chức Hội nghị nhà chung cư lần đầu để thành lập Ban Quản trị nhà chung cư nơi có căn hộ bán; thực hiện các nhiệm vụ của Ban Quản trị nhà chung cư khi nhà chung cư chưa thành lập được Ban Quản trị;
+k) Hỗ trợ Bên mua làm các thủ tục thế chấp căn hộ đã mua tại tổ chức tín dụng khi có yêu cầu của Bên mua;
+l) Nộp phạt vi phạm hợp đồng và bồi thường thiệt hại cho Bên mua khi vi phạm các thỏa thuận thuộc diện phải nộp phạt hoặc bồi thường theo hợp đồng này hoặc theo quyết định của cơ quan nhà nước có thẩm quyền;
+m) Nộp kinh phí bảo trì 2% theo quy định của pháp luật đối với phần diện tích thuộc sở hữu riêng của Bên bán vào tài khoản mở tại ngân hàng thương mại theo quy định của pháp luật về nhà ở để Ban Quản trị nhà chung cư tiếp nhận, quản lý sau khi Ban Quản trị nhà chung cư được thành lập theo đúng thỏa thuận tại điểm b khoản 3 Điều 3 của hợp đồng này và quy định pháp luật;
+n) Công khai hợp đồng theo quy định của pháp luật về kinh doanh bất động sản. Trường hợp Bên bán và Bên mua thỏa thuận các nội dung để quy định trong hợp đồng mà các nội dung này không có trong hợp đồng mẫu theo quy định của pháp luật về kinh doanh bất động sản và các nội dung này thuộc trường hợp phải thực hiện đăng ký, công khai theo các pháp luật khác thì các bên phải lập thành phụ lục của hợp đồng để quy định riêng về các nội dung này; Bên bán sử dụng phụ lục hợp đồng này để thực hiện đăng ký, công khai theo quy định của pháp luật liên quan.
+# Điều 6. Quyền và nghĩa vụ của Bên mua
+1. Quyền của Bên mua:
+a) Nhận bàn giao căn hộ quy định tại Điều 2 của hợp đồng này có chất lượng với các thiết bị, vật liệu nêu tại bảng danh mục vật liệu xây dựng mà các bên đã thỏa thuận kèm theo hợp đồng này và hồ sơ căn hộ theo đúng thỏa thuận trong hợp đồng này;
+b) Được sử dụng 02 chỗ để xe máy trong khu để xe hai bánh thuộc sở hữu chung tại tầng hầm B1 của nhà chung cư. Bên mua không mua chỗ để xe ô tô; trường hợp có nhu cầu thì hai bên lập hợp đồng thuê riêng, ưu tiên cho các chủ sở hữu nhà chung cư trước;
+c) Yêu cầu Bên bán làm thủ tục đề nghị cấp Giấy chứng nhận theo quy định của pháp luật (trừ trường hợp Bên mua tự nguyện thực hiện thủ tục này theo thỏa thuận tại điểm h khoản 2 Điều 5 của hợp đồng này);
+d) Được toàn quyền sở hữu, sử dụng và thực hiện các giao dịch đối với căn hộ đã mua theo quy định của pháp luật, đồng thời được sử dụng các dịch vụ hạ tầng do doanh nghiệp dịch vụ cung cấp trực tiếp hoặc thông qua Bên bán sau khi nhận bàn giao căn hộ theo quy định về sử dụng các dịch vụ hạ tầng của doanh nghiệp cung cấp dịch vụ;
+đ) Nhận Giấy chứng nhận sau khi đã thanh toán đủ 100% tiền mua căn hộ và các loại thuế, phí, lệ phí liên quan đến căn hộ mua theo thỏa thuận trong hợp đồng này và theo quy định của pháp luật;
+e) Yêu cầu Bên bán hoàn thành việc xây dựng các công trình hạ tầng kỹ thuật và hạ tầng xã hội theo đúng nội dung, tiến độ dự án đã được phê duyệt;
+g) Có quyền từ chối nhận bàn giao căn hộ nếu Bên bán không hoàn thành việc xây dựng và đưa vào sử dụng các công trình hạ tầng phục vụ nhu cầu ở thiết yếu của Bên mua theo đúng thỏa thuận tại khoản 4 Điều 4 của hợp đồng này hoặc trong trường hợp diện tích sử dụng căn hộ thực tế nhỏ hơn hoặc lớn hơn 5% so với diện tích sử dụng căn hộ ghi trong hợp đồng này. Việc từ chối nhận bàn giao căn hộ trong trường hợp này không bị coi là vi phạm các điều kiện bàn giao căn hộ của Bên mua đối với Bên bán;
+h) Yêu cầu Bên bán tổ chức Hội nghị nhà chung cư lần đầu để thành lập Ban Quản trị nhà chung cư nơi có căn hộ mua khi có đủ điều kiện thành lập Ban quản trị nhà chung cư theo quy định của pháp luật;
+i) Yêu cầu Bên bán hỗ trợ thủ tục thế chấp căn hộ đã mua tại tổ chức tín dụng trong trường hợp Bên mua có nhu cầu thế chấp căn hộ tại tổ chức tín dụng;
+k) Yêu cầu Bên bán nộp kinh phí bảo trì nhà chung cư theo đúng thỏa thuận tại điểm b khoản 3 Điều 3 của hợp đồng này.
+2. Nghĩa vụ của Bên mua:
+a) Thanh toán đầy đủ và đúng hạn số tiền mua căn hộ và kinh phí bảo trì phần sở hữu chung 2% theo thỏa thuận tại Điều 3 của hợp đồng này không phụ thuộc vào việc có hay không có thông báo thanh toán tiền mua căn hộ của Bên bán;
+b) Nhận bàn giao căn hộ theo thỏa thuận trong hợp đồng này;
+c) Kể từ ngày nhận bàn giao căn hộ, Bên mua hoàn toàn chịu trách nhiệm đối với căn hộ đã mua và tự chịu trách nhiệm về việc mua, duy trì các hợp đồng bảo hiểm cần thiết đối với mọi rủi ro, thiệt hại liên quan đến căn hộ và bảo hiểm trách nhiệm dân sự phù hợp với quy định của pháp luật;
+d) Kể từ ngày nhận bàn giao căn hộ, kể cả trường hợp Bên mua chưa vào sử dụng căn hộ thì căn hộ sẽ được quản lý và bảo trì theo nội quy quản lý sử dụng nhà chung cư và Bên mua phải tuân thủ các quy định được nêu trong Bản nội quy quản lý sử dụng nhà chung cư;
+đ) Thanh toán các khoản thuế, phí và lệ phí theo quy định của pháp luật mà Bên mua phải nộp như thỏa thuận tại Điều 7 của hợp đồng này;
+e) Thanh toán các khoản chi phí dịch vụ như: điện, nước, truyền hình cáp, truyền hình vệ tinh, thông tin liên lạc và các khoản thuế, phí khác phát sinh do nhu cầu sử dụng của Bên mua theo quy định;
+g) Thanh toán kinh phí quản lý vận hành nhà chung cư và các chi phí khác theo thỏa thuận quy định tại khoản 5 Điều 11 của hợp đồng này, kể cả trường hợp Bên mua không sử dụng căn hộ đã mua;
+h) Chấp hành các quy định của Quy chế quản lý sử dụng nhà chung cư theo quy định pháp luật và Bản nội quy nhà chung cư đính kèm theo hợp đồng này;
+i) Tạo điều kiện thuận lợi cho doanh nghiệp quản lý vận hành trong việc bảo trì, quản lý vận hành nhà chung cư;
+k) Sử dụng căn hộ đúng mục đích để ở theo quy định của pháp luật về nhà ở và theo thỏa thuận trong hợp đồng này;
+l) Nộp phạt vi phạm hợp đồng và bồi thường thiệt hại cho Bên bán khi vi phạm các thỏa thuận thuộc diện phải nộp phạt hoặc bồi thường theo quy định trong hợp đồng này hoặc theo quyết định của cơ quan nhà nước có thẩm quyền;
+m) Thực hiện các nghĩa vụ khác theo quyết định của cơ quan nhà nước có thẩm quyền khi vi phạm các quy định về quản lý, sử dụng nhà chung cư.
+# Điều 7. Thuế và các khoản phí, lệ phí liên quan
+1. Bên mua phải thanh toán lệ phí trước bạ và các loại thuế, phí, lệ phí có liên quan đến việc cấp Giấy chứng nhận theo quy định của pháp luật khi Bên bán làm thủ tục cấp Giấy chứng nhận cho Bên mua và trong quá trình sở hữu, sử dụng căn hộ kể từ thời điểm nhận bàn giao căn hộ.
+2. Bên mua có trách nhiệm nộp thuế và các loại phí, lệ phí, chi phí (nếu có) theo quy định cho Nhà nước khi thực hiện bán căn hộ đã mua cho người khác.
+3. Bên bán có trách nhiệm nộp các nghĩa vụ tài chính thuộc trách nhiệm của Bên bán cho Nhà nước theo quy định của pháp luật.
+# Điều 8. Giao nhận căn hộ
+1. Điều kiện giao nhận căn hộ: Bên bán đã xây dựng xong căn hộ theo thiết kế được duyệt, đã nghiệm thu nhà chung cư đưa vào sử dụng và hoàn thành các công trình hạ tầng nêu tại khoản 4 Điều 4 của hợp đồng này; Bên mua đã thanh toán đủ các đợt đến hạn theo Điều 3 của hợp đồng này và đã nộp kinh phí bảo trì phần sở hữu chung 2%.
+2. Bên bán bàn giao căn hộ cho Bên mua vào ngày 31/03/2028.
+Việc bàn giao căn hộ có thể sớm hơn hoặc muộn hơn so với thời gian quy định tại khoản này, nhưng không được chậm quá 60 ngày, kể từ thời điểm đến hạn bàn giao căn hộ cho Bên mua; Bên bán phải có văn bản thông báo cho Bên mua biết lý do chậm bàn giao căn hộ và hai bên thỏa thuận về thời hạn bàn giao mới.
+Trước ngày bàn giao căn hộ là 30 ngày, Bên bán phải gửi văn bản thông báo cho Bên mua về thời gian, địa điểm và thủ tục bàn giao căn hộ.
+3. Căn hộ được bàn giao cho Bên mua phải theo đúng thiết kế đã được duyệt; phải sử dụng đúng các thiết bị, vật liệu nêu tại bảng danh mục vật liệu, thiết bị xây dựng mà các bên đã thỏa thuận theo hợp đồng, trừ trường hợp quy định tại điểm đ khoản 1 Điều 5 của hợp đồng này.
+4. Vào ngày bàn giao căn hộ theo thông báo, Bên mua hoặc người được ủy quyền hợp pháp phải đến kiểm tra tình trạng thực tế căn hộ so với thỏa thuận trong hợp đồng này, cùng với đại diện của Bên bán đo đạc lại diện tích sử dụng thực tế căn hộ và ký vào biên bản bàn giao căn hộ. Biên bản bàn giao ghi kết quả đo diện tích thực tế, tình trạng căn hộ và các tồn tại, khiếm khuyết cần khắc phục (nếu có).
+Trường hợp Bên mua hoặc người được Bên mua ủy quyền hợp pháp không đến nhận bàn giao căn hộ theo thông báo của Bên bán trong thời hạn 30 ngày hoặc đến kiểm tra nhưng không nhận bàn giao căn hộ mà không có lý do chính đáng (trừ trường hợp thuộc diện thỏa thuận tại điểm g khoản 1 Điều 6 của hợp đồng này) thì kể từ ngày đến hạn bàn giao căn hộ theo thông báo của Bên bán được xem như Bên mua đã đồng ý, chính thức nhận bàn giao căn hộ theo thực tế và Bên bán đã thực hiện xong trách nhiệm bàn giao căn hộ theo hợp đồng, Bên mua không được quyền nêu bất cứ lý do không hợp lý nào để không nhận bàn giao căn hộ; việc từ chối nhận bàn giao căn hộ như vậy sẽ được coi là Bên mua vi phạm hợp đồng và sẽ được xử lý theo quy định tại Điều 12 của hợp đồng này.
+5. Kể từ thời điểm hai bên ký biên bản bàn giao căn hộ, Bên mua được toàn quyền sử dụng căn hộ và chịu mọi trách nhiệm có liên quan đến căn hộ mua, kể cả trường hợp Bên mua có sử dụng hay chưa sử dụng căn hộ này.
+# Điều 9. Bảo hành nhà ở
+1. Bên bán có trách nhiệm bảo hành căn hộ đã bán theo đúng quy định theo thỏa thuận trong hợp đồng và quy định của pháp luật về nhà ở, pháp luật khác có liên quan và các quy định sửa đổi, bổ sung của Nhà nước vào từng thời điểm.
+2. Khi bàn giao căn hộ cho Bên mua, Bên bán phải thông báo và cung cấp cho Bên mua 01 bản sao giấy tờ hoặc biên bản về nghiệm thu đưa công trình nhà chung cư vào sử dụng theo quy định của pháp luật xây dựng để các bên xác định thời điểm bảo hành căn hộ.
+3. Nội dung bảo hành nhà ở (kể cả căn hộ trong nhà chung cư có mục đích sử dụng hỗn hợp) bao gồm: sửa chữa, khắc phục các hư hỏng khung, cột, dầm, sàn, tường, trần, mái, sân thượng, cầu thang bộ, các phần ốp, lát, trát, các thiết bị gắn liền với nhà ở như hệ thống các loại cửa, hệ thống cung cấp chất đốt, đường dây cấp điện sinh hoạt, cấp điện chiếu sáng, bể nước và hệ thống cấp nước sinh hoạt, bể phốt và hệ thống thoát nước thải, chất thải sinh hoạt, khắc phục các trường hợp nghiêng, lún, nứt, sụt nhà ở. Đối với các thiết bị khác gắn với nhà ở thì Bên bán thực hiện bảo hành theo quy định của nhà sản xuất hoặc nhà phân phối, cung cấp sản phẩm.
+Bên bán có trách nhiệm thực hiện bảo hành căn hộ bằng cách thay thế hoặc sửa chữa các điểm bị khuyết tật hoặc thay thế các trang thiết bị cùng loại có chất lượng tương đương hoặc tốt hơn. Việc bảo hành bằng cách thay thế hoặc sửa chữa chỉ do Bên bán hoặc Bên được Bên bán ủy quyền thực hiện.
+4. Bên mua phải kịp thời thông báo bằng văn bản cho Bên bán khi căn hộ có các hư hỏng thuộc diện được bảo hành, gửi về Phòng Chăm sóc khách hàng của Bên bán theo địa chỉ tại Điều 16 của hợp đồng này. Trong thời hạn 07 ngày, kể từ ngày nhận được thông báo của Bên mua, Bên bán có trách nhiệm thực hiện bảo hành các hư hỏng theo đúng thỏa thuận và theo quy định của pháp luật; Bên mua phải tạo điều kiện để Bên bán thực hiện bảo hành căn hộ. Nếu Bên bán chậm thực hiện việc bảo hành mà gây thiệt hại cho Bên mua thì phải chịu trách nhiệm bồi thường cho Bên mua theo thiệt hại thực tế xảy ra.
+5. Căn hộ được bảo hành kể từ khi hoàn thành việc xây dựng và nghiệm thu đưa vào sử dụng với thời hạn theo quy định của pháp luật về nhà ở, pháp luật về xây dựng. Thời gian bảo hành nhà ở được tính từ ngày Bên bán ký biên bản nghiệm thu đưa nhà ở vào sử dụng theo quy định của pháp luật về xây dựng. Cụ thể như sau: thời hạn bảo hành căn hộ và nhà chung cư là 60 (sáu mươi) tháng.
+6. Bên bán không thực hiện bảo hành căn hộ trong các trường hợp sau đây:
+a) Trường hợp hao mòn và khấu hao thông thường;
+b) Trường hợp hư hỏng do lỗi của Bên mua hoặc của bất kỳ người sử dụng hoặc của bên thứ ba nào khác gây ra;
+c) Trường hợp hư hỏng do sự kiện bất khả kháng;
+d) Trường hợp đã hết thời hạn bảo hành theo thỏa thuận tại khoản 5 Điều này;
+đ) Các trường hợp không thuộc nội dung bảo hành theo thỏa thuận tại khoản 3 Điều này, bao gồm cả những thiết bị, bộ phận gắn liền căn hộ do Bên mua tự lắp đặt hoặc tự sửa chữa mà không được sự đồng ý của Bên bán.
+7. Sau thời hạn bảo hành theo thỏa thuận tại khoản 5 Điều này, việc sửa chữa các hư hỏng của căn hộ thuộc trách nhiệm của Bên mua. Việc bảo trì Phần sở hữu chung của nhà chung cư được thực hiện theo quy định của pháp luật về nhà ở.
+# Điều 10. Chuyển giao quyền và nghĩa vụ
+1. Trường hợp Bên mua có nhu cầu thế chấp căn hộ đã mua cho tổ chức tín dụng đang hoạt động tại Việt Nam trước khi Bên mua được cấp Giấy chứng nhận thì Bên mua phải thông báo trước bằng văn bản để Bên bán cùng Bên mua làm các thủ tục cần thiết theo quy định của tổ chức tín dụng, quy định pháp luật.
+2. Trong trường hợp Bên mua có nhu cầu thực hiện chuyển nhượng hợp đồng này cho bên thứ ba thì các bên phải thực hiện đúng quy định về điều kiện, thủ tục và các quy định liên quan về chuyển nhượng hợp đồng theo quy định của pháp luật về kinh doanh bất động sản. Bên bán không được thu thêm bất kỳ một khoản phí chuyển nhượng hợp đồng nào khi làm thủ tục xác nhận việc chuyển nhượng hợp đồng cho Bên mua.
+3. Hai bên thống nhất rằng, Bên mua chỉ được chuyển nhượng hợp đồng mua bán căn hộ cho bên thứ ba khi có đủ các điều kiện theo quy định của pháp luật về kinh doanh bất động sản.
+4. Trong cả hai trường hợp nêu tại khoản 1 và khoản 2 Điều này, người mua lại nhà ở hoặc bên nhận chuyển nhượng hợp đồng mua bán căn hộ đều được hưởng các quyền và phải thực hiện các nghĩa vụ của Bên mua theo thỏa thuận trong hợp đồng này và trong Bản nội quy nhà chung cư.
+5. Bên bán chỉ được chuyển giao nghĩa vụ theo hợp đồng này cho bên thứ ba khi được Bên mua đồng ý bằng văn bản, trừ trường hợp pháp luật có quy định khác.
+# Điều 11. Phần sở hữu riêng, phần sở hữu chung và việc sử dụng căn hộ trong nhà chung cư
+1. Bên mua được quyền sở hữu riêng đối với diện tích căn hộ đã mua theo thỏa thuận của hợp đồng này và các trang thiết bị kỹ thuật sử dụng riêng gắn liền với căn hộ này bao gồm: cửa căn hộ, thiết bị điện, thiết bị vệ sinh, thiết bị bếp và đường ống, đường dây từ sau đồng hồ đo riêng của căn hộ; có quyền sở hữu, sử dụng đối với phần diện tích, thiết bị thuộc sở hữu chung trong nhà chung cư quy định tại khoản 3 Điều này.
+2. Các diện tích và trang thiết bị kỹ thuật thuộc quyền sở hữu riêng của Bên bán bao gồm: diện tích kinh doanh thương mại, dịch vụ tại tầng 1 và tầng 2; các căn hộ chưa bán. Chỗ để xe ô tô tại tầng hầm B2 mà các chủ sở hữu không mua, không thuê thuộc quyền quản lý của Bên bán; chi phí đầu tư xây dựng chỗ để xe ô tô không tính vào giá bán căn hộ.
+3. Các phần diện tích và thiết bị thuộc sở hữu chung, sử dụng chung của các chủ sở hữu trong nhà chung cư bao gồm: khung, cột, tường chịu lực, tường bao ngôi nhà, tường phân chia các căn hộ, sàn, mái, sân thượng, sảnh chung, hành lang, cầu thang bộ, thang máy, đường thoát hiểm, hộp kỹ thuật; hệ thống cấp điện, cấp nước, cấp ga, thông tin liên lạc, thoát nước, bể phốt, thu lôi, phòng cháy, chữa cháy; nhà sinh hoạt cộng đồng; khu để xe đạp, xe hai bánh, xe ba bánh và xe cho người khuyết tật tại tầng hầm B1; sân chung, vườn hoa trong khuôn viên.
+Các phần diện tích, thiết bị thuộc sở hữu chung được lập thành Phụ lục 03 kèm theo hợp đồng này.
+4. Các phần diện tích thuộc sở hữu riêng của các chủ sở hữu khác trong nhà chung cư: các căn hộ đã bán cho chủ sở hữu khác từ tầng 3 đến tầng 20.
+5. Hai bên nhất trí thỏa thuận mức kinh phí quản lý vận hành nhà chung cư như sau:
+a) Tính từ thời điểm Bên bán bàn giao căn hộ cho Bên mua theo quy định tại Điều 8 của hợp đồng này đến thời điểm Ban quản trị nhà chung cư được thành lập và ký hợp đồng quản lý, vận hành nhà ở với đơn vị quản lý vận hành, thì kinh phí quản lý vận hành là: 9.000 đồng/m2/tháng. Mức kinh phí này có thể được điều chỉnh nhưng phải tính toán hợp lý cho phù hợp với thực tế từng thời điểm. Bên mua có trách nhiệm đóng khoản kinh phí này cho Bên bán hàng tháng vào ngày 10. Danh mục công việc, dịch vụ quản lý vận hành tương ứng với mức kinh phí này nêu tại Phụ lục 04 kèm theo hợp đồng này.
+b) Sau khi Ban quản trị nhà chung cư được thành lập thì danh mục các công việc, dịch vụ, mức kinh phí và việc đóng phí quản lý vận hành nhà chung cư sẽ do Hội nghị nhà chung cư quyết định và do Ban quản trị nhà chung cư thỏa thuận với đơn vị quản lý vận hành nhà chung cư.
+c) Trường hợp Ủy ban nhân dân tỉnh, thành phố trực thuộc trung ương nơi có nhà chung cư có quy định về giá quản lý vận hành nhà chung cư thì mức kinh phí này được đóng theo quy định của Nhà nước, trừ trường hợp các bên có thỏa thuận khác.
+# Điều 12. Trách nhiệm của hai bên và việc xử lý vi phạm hợp đồng
+1. Hai bên thống nhất hình thức, cách thức xử lý vi phạm khi Bên mua chậm trễ thanh toán tiền mua căn hộ:
+- Nếu quá 10 ngày, kể từ ngày đến hạn phải thanh toán tiền mua căn hộ theo thỏa thuận tại khoản 3 Điều 3 của hợp đồng này mà Bên mua không thực hiện thanh toán thì sẽ bị tính lãi suất phạt quá hạn trên số tiền chậm thanh toán là 0,03%/ngày (không phẩy không ba phần trăm một ngày) và được tính bắt đầu từ ngày phải thanh toán đến ngày thực trả;
+- Trong quá trình thực hiện hợp đồng này, nếu tổng thời gian Bên mua trễ hạn thanh toán của tất cả các đợt phải thanh toán theo thỏa thuận tại khoản 3 Điều 3 của hợp đồng này vượt quá 60 ngày thì Bên bán có quyền đơn phương chấm dứt hợp đồng theo thỏa thuận tại Điều 15 của hợp đồng này.
+Trong trường hợp này Bên bán được quyền bán căn hộ cho khách hàng khác mà không cần có sự đồng ý của Bên mua nhưng phải thông báo bằng văn bản cho Bên mua biết trước ít nhất 30 ngày. Bên bán sẽ hoàn trả lại số tiền mà Bên mua đã thanh toán (có tính lãi suất 0,03%/ngày) sau khi đã khấu trừ tiền bồi thường về việc Bên mua vi phạm hợp đồng này là 5% (năm phần trăm) tổng giá trị hợp đồng này (chưa tính thuế).
+2. Hai bên thống nhất hình thức, cách thức xử lý vi phạm khi Bên bán chậm trễ bàn giao căn hộ cho Bên mua:
+- Nếu Bên mua đã thanh toán tiền mua căn hộ theo tiến độ thỏa thuận trong hợp đồng này nhưng quá thời hạn 10 ngày, kể từ ngày Bên bán phải bàn giao căn hộ theo thỏa thuận tại Điều 8 của hợp đồng này mà Bên bán vẫn chưa bàn giao căn hộ cho Bên mua thì Bên bán phải thanh toán cho Bên mua khoản tiền phạt vi phạm với lãi suất là 0,03%/ngày (không phẩy không ba phần trăm một ngày) trên tổng số tiền mà Bên mua đã thanh toán cho Bên bán và được tính từ ngày phải bàn giao theo thỏa thuận đến ngày Bên bán bàn giao căn hộ thực tế cho Bên mua.
+- Nếu Bên bán chậm bàn giao căn hộ quá 60 ngày, kể từ ngày phải bàn giao căn hộ theo thỏa thuận tại Điều 8 của hợp đồng này thì Bên mua có quyền tiếp tục thực hiện hợp đồng này với thỏa thuận bổ sung về thời điểm bàn giao căn hộ mới hoặc đơn phương chấm dứt hợp đồng theo thỏa thuận tại Điều 15 của hợp đồng này.
+Trong trường hợp này, Bên bán phải hoàn trả lại toàn bộ số tiền mà Bên mua đã thanh toán (có tính lãi suất 0,03%/ngày kể từ ngày nhận tiền) và bồi thường cho Bên mua khoản tiền phạt vi phạm hợp đồng tương đương với 5% (năm phần trăm) tổng giá trị hợp đồng này (chưa tính thuế).
+3. Trường hợp đến hạn bàn giao căn hộ theo thông báo của Bên bán và căn hộ đã đủ điều kiện bàn giao theo thỏa thuận trong hợp đồng này mà Bên mua không nhận bàn giao thì Bên mua chịu chi phí trông coi, bảo quản căn hộ thực tế phát sinh, có chứng từ, kể từ ngày thứ 31 sau ngày đến hạn bàn giao.
+# Điều 13. Cam kết của các bên
+1. Bên bán cam kết:
+a) Căn hộ nêu tại Điều 2 của hợp đồng này không thuộc diện đã bán cho người khác, không thuộc diện bị cấm bán theo quy định của pháp luật;
+b) Căn hộ nêu tại Điều 2 của hợp đồng này được xây dựng theo đúng quy hoạch, đúng thiết kế và các bản vẽ được duyệt đã cung cấp cho Bên mua, bảo đảm chất lượng và đúng các vật liệu xây dựng theo thỏa thuận trong hợp đồng này.
+2. Bên mua cam kết:
+a) Đã tìm hiểu, xem xét kỹ thông tin về căn hộ mua;
+b) Đã được Bên bán cung cấp bản sao các giấy tờ, tài liệu và thông tin cần thiết liên quan đến căn hộ, Bên mua đã đọc cẩn thận và hiểu các quy định của hợp đồng này cũng như các phụ lục đính kèm. Bên mua đã tìm hiểu mọi vấn đề mà Bên mua cho là cần thiết để kiểm tra mức độ chính xác của các giấy tờ, tài liệu và thông tin đó;
+c) Số tiền mua căn hộ theo hợp đồng này là hợp pháp, không có tranh chấp với bên thứ ba. Bên bán sẽ không phải chịu trách nhiệm đối với việc tranh chấp khoản tiền mà Bên mua đã thanh toán cho Bên bán theo hợp đồng này. Trong trường hợp có tranh chấp về khoản tiền mua căn hộ này thì hợp đồng này vẫn có hiệu lực đối với hai bên;
+d) Cung cấp các giấy tờ cần thiết khi Bên bán yêu cầu theo quy định của pháp luật để làm thủ tục cấp Giấy chứng nhận cho Bên mua.
+3. Việc ký kết hợp đồng này giữa các bên là hoàn toàn tự nguyện, không bị ép buộc, lừa dối.
+4. Trong trường hợp một hoặc nhiều điều, khoản, điểm trong hợp đồng này bị cơ quan nhà nước có thẩm quyền tuyên là vô hiệu, không có giá trị pháp lý hoặc không thể thi hành theo quy định hiện hành của pháp luật thì các điều, khoản, điểm khác của hợp đồng này vẫn có hiệu lực thi hành đối với hai bên. Hai bên sẽ thống nhất sửa đổi các điều, khoản, điểm bị tuyên vô hiệu hoặc không có giá trị pháp lý hoặc không thể thi hành theo quy định của pháp luật và phù hợp với ý chí của hai bên.
+5. Hai bên cam kết thực hiện đúng các thỏa thuận đã quy định trong hợp đồng này.
+# Điều 14. Sự kiện bất khả kháng
+1. Các bên nhất trí thỏa thuận một trong các trường hợp sau đây được coi là sự kiện bất khả kháng:
+a) Do chiến tranh hoặc do thiên tai hoặc do thay đổi chính sách pháp luật của Nhà nước;
+b) Do phải thực hiện quyết định của cơ quan nhà nước có thẩm quyền hoặc các trường hợp khác do pháp luật quy định;
+c) Do tai nạn, ốm đau thuộc diện phải đi cấp cứu tại cơ sở y tế.
+2. Mọi trường hợp khó khăn về tài chính đơn thuần sẽ không được coi là trường hợp bất khả kháng.
+3. Khi xuất hiện một trong các trường hợp bất khả kháng theo thỏa thuận tại khoản 1 Điều này thì bên bị tác động bởi trường hợp bất khả kháng phải thông báo bằng văn bản hoặc thông báo trực tiếp cho bên còn lại biết trong thời hạn 07 ngày, kể từ ngày xảy ra trường hợp bất khả kháng (nếu có giấy tờ chứng minh về lý do bất khả kháng thì bên bị tác động phải xuất trình giấy tờ này). Việc bên bị tác động bởi trường hợp bất khả kháng không thực hiện được nghĩa vụ của mình sẽ không bị coi là vi phạm nghĩa vụ theo hợp đồng và cũng không phải là cơ sở để bên còn lại có quyền chấm dứt hợp đồng này.
+4. Việc thực hiện nghĩa vụ theo hợp đồng của các bên sẽ được tạm dừng trong thời gian xảy ra sự kiện bất khả kháng. Các bên sẽ tiếp tục thực hiện các nghĩa vụ của mình sau khi sự kiện bất khả kháng chấm dứt, trừ trường hợp quy định tại điểm d khoản 1 Điều 15 của hợp đồng này.
+# Điều 15. Chấm dứt hợp đồng
+1. Hợp đồng này được chấm dứt khi xảy ra một trong các trường hợp sau đây:
+a) Hai bên đồng ý chấm dứt hợp đồng bằng văn bản. Trong trường hợp này, hai bên lập văn bản thỏa thuận cụ thể các điều kiện và thời hạn chấm dứt hợp đồng;
+b) Bên mua chậm thanh toán tiền mua căn hộ theo thỏa thuận tại khoản 1 Điều 12 của hợp đồng này;
+c) Bên bán chậm bàn giao căn hộ theo thỏa thuận tại khoản 2 Điều 12 của hợp đồng này;
+d) Trong trường hợp bên bị tác động bởi sự kiện bất khả kháng không thể khắc phục được để tiếp tục thực hiện nghĩa vụ của mình trong thời hạn 90 ngày, kể từ ngày xảy ra sự kiện bất khả kháng và hai bên cũng không có thỏa thuận khác thì một trong hai bên có quyền đơn phương chấm dứt hợp đồng này và việc chấm dứt hợp đồng này không được coi là vi phạm hợp đồng.
+2. Việc xử lý hậu quả do chấm dứt hợp đồng theo quy định tại khoản 1 Điều này:
+- Trường hợp chấm dứt theo điểm b và điểm c khoản 1 Điều này thì việc hoàn trả tiền mua căn hộ, tính lãi, phạt và bồi thường thực hiện theo Điều 12 của hợp đồng này;
+- Trường hợp chấm dứt theo điểm a và điểm d khoản 1 Điều này thì Bên bán hoàn trả toàn bộ số tiền Bên mua đã thanh toán, không bên nào phải chịu phạt, trừ khi hai bên có thỏa thuận khác;
+- Thời hạn hoàn trả tiền trong mọi trường hợp là 30 ngày kể từ ngày hợp đồng chấm dứt.
+# Điều 16. Thông báo
+1. Địa chỉ để các bên nhận thông báo của bên kia:
+- Đối với Bên bán: số 01 đường Giả Định, phường An Bình, thành phố Hà Nội; thư điện tử: hopdong@nhaogiadinh.example.
+- Đối với Bên mua: số 02 đường Minh Họa, phường Hòa Bình, thành phố Hà Nội; thư điện tử: binh.tran@nguoimua.example.
+2. Hình thức thông báo giữa các bên: giao trực tiếp, thư chuyển phát nhanh hoặc thư điện tử gửi đến đúng địa chỉ nêu tại khoản 1 Điều này.
+3. Bên nhận thông báo là: Phòng Chăm sóc khách hàng đối với Bên bán; Bà Trần Thị Bình đối với Bên mua.
+4. Bất kỳ thông báo, yêu cầu, thông tin, khiếu nại phát sinh liên quan đến hợp đồng này phải được lập thành văn bản. Hai bên thống nhất rằng, các thông báo, yêu cầu, khiếu nại được coi là đã nhận nếu gửi đến đúng địa chỉ, đúng tên người nhận thông báo, đúng hình thức thông báo theo thỏa thuận tại khoản 1, khoản 2 và khoản 3 Điều này và trong thời gian như sau:
+a) Vào ngày gửi trong trường hợp thư giao tận tay và có chữ ký của người nhận thông báo;
+b) Vào ngày thư điện tử được ghi nhận đã đến hộp thư của người nhận trong trường hợp gửi thông báo bằng thư điện tử;
+c) Vào ngày thứ 03, kể từ ngày đóng dấu bưu điện trong trường hợp gửi thông báo bằng thư chuyển phát nhanh.
+5. Các bên phải thông báo bằng văn bản cho nhau biết nếu có đề nghị thay đổi về địa chỉ, hình thức và tên người nhận thông báo; nếu khi đã có thay đổi về địa chỉ, hình thức, tên người nhận thông báo mà bên có thay đổi không thông báo lại cho bên kia biết thì bên gửi thông báo không chịu trách nhiệm về việc bên có thay đổi không nhận được các văn bản thông báo.
+# Điều 17. Các thỏa thuận khác
+Ngoài các thỏa thuận đã nêu tại các điều, khoản, điểm trong hợp đồng này thì hai bên có thể thỏa thuận thêm các nội dung khác, nhưng các nội dung do hai bên tự thỏa thuận thêm tại điều này cũng như tại các điều, khoản, điểm khác trong toàn bộ hợp đồng này phải không trái với các nội dung đã được quy định tại hợp đồng này và phải phù hợp với quy định của pháp luật và không được trái đạo đức xã hội.
+# Điều 18. Giải quyết tranh chấp
+Các bên có trách nhiệm giải quyết tranh chấp về các nội dung của hợp đồng bằng thương lượng, hòa giải. Trong thời hạn 30 ngày kể từ ngày phát sinh tranh chấp mà hai bên không tự thỏa thuận giải quyết được thì một trong hai bên có quyền yêu cầu Tòa án nhân dân có thẩm quyền giải quyết theo quy định pháp luật. Thỏa thuận này không hạn chế quyền khiếu nại, khởi kiện của Bên mua theo quy định của pháp luật về bảo vệ quyền lợi người tiêu dùng.
+# Điều 19. Hiệu lực của hợp đồng
+1. Hợp đồng này có hiệu lực từ ngày 20/11/2026 và có thời hạn đến khi hai bên thực hiện xong toàn bộ quyền, nghĩa vụ theo hợp đồng này.
+2. Hợp đồng này có 19 điều, được lập thành 04 bản và có giá trị pháp lý như nhau, Bên mua giữ 01 bản, Bên bán giữ 03 bản để lưu trữ, làm thủ tục nộp thuế, phí, lệ phí và thủ tục cấp Giấy chứng nhận cho Bên mua. Số trang của hợp đồng được đánh ở chân từng trang.
+3. Kèm theo hợp đồng này là 01 bản vẽ thiết kế mặt bằng căn hộ mua bán, 01 bản vẽ thiết kế mặt bằng tầng có căn hộ mua bán, 01 bản vẽ thiết kế mặt bằng tòa nhà chung cư có căn hộ mua bán nêu tại Điều 2 của hợp đồng này đã được phê duyệt, 01 bản nội quy quản lý sử dụng nhà chung cư, 01 bản danh mục vật liệu xây dựng căn hộ và các giấy tờ khác nêu tại các Phụ lục từ 01 đến 07.
+Các phụ lục đính kèm hợp đồng này và các sửa đổi, bổ sung theo thỏa thuận của hai bên là nội dung không tách rời hợp đồng này và có hiệu lực thi hành đối với hai bên.
+4. Trong trường hợp các bên thỏa thuận thay đổi nội dung của hợp đồng này thì phải lập bằng văn bản có chữ ký của cả hai bên.
+^ BÊN MUA                                        BÊN BÁN
+^ (Ký và ghi rõ họ tên)          (Ký và ghi rõ họ tên, chức vụ và đóng dấu của doanh nghiệp)
+^ Trần Thị Bình                              Nguyễn Văn An - Tổng Giám đốc
+# PHỤ LỤC 01. BẢN VẼ VÀ VỊ TRÍ CĂN HỘ
+1. Căn hộ số 1207 nằm tại tầng 12 nhà chung cư CT1, ở góc Đông Nam của tầng, cạnh căn hộ số 1206 và thang bộ số 2.
+2. Diện tích sử dụng (thông thủy): 72,4 m2. Diện tích sàn xây dựng: 78,9 m2.
+3. Kèm theo phụ lục này: bản vẽ mặt bằng căn hộ số 1207, bản vẽ mặt bằng tầng 12 và bản vẽ mặt bằng nhà chung cư CT1 đã được phê duyệt.
+# PHỤ LỤC 02. DANH MỤC VẬT LIỆU, THIẾT BỊ HOÀN THIỆN CĂN HỘ
+1. Sàn phòng khách và phòng ngủ: gỗ công nghiệp dày 12 mm. Sàn bếp, ban công và phòng vệ sinh: gạch gốm chống trơn.
+2. Tường: sơn nước hai lớp. Trần phòng vệ sinh: thạch cao chống ẩm.
+3. Cửa chính: gỗ công nghiệp chống cháy. Cửa sổ và cửa ban công: khung nhôm, kính hai lớp.
+4. Thiết bị vệ sinh, thiết bị điện: hàng mới, có giấy bảo hành của nhà sản xuất.
+# PHỤ LỤC 03. DANH MỤC PHẦN SỞ HỮU CHUNG, PHẦN SỞ HỮU RIÊNG
+1. Phần sở hữu chung: khung, cột, tường chịu lực, tường bao ngôi nhà, tường phân chia các căn hộ, sàn, mái, sân thượng, sảnh chung, hành lang, cầu thang bộ, thang máy, đường thoát hiểm, hộp kỹ thuật; các hệ thống kỹ thuật dùng chung; nhà sinh hoạt cộng đồng tại tầng 3; khu để xe đạp, xe hai bánh, xe ba bánh và xe cho người khuyết tật tại tầng hầm B1; sân chung, vườn hoa trong khuôn viên.
+2. Phần sở hữu riêng của Bên mua: diện tích bên trong căn hộ số 1207 và trang thiết bị sử dụng riêng gắn liền với căn hộ.
+3. Phần sở hữu riêng của Bên bán: diện tích kinh doanh thương mại, dịch vụ tại tầng 1 và tầng 2; các căn hộ chưa bán.
+# PHỤ LỤC 04. DANH MỤC DỊCH VỤ QUẢN LÝ VẬN HÀNH TRƯỚC KHI THÀNH LẬP BAN QUẢN TRỊ
+1. Mức kinh phí 9.000 đồng/m2/tháng bao gồm: bảo vệ 24/24 giờ; vệ sinh khu vực chung; vận hành thang máy, máy phát điện, máy bơm; chăm sóc cây xanh; thu gom rác.
+2. Dịch vụ gia tăng (thể thao, chăm sóc sức khỏe): chỉ thu khi Bên mua đăng ký sử dụng, theo bảng giá niêm yết.
+# PHỤ LỤC 05. TIẾN ĐỘ BÀN GIAO
+1. Ngày bàn giao căn hộ: 31/03/2028.
+2. Bên bán gửi thông báo bàn giao cho Bên mua trước ngày bàn giao 30 ngày, ghi rõ thời gian, địa điểm và thủ tục bàn giao.
+# PHỤ LỤC 06. BẢO VỆ QUYỀN LỢI CỦA BÊN MUA LÀ NGƯỜI TIÊU DÙNG
+1. Bên bán có trách nhiệm bảo vệ thông tin của Bên mua; chỉ thu thập, sử dụng thông tin cần thiết để ký kết, thực hiện hợp đồng này và làm thủ tục cấp Giấy chứng nhận; không chuyển giao cho bên thứ ba khi chưa được Bên mua đồng ý, trừ trường hợp pháp luật có quy định khác. Việc Bên mua không đồng ý cho dùng thông tin vào mục đích quảng cáo không ảnh hưởng đến việc ký kết và thực hiện hợp đồng này.
+2. Trường hợp nội dung của hợp đồng này được hiểu khác nhau thì được giải thích theo hướng có lợi cho Bên mua.
+3. Hợp đồng này lập bằng tiếng Việt.
+4. Bên bán lưu giữ hợp đồng này đến khi hợp đồng hết hiệu lực. Trường hợp bản hợp đồng do Bên mua giữ bị mất hoặc hư hỏng thì Bên bán cấp cho Bên mua bản sao trong thời hạn 07 ngày làm việc kể từ ngày nhận được yêu cầu.
+# PHỤ LỤC 07. BẢN NỘI QUY QUẢN LÝ, SỬ DỤNG NHÀ CHUNG CƯ
+1. Giữ gìn an ninh, trật tự, vệ sinh chung; không gây tiếng ồn từ 22 giờ đến 06 giờ.
+2. Không cơi nới, đục phá kết cấu chịu lực; không lấn chiếm phần sở hữu chung.
+3. Tuân thủ quy định về phòng cháy, chữa cháy và để xe đúng nơi quy định.
