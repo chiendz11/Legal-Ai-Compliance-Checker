@@ -15,7 +15,7 @@ import { displayText } from "../../shared/text";
 import { useWorkspaceMode } from "../../shared/auth";
 import { useOpenEvidence } from "../assessments/evidence/EvidenceViewer";
 import { useReportPresentation } from "./assessmentStatus";
-import { type AttentionPoint, severityOf, useConclusion } from "./attention";
+import { type AttentionPoint, countPassages, severityOf, useConclusion } from "./attention";
 import type { Bucket } from "./buckets";
 import { aiUsage, notRead } from "./explain";
 import { LegalBasis, LegalBasisContext } from "./legalBasis";
@@ -111,6 +111,8 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
             passages[j]!.some((b) => a.doanId === b.doanId && a.start < b.end && b.start < a.end),
           ),
       );
+  // One sentence often breaks several rules: say how many passages there are to fix.
+  const places = countPassages(passages);
   // A long list opens as headlines, most serious first; the reader opens what they need.
   const folded = points.length > 3;
   const [openAll, setOpenAll] = useState<{ open: boolean } | null>(null);
@@ -150,7 +152,11 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
           <h3 className="simple-head">Nội dung chưa đáp ứng quy định pháp luật</h3>
           {folded && (
             <p className="issue-intro">
-              <span>{levels.length > 0 ? `${levels.join(", ")}. ` : ""}Bấm vào từng điểm để xem chi tiết.</span>
+              <span>
+                {levels.length > 0 ? `${levels.join(", ")}. ` : ""}
+                {places < points.length ? `${points.length} điểm này nằm ở ${places} đoạn cần sửa hoặc bổ sung. ` : ""}
+                Bấm vào từng điểm để xem chi tiết.
+              </span>
               <button
                 type="button"
                 className="link"
@@ -354,6 +360,7 @@ function IssuePoint({
     if (framed) setOpen(true); // opened from the contract or from a link
   }, [framed]);
   const level = severityOf(issue);
+  const earlier = sameClause.find((other) => other < number);
   return (
     <li
       className={`issue${framed ? " focused" : ""}${open ? "" : " folded"}`}
@@ -362,7 +369,12 @@ function IssuePoint({
       <IssueHead
         number={number}
         topic={topic}
-        note={level ? `Ưu tiên ${label("severity", level).text.toLowerCase()}` : null}
+        note={[
+          level && `Ưu tiên ${label("severity", level).text.toLowerCase()}`,
+          earlier !== undefined && `Chung đoạn với điểm ${earlier}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         title={title}
         // Content the contract leaves out is named as missing, not as a breach.
         bad={

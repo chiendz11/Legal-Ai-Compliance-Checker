@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ReportContent } from "../../shared/api/client";
-import { attentionOf } from "./attention";
+import { attentionOf, countPassages } from "./attention";
 import { buildIndex } from "./reportIndex";
 import { reviewedContent } from "./reviewed";
 
@@ -55,5 +55,18 @@ describe("reviewedContent", () => {
     expect(reviewedContent(stored).compliance.criterion_results[0]!.giai_thich).toBe("Luật sư viết.");
     expect(stored.compliance.criterion_results[0]!.giai_thich).toBe("Máy viết.");
     expect(points({ ket_qua_tieu_chi: { C_A: { giai_thich: "Luật sư viết." } } })).toBe(3);
+  });
+});
+
+describe("countPassages", () => {
+  const at = (doanId: string, start: number, end: number) => ({ doanId, start, end });
+
+  it("counts a shared sentence once and a missing clause as one more", () => {
+    expect(countPassages([[at("D1", 0, 50)], [at("D1", 20, 80), at("D2", 0, 9)], []])).toBe(3);
+  });
+
+  it("keeps passages apart when one broad point quotes both", () => {
+    const [a, b] = [at("D1", 0, 10), at("D1", 30, 40)];
+    expect(countPassages([[a, b], [a], [b]])).toBe(2);
   });
 });

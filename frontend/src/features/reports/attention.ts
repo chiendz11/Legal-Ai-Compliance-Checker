@@ -80,6 +80,26 @@ export function attentionOf(content: ReportContent, index: ReportIndex): Attenti
   };
 }
 
+type Passage = { doanId: string; start: number; end: number };
+
+/** Separate passages the points quote; a point that quotes nothing asks for one to be added. */
+export function countPassages(quoted: Passage[][]): number {
+  const sorted = quoted
+    .flat()
+    .sort((a, b) => (a.doanId < b.doanId ? -1 : a.doanId > b.doanId ? 1 : a.start - b.start));
+  let count = quoted.filter((list) => list.length === 0).length;
+  let last: Passage | null = null;
+  for (const p of sorted) {
+    if (last && last.doanId === p.doanId && p.start < last.end) {
+      last = { doanId: p.doanId, start: last.start, end: Math.max(last.end, p.end) };
+    } else {
+      count += 1;
+      last = p;
+    }
+  }
+  return count;
+}
+
 const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
 
 /** The highest level among the risks found at a point; null when none was rated. */
