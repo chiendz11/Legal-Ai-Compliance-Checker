@@ -76,9 +76,7 @@ export function MarkPanel({
                 ))}
               </div>
             )}
-            {focus && [check.requirement, check.criterion, check.citation].includes(focus) ? (
-              <span className="small muted">Đang mở ở báo cáo bên cạnh</span>
-            ) : (
+            {!(focus && [check.requirement, check.criterion, check.citation].includes(focus)) && (
               <button type="button" className="link small" onClick={() => onOpen(check)}>
                 Xem trong báo cáo
               </button>
