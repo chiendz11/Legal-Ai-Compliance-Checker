@@ -188,8 +188,12 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
                   return (
                     <li key={f.finding_id} className={`issue${framed(f.finding_id) ? " focused" : ""}`} id={focusDomId(f.finding_id)}>
                       <header className="issue-head">
-                        <h4>{index.citationById.get(f.vien_dan_id)?.raw_text ?? "Viện dẫn trong hợp đồng"}</h4>
-                        {editOf("phat_hien_vien_dan", f.finding_id) && <LawyerMark />}
+                        <h4>
+                          {editOf("phat_hien_vien_dan", f.finding_id) && (
+                            <span className="issue-topic">Luật sư đã chỉnh sửa</span>
+                          )}
+                          {index.citationById.get(f.vien_dan_id)?.raw_text ?? "Viện dẫn trong hợp đồng"}
+                        </h4>
                         <StatusBadge kind="citation" code={f.status} />
                       </header>
                       <p className="issue-reason">
@@ -262,11 +266,6 @@ function ContractFacts({ content }: { content: ReportContent }) {
   );
 }
 
-/** This result is the lawyer's, not the machine's. */
-export function LawyerMark() {
-  return <span className="badge tone-good">Luật sư đã chỉnh sửa</span>;
-}
-
 function IssueHead({
   number,
   topic,
@@ -284,10 +283,13 @@ function IssueHead({
     <header className="issue-head">
       <span className="issue-num">{number}</span>
       <h4>
-        {topic && <span className="issue-topic">{topic}</span>}
+        {(topic || edited) && (
+          <span className="issue-topic">
+            {[topic, edited && "Luật sư đã chỉnh sửa"].filter(Boolean).join(" · ")}
+          </span>
+        )}
         {title}
       </h4>
-      {edited && <LawyerMark />}
       {/* A machine finding is a sign to check, not a legal ruling (BRD 4.2). */}
       <span className={`badge tone-${bad ? "bad" : "warn"}`}>
         {bad ? "Có dấu hiệu trái quy định" : "Thiếu nội dung"}

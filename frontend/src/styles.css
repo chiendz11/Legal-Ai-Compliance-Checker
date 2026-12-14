@@ -5534,3 +5534,27 @@ a.recent-card:hover {
   width: 28px;
   height: 28px;
 }
+
+/* Phone: long words must not widen the column, and a badge goes under the title it belongs to. */
+@media (max-width: 700px) {
+  .split-layout,
+  .simple-report,
+  .issue-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .issue-head {
+    flex-wrap: wrap;
+  }
+  .issue-head h4 {
+    flex-basis: calc(100% - 38px);
+  }
+  .issue-head .badge {
+    margin-left: 38px;
+  }
+  .issue-head h4:first-child {
+    flex-basis: 100%;
+  }
+  .issue-head h4:first-child ~ .badge {
+    margin-left: 0;
+  }
+}
