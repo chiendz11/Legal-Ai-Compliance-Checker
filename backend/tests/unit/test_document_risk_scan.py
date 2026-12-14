@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from legal_checker.modules.compliance.document_risk_scan import (
     DocumentRiskScanner,
     infer_criterion_topics,
+    needs_whole_contract,
 )
 from legal_checker.modules.compliance.llm_observations import LLMObservationProvider
 from legal_checker.shared.contracts.common import Context
@@ -125,7 +126,7 @@ def test_scanner_indexes_clauses_and_matches_topics_without_hardcoded_ids():
                 {
                     "tieu_chi_id": "TC_BH",
                     "requirement_version_id": "PV_BH",
-                    "noi_dung": "Bảo hành tối thiểu 60 tháng đối với kết cấu chính.",
+                    "noi_dung": "Không được bảo hành dưới 60 tháng đối với kết cấu chính.",
                 }
             ]
             if v == "PV_BH"
@@ -133,7 +134,7 @@ def test_scanner_indexes_clauses_and_matches_topics_without_hardcoded_ids():
                 {
                     "tieu_chi_id": "TC_TAX",
                     "requirement_version_id": "PV_TAX",
-                    "noi_dung": "Nghĩa vụ nộp lệ phí trước bạ theo pháp luật.",
+                    "noi_dung": "Nghĩa vụ nộp lệ phí trước bạ không được trái pháp luật.",
                 }
             ]
         ),
@@ -416,19 +417,20 @@ def test_risk_routing_blocks_other_risk_broadcast_and_disjoint_subtopics():
             {
                 "tieu_chi_id": "TC_BAO_TRI",
                 "requirement_version_id": "PV_FIN",
-                "noi_dung": "Việc thu và quản lý kinh phí bảo trì phần sở hữu chung 2%.",
+                "noi_dung": "Việc thu và quản lý kinh phí bảo trì phần sở hữu chung 2% "
+                "không được trái pháp luật.",
                 "loai_kiem_tra": "DOI_CHIEU_CO_DIEU_KIEN",
             },
             {
                 "tieu_chi_id": "TC_DAT_COC",
                 "requirement_version_id": "PV_FIN",
-                "noi_dung": "Tiền đặt cọc không vượt quá 5% giá bán căn hộ.",
+                "noi_dung": "Tiền đặt cọc không được vượt quá 5% giá bán căn hộ.",
                 "loai_kiem_tra": "DOI_CHIEU_CO_DIEU_KIEN",
             },
             {
                 "tieu_chi_id": "TC_NOI_THAT",
                 "requirement_version_id": "PV_FIN",
-                "noi_dung": "Quy định bàn giao hồ sơ thiết kế nội thất căn hộ.",
+                "noi_dung": "Hồ sơ thiết kế nội thất căn hộ bàn giao phải phù hợp pháp luật.",
                 "loai_kiem_tra": "NOI_DUNG_BAT_BUOC",
             },
         ],
@@ -448,6 +450,18 @@ def test_risk_routing_blocks_other_risk_broadcast_and_disjoint_subtopics():
     assert "TC_NOI_THAT" in sigs
     assert any(s["topic"] == "OTHER_RISK" for s in sigs["TC_NOI_THAT"])
     assert all(s["topic"] != "OTHER_RISK" for s in sigs["TC_BAO_TRI"])
+
+
+def test_only_rules_about_the_whole_contract_get_scanned_clauses():
+    assert needs_whole_contract({"noi_dung": "Đợt 1.", "loai_kiem_tra": "PROHIBITED_CLAUSE"})
+    for text in (
+        "Không được miễn trừ trách nhiệm.",
+        "Quyền và nghĩa vụ các bên.",
+        "Nội dung phải rõ ràng và tuân thủ pháp luật bảo vệ người tiêu dùng.",
+    ):
+        assert needs_whole_contract({"noi_dung": text, "loai_kiem_tra": "CONTRACT_CONTENT"})
+    for text in ("Số tài khoản nộp kinh phí bảo trì.", "Thời hạn và địa điểm bàn giao căn hộ."):
+        assert not needs_whole_contract({"noi_dung": text, "loai_kiem_tra": "CONTRACT_CONTENT"})
 
 
 def test_parallel_scan_gives_the_sequential_result():
@@ -515,47 +529,3 @@ def test_parallel_scan_gives_the_sequential_result():
     )
     # A short budget still bounds how many parts are sent.
     assert len(scan(4, max_calls=2)[1].flagged) == 2
-
-
-class _Reads:
-    """One prepared answer per read of the single part."""
-
-    def __init__(self, *answers):
-        self.answers, self.calls = list(answers), 0
-
-    def complete(self, context, *, payload, **_):
-        flagged = self.answers[self.calls]
-        self.calls += 1
-        body = {
-            "reviewed_chunks": [c["chunk_alias"] for c in payload["chunks"]],
-            "flagged_clauses": [
-                {"chunk_alias": alias, "summary": "Rủi ro.", "topic": topic, "risk_kind": kind}
-                for alias, topic, kind in flagged
-            ],
-        }
-        return LlmResponse(json.dumps(body, ensure_ascii=False), "FAKE_MODEL", "req", 1, 1)
-
-
-def test_only_clauses_most_reads_flag_are_kept():
-    warranty = ("D2", "WARRANTY_AND_QUALITY", "EXEMPTION_OR_LIMITATION")
-    other_label = ("D2", "LIABILITY_AND_EXEMPTION", "EXEMPTION_OR_LIMITATION")
-    chance = ("D1", "OTHER_RISK", "INCOMPLETE_OR_BLANK")
-    client = _Reads([warranty, chance], [warranty], [other_label])
-    risk_map = DocumentRiskScanner(client, reads=3).scan(_ctx(), _profile(), _chunks(), _coverage())
-    assert client.calls == risk_map.calls == 3
-    assert [(f.doan_id, f.topic) for f in risk_map.flagged] == [("D_TRAP", "WARRANTY_AND_QUALITY")]
-
-
-def test_a_clause_stays_when_reads_agree_on_it_but_not_on_its_label():
-    labels = ["WARRANTY_AND_QUALITY", "LIABILITY_AND_EXEMPTION", "OTHER_RISK"]
-    client = _Reads(*([("D2", topic, "PROHIBITED_OR_UNFAIR")] for topic in labels))
-    risk_map = DocumentRiskScanner(client, reads=3).scan(_ctx(), _profile(), _chunks(), _coverage())
-    assert [f.doan_id for f in risk_map.flagged] == ["D_TRAP"]
-
-
-def test_a_short_budget_reads_each_part_once():
-    client = _Reads([], [], [])
-    DocumentRiskScanner(client, reads=3, max_calls=2).scan(
-        _ctx(), _profile(), _chunks(), _coverage()
-    )
-    assert client.calls == 1

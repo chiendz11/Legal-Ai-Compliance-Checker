@@ -8,7 +8,6 @@ universal contract-law topics, then matches them to applicable criteria for C07.
 from __future__ import annotations
 
 import re
-from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
@@ -302,6 +301,26 @@ def infer_criterion_topics(criterion: dict[str, Any], topic_name: str = "") -> s
     return topics
 
 
+# Rules about the contract as a whole rather than one clause of it, in folded wording.
+_WHOLE_CONTRACT = re.compile(
+    r"trai (?:quy dinh|phap luat|noi dung|dao duc|nguyen tac|dieu cam|yeu cau)"
+    r"|(?:tuan thu|phu hop)[^.;]{0,30}phap luat"
+    r"|khong duoc|bao ve (?:quyen loi )?nguoi tieu dung|quyen va nghia vu|mat can bang"
+)
+
+
+def needs_whole_contract(criterion: dict[str, Any]) -> bool:
+    """Whether a clause in any part of the contract can break this criterion.
+
+    A rule on one named content is already given the clauses about it. Adding whatever the scan
+    flagged there changed its evidence from run to run and almost never carried its answer: 5 of
+    about 1100 findings over 25 stored runs, all five on rules this function accepts.
+    """
+    return criterion.get("loai_kiem_tra") == "PROHIBITED_CLAUSE" or bool(
+        _WHOLE_CONTRACT.search(fold(criterion.get("noi_dung") or ""))
+    )
+
+
 def _violated_predicates(knowledge: Any) -> dict[str, str]:
     tables = getattr(knowledge, "tables", None)
     if not isinstance(tables, dict):
@@ -375,6 +394,8 @@ class DocumentRiskMap:
                 continue
             for crit in knowledge.criteria_for(req.requirement_version_id):
                 cid = crit["tieu_chi_id"]
+                if not needs_whole_contract(crit):
+                    continue
                 t_name = parent_topic(crit, knowledge)
                 crit_topics, is_explicit = _explicit_criterion_topics(crit, t_name)
                 crit_specific = f"{crit.get('noi_dung') or ''} {violated_by_cid.get(cid, '')}"
@@ -469,36 +490,8 @@ def _batch_schema(chunk_aliases: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
-def _agreed(answers: list[list[FlaggedClause]]) -> list[FlaggedClause]:
-    """The clauses most answers flag, each with the topics and kinds most of them give it."""
-    votes: defaultdict[str, Counter] = defaultdict(Counter)
-    first: dict[tuple[str, RiskTopic, RiskKind], FlaggedClause] = {}
-    flagged_by: Counter = Counter()
-    for entries in answers:
-        keys = list(dict.fromkeys((e.doan_id, e.topic, e.risk_kind) for e in entries))
-        for entry in entries:
-            first.setdefault((entry.doan_id, entry.topic, entry.risk_kind), entry)
-        flagged_by.update({key[0] for key in keys})
-        for key in keys:
-            votes[key[0]][key] += 1
-    kept = []
-    for doan_id, count in flagged_by.items():
-        if 2 * count <= len(answers):
-            continue
-        ranked = sorted(votes[doan_id].items(), key=lambda row: (-row[1], row[0]))
-        most = [key for key, n in ranked if 2 * n > len(answers)]
-        # The answers agree on the clause but not on its label: keep the most frequent one.
-        kept.extend(first[key] for key in most or [ranked[0][0]])
-    return kept
-
-
 class DocumentRiskScanner:
-    """Whole-contract risk scanner independent of checklist size.
-
-    Its clauses are added to many criteria, so one clause flagged by chance moves many answers.
-    With ``reads`` above 1 every part is read that often and a clause counts only when most of
-    the reads flag it.
-    """
+    """Single-pass whole-contract risk scanner independent of checklist size."""
 
     def __init__(
         self,
@@ -507,11 +500,7 @@ class DocumentRiskScanner:
         max_batch_chars: int = 14000,
         max_calls: int = 24,
         max_parallel_calls: int = 1,
-        reads: int = 1,
     ):
-        if type(reads) is not int or reads < 1 or reads % 2 == 0:
-            raise ValueError("reads must be a positive odd integer")
-        self.reads = reads
         self.client = client
         self.max_batch_chars = max(4000, max_batch_chars)
         self.max_calls = max(1, max_calls)
@@ -530,9 +519,9 @@ class DocumentRiskScanner:
 
         chunk_order_map = {c.doan_id: idx for idx, c in enumerate(chunks)}
         groups = _groups(chunks, self.max_batch_chars)
-        # Part number -> what each readable answer flagged there.
-        found: defaultdict[int, list[list[FlaggedClause]]] = defaultdict(list)
+        flagged_by_key: dict[tuple[str, RiskTopic, RiskKind], FlaggedClause] = {}
         models: set[str] = set()
+        completed_batches = 0
 
         def read(index, group):
             chunk_aliases = {f"D{i}": c for i, c in enumerate(group, 1)}
@@ -591,33 +580,27 @@ class DocumentRiskScanner:
                     if attempt == 0:
                         continue
                     parsed = None
-            return index, chunk_aliases, parsed, model, calls
-
-        # A recorded run and a short budget read each part once.
-        reads = self.reads if not orchestration.workload_enabled() else 1
-        if reads * len(groups) > self.max_calls:
-            reads = 1
-        parts = [part for part in enumerate(groups, 1) for _ in range(reads)]
+            return chunk_aliases, parsed, model, calls
 
         def in_turn():
-            for index, group in parts:
+            for index, group in enumerate(groups, 1):
                 if not orchestration.workload_enabled() and self.calls >= self.max_calls:
                     return
                 yield read(index, group)
 
         if self.max_parallel_calls > 1 and not orchestration.workload_enabled():
             # The parts are independent; the answers are still merged in contract order.
-            sent = parts[: self.max_calls]
+            sent = groups[: self.max_calls]
             with ThreadPoolExecutor(max_workers=self.max_parallel_calls) as pool:
-                answers = list(pool.map(lambda part: read(*part), sent))
+                answers = list(pool.map(read, range(1, len(sent) + 1), sent))
         else:
             answers = in_turn()
-        for index, chunk_aliases, parsed, model, calls in answers:
+        for chunk_aliases, parsed, model, calls in answers:
             self.calls += calls
             if parsed is None:
                 continue
             models.add(model)
-            entries = []
+            completed_batches += 1
             for item in parsed.flagged_clauses:
                 ch = chunk_aliases[item.chunk_alias]
                 entry = FlaggedClause(
@@ -629,11 +612,10 @@ class DocumentRiskScanner:
                     summary=" ".join(item.summary.split())[:190],
                     chunk_order=chunk_order_map.get(ch.doan_id, 0),
                 )
-                entries.append(entry)
-            found[index].append(entries)
+                flagged_by_key.setdefault((entry.doan_id, entry.topic, entry.risk_kind), entry)
 
         flagged = sorted(
-            (entry for answers in found.values() for entry in _agreed(answers)),
+            flagged_by_key.values(),
             key=lambda x: (_RISK_KIND_PRIORITY.get(x.risk_kind, 9), x.chunk_order, x.doan_id),
         )
         return DocumentRiskMap(
@@ -647,6 +629,5 @@ class DocumentRiskScanner:
                 "batch_count": len(groups),
                 "http_requests": self.calls,
                 "flagged_count": len(flagged),
-                "reads": reads,
             },
         )

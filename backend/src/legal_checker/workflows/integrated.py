@@ -601,8 +601,6 @@ class IntegratedModulesSource:
                     ),
                     max_calls=max(1, self.llm_max_calls - prepared.get("review_cost", 0)),
                     max_parallel_calls=1 if is_risk_local_ollama else max(1, self.llm_parallel),
-                    # Cheap (a few calls) and felt by many criteria, so read more often.
-                    reads=5 if self.llm_votes > 1 else 1,
                 )
                 try:
                     risk_map = scanner.scan(ctx, profile, chunks, read_coverage)
