@@ -1,0 +1,13 @@
+{
+  "manifest_version": 1,
+  "revision": "V750_CATALOG_R15_20261126",
+  "review_status": "HUMAN_VERIFIED",
+  "knowledge_snapshot_sha256": "b4b5598922f0c705c1d57eaf735e4109fa75b20af630745d1d364ffa06304505",
+  "destination": "data/private/knowledge/knowledge_r15_v750_20261126.json.gz",
+  "bundle": {
+    "filename": "knowledge_r15_v750_20261126.json.gz",
+    "url": "https://drive.google.com/file/d/10xGK69bfEVuVza4E3kfhtrOYWY0GTpIe/view?usp=drive_link",
+    "bytes": 1170085,
+    "sha256": "1fd0cc0bf714a0855d3f50f9b227fb6862d1dbb8dd7e0f00b2e23550197c1fff"
+  }
+}

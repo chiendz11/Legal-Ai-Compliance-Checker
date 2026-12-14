@@ -38,6 +38,26 @@ def main() -> None:
     update.add_argument("--knowledge-snapshot-sha256")
     update.add_argument("--dry-run", action="store_true", help="Plan in a rolled-back transaction")
     commands.add_parser("check", help="Show record counts and sample case IDs")
+    seed_kb = commands.add_parser(
+        "seed-knowledge",
+        help="Idempotently seed ONLY the R15 legal knowledge base (no mock contracts or QA tables)",
+    )
+    seed_kb.add_argument(
+        "--bundle",
+        type=Path,
+        default=os.environ.get("KNOWLEDGE_BUNDLE_PATH"),
+        help="Path to local knowledge_r15_v750_20261126.json.gz bundle",
+    )
+    seed_kb.add_argument(
+        "--uri",
+        default=os.environ.get("KNOWLEDGE_BUNDLE_URI"),
+        help="Google Drive HTTPS, generic HTTPS, or AWS s3://bundle-uri",
+    )
+    seed_kb.add_argument(
+        "--manifest",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "configs/knowledge_r15.json",
+    )
     commands.add_parser("align-runtime", help="Create additive TEAM catalog revision for runtime")
     commands.add_parser(
         "apply-r15",
@@ -62,6 +82,15 @@ def main() -> None:
 
         print(json.dumps(apply_revision(args.database_url), indent=2))
         return
+    if args.command == "seed-knowledge":
+        from legal_checker.modules.legal_knowledge.bundle import main as bundle_main
+
+        kb_args = ["seed", "--database-url", args.database_url, "--manifest", str(args.manifest)]
+        if args.bundle is not None:
+            kb_args.extend(["--bundle", str(args.bundle)])
+        if args.uri:
+            kb_args.extend(["--uri", args.uri])
+        raise SystemExit(bundle_main(kb_args))
     if args.command == "apply-r15":
         from legal_checker.modules.legal_knowledge.catalog_r15_revision import (
             apply_revision,
