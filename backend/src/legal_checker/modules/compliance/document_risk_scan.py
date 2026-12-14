@@ -314,7 +314,8 @@ def needs_whole_contract(criterion: dict[str, Any]) -> bool:
 
     A rule on one named content is already given the clauses about it. Adding whatever the scan
     flagged there changed its evidence from run to run and almost never carried its answer: 5 of
-    about 1100 findings over 25 stored runs, all five on rules this function accepts.
+    about 1100 findings over 25 stored runs. The four breaches among them are on rules this
+    function accepts; the fifth said the contract is in Vietnamese.
     """
     return criterion.get("loai_kiem_tra") == "PROHIBITED_CLAUSE" or bool(
         _WHOLE_CONTRACT.search(fold(criterion.get("noi_dung") or ""))
