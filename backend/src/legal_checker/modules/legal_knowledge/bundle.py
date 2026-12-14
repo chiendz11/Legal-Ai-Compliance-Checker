@@ -176,31 +176,23 @@ def load_and_verify_bundle(
     return bundle
 
 
-def export_from_workbook(
-    workbook_path: Path,
+def build_and_write_bundle(
+    engine_tables: dict[str, list[dict[str, Any]]],
+    metadata_tables: dict[str, list[dict[str, Any]]],
     output_path: Path,
     *,
     apply_r15: bool = True,
+    source: str = "workbook",
 ) -> dict[str, Any]:
-    """Export ONLY the 22 `knowledge.*` tables from an Excel workbook into a standalone bundle."""
-    from devtools.database_schema import TABLES
-    from devtools.workbook_stream import StreamWorkbook
-
-    if not workbook_path.is_file():
-        raise KnowledgeBundleError(f"Workbook not found: {workbook_path}")
-
-    engine_tables: dict[str, list[dict[str, Any]]] = {}
-    metadata_tables: dict[str, list[dict[str, Any]]] = {}
-    with StreamWorkbook(workbook_path) as workbook:
-        for table in TABLES:
-            if table.schema != "knowledge":
-                continue
-            rows = list(workbook.records(table.name, table))
-            rows.sort(key=lambda row, pk=table.primary_key: row[pk])
-            if table.name in TABLE_KEYS:
-                engine_tables[table.name] = rows
-            elif table.name in METADATA_TABLE_KEYS:
-                metadata_tables[table.name] = rows
+    """Assemble and deterministically write a standalone knowledge bundle without devtools deps."""
+    for table_name, primary_key in TABLE_KEYS.items():
+        rows = list(engine_tables.get(table_name, []))
+        rows.sort(key=lambda row, pk=primary_key: row[pk])
+        engine_tables[table_name] = rows
+    for table_name, primary_key in METADATA_TABLE_KEYS.items():
+        rows = list(metadata_tables.get(table_name, []))
+        rows.sort(key=lambda row, pk=primary_key: row[pk])
+        metadata_tables[table_name] = rows
 
     base_snapshot = _normalize_json_ready({"schema_version": "v7.4.9", "tables": engine_tables})
     if apply_r15:
@@ -233,7 +225,7 @@ def export_from_workbook(
     file_sha = sha256_file(output_path)
     return {
         "status": "exported",
-        "source": "workbook",
+        "source": source,
         "output_path": str(output_path.resolve()),
         "bytes": output_path.stat().st_size,
         "file_sha256": file_sha,
@@ -660,17 +652,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manage standalone Legal Knowledge R15 bundles")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    exp = sub.add_parser("export", help="Export knowledge.* tables from workbook or DB")
-    exp_src = exp.add_mutually_exclusive_group(required=True)
-    exp_src.add_argument("--workbook", type=Path)
-    exp_src.add_argument("--database-url")
+    exp = sub.add_parser("export", help="Export knowledge.* tables from PostgreSQL DB")
+    exp.add_argument("--database-url", default=os.getenv("DATABASE_URL"))
     exp.add_argument(
         "--output",
         type=Path,
         default=repo_root / "data/private/knowledge/knowledge_r15_v750_20261126.json.gz",
     )
     exp.add_argument("--snapshot-sha256", default=R15_SNAPSHOT_SHA256)
-    exp.add_argument("--no-r15", action="store_true")
 
     pull = sub.add_parser("pull", help="Download and verify knowledge bundle from Drive/S3/HTTPS")
     pull.add_argument("--manifest", type=Path, default=default_manifest)
@@ -692,12 +681,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "export":
-            if args.workbook is not None:
-                result = export_from_workbook(args.workbook, args.output, apply_r15=not args.no_r15)
-            else:
-                result = export_from_database(
-                    args.database_url, args.output, snapshot_sha256=args.snapshot_sha256
-                )
+            if not args.database_url:
+                raise KnowledgeBundleError("Provide --database-url or set DATABASE_URL")
+            result = export_from_database(
+                args.database_url, args.output, snapshot_sha256=args.snapshot_sha256
+            )
         elif args.command == "pull":
             manifest = read_manifest(args.manifest)
             dest = args.output or (repo_root / manifest["destination"])
