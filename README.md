@@ -43,6 +43,19 @@ Gold Master R14 đã có đáp án cho 360 ca trong phạm vi công bố, với 
 cùng runner và scorer. [Cách chạy benchmark](scripts/README.md#chạy-benchmark-với-gold-master-r14)
 · [Phạm vi Gold R14](docs/guides/gold_master_20261114.md).
 
+### Khởi chạy nhanh chỉ với Kho Tri thức R15 (khuyên dùng cho Dev App & Production)
+
+Để chạy web/API hoặc khởi tạo DB Production sạch (chỉ ~1,1 MB thay vì tải gói `1,36 GB` chứa 300 hợp đồng giả lập):
+
+```bash
+python -m scripts.knowledge pull          # Hoặc truyền --file / --uri (Drive / S3 / HTTPS)
+python -m scripts.knowledge check
+docker compose up -d --wait postgres
+python -m scripts.local_db seed-knowledge # Tự migrate Alembic + nạp 22 bảng knowledge.* R15
+```
+
+### Dataset đầy đủ 360 PDF & Workbook mẫu (tùy chọn cho Eval / Benchmark)
+
 Manifest runtime đã trỏ tới gói DEV_VALIDATION đã phát hành. Tải workbook và PDF bằng:
 
 ```bash
