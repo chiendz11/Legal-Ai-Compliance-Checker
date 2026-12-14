@@ -2465,6 +2465,26 @@ ins {
 .review-subject .review-target {
   background: var(--card);
 }
+/* What the lawyer decides on: the rule, the clause, the law; then one decision for the issue. */
+.review-brief {
+  padding: 4px 14px 2px;
+  border-radius: var(--r-sm);
+  background: var(--frame);
+}
+.subject-decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  padding: 2px 4px;
+}
+.subject-decision .field {
+  flex: 1 1 320px;
+  margin: 0;
+}
+.subject-decision .notice {
+  flex: 1 1 100%;
+}
 
 /* One point to review: the requirement, then what can go wrong and what to do. */
 .attention-risks {
@@ -3351,6 +3371,68 @@ ins {
 .issue-body {
   margin-top: 12px;
 }
+/* A point in a long list: its headline is the button that opens it. */
+.issue-toggle {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.issue-toggle::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 10px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: translateY(-3px) rotate(45deg);
+  transition: transform 0.15s;
+}
+.issue-toggle[aria-expanded="true"]::after {
+  transform: translateY(1px) rotate(225deg);
+}
+.issue-toggle:hover {
+  text-decoration: underline;
+}
+.issue.folded {
+  padding-block: 12px;
+}
+.issue-intro {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin: -4px 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.issue-intro button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.issue-same {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--card);
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
+@media print {
+  .issue-toggle::after,
+  .issue-intro button {
+    display: none;
+  }
+}
 .issue-facts + .issue-facts {
   padding-top: 10px;
   border-top: 1px dashed var(--line);
@@ -4173,6 +4255,24 @@ ins {
   margin: 0;
   font-size: 24px;
 }
+.login-intro {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.login-intro b {
+  font-size: 16px;
+  color: var(--ink);
+}
+.login-note {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
 
 .google-btn {
   justify-content: center;
@@ -4241,6 +4341,18 @@ ins {
   text-align: center;
 }
 
+.hero-sub {
+  margin: -6px 0 8px;
+  max-width: 560px;
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+.hero-note {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  text-wrap: balance;
+}
 .hero-title {
   margin: 0 0 10px;
   text-wrap: balance;
@@ -4335,9 +4447,8 @@ ins {
   background: var(--row);
 }
 
-/* Opened, the options take their own full row below the submit button. */
+/* Opened, the options take their own full row and the submit button follows them. */
 .hero-options[open] {
-  order: 1;
   flex: 1 1 100%;
   display: grid;
   gap: 12px;
@@ -4978,6 +5089,20 @@ a.recent-card:hover {
   }
   .recent-grid {
     grid-template-columns: 1fr;
+  }
+  /* One per line: a small page beside the name, not a page-wide blank. */
+  .recent-card {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    align-items: center;
+  }
+  .recent-preview {
+    padding: 8px 0 8px 10px;
+    border-bottom: 0;
+    background: none;
+  }
+  .recent-preview .pdf-thumb {
+    border-radius: 4px;
   }
   /* Dots in a row with the name under each: four names do not fit on one line. */
   .progress-steps li {

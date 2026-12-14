@@ -46,7 +46,9 @@ import {
   requirementDisplayStatus,
   type ReportPresentation,
 } from "../reports/assessmentStatus";
+import { SCAN_INCOMPLETE, notRead, scanIncomplete } from "../reports/explain";
 import { recommendedAction } from "../reports/recommendation";
+import { IssueBody } from "../reports/SimpleReport";
 
 type Field = { name: string; title: string; options?: readonly string[]; labels?: LabelKind };
 type Kind = {
@@ -206,7 +208,19 @@ const BUCKET_OF: Record<string, BucketId> = { INSUFFICIENT: "open", COMPLIANT: "
 const ADVERSE = new Set(["NON_COMPLIANT", "PARTIAL", "VIOLATED", "MISSING", "INVALID", "STALE"]);
 
 /** Everything to review about one requirement (or one law the contract cites), kept together. */
-type Subject = { key: string; title: string; topic: string | null; targets: TargetReviewState[] };
+type Subject = {
+  key: string;
+  title: string;
+  topic: string | null;
+  targets: TargetReviewState[];
+  /** The machine's conclusion and the highest risk level, for the row itself. */
+  status?: { kind: LabelKind; code: string };
+  severity?: string;
+};
+
+// What a confirmation records when the lawyer agrees and adds nothing; it can be reworded.
+const AGREED = "Đã đối chiếu điều khoản và căn cứ pháp lý; đồng ý với kết luận của máy.";
+const LEVELS = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
 
 /**
  * Puts the hundreds of findings of a run in the order a lawyer works: what is wrong first, then
@@ -301,6 +315,18 @@ function useReviewGroups(
     const groups: Record<BucketId, Subject[]> = { attention: [], open: [], ok: [], other: [] };
     for (const subject of subjects.values()) {
       subject.targets.sort((a, b) => rank(a) - rank(b));
+      const requirement = index.requirementById.get(subject.key);
+      const citation = index.findingById.get(subject.key);
+      subject.status = requirement
+        ? { kind: "requirement", code: requirementDisplayStatus(requirement) }
+        : citation
+          ? { kind: "citation", code: citation.status }
+          : undefined;
+      subject.severity = LEVELS.find((code) =>
+        subject.targets.some(
+          (t) => t.doi_tuong_loai === "ket_qua_rui_ro" && risks.get(t.doi_tuong_id)?.severity === code,
+        ),
+      );
       groups[bucketOf(subject)].push(subject);
     }
     groups.attention.sort((a, b) => worst(b) - worst(a));
@@ -338,11 +364,15 @@ export function ReviewWorkbench({ record }: { record: ReportRecord }) {
         : true;
   const reviewed = targets.filter((t) => t.latest_decision != null).length;
   const locked = record.report.report_status === "PUBLISHED";
+  // A lawyer counts issues, not the items each one is stored as.
+  const issues = Object.values(groups).flat();
+  const issuesDone = issues.filter((s) => s.targets.every((t) => t.latest_decision != null)).length;
+  const issuesBlocked = issues.filter((s) => s.targets.some((t) => blocking.has(keyOf(t)))).length;
 
   return (
     <Section
       title="Rà soát và phát hành"
-      description="Xác nhận hoặc sửa từng kết luận của máy, rồi phát hành báo cáo chính thức. Mọi quyết định được lưu lại; kết quả gốc của máy vẫn giữ nguyên."
+      description="Mỗi dòng là một vấn đề: xem điều khoản và căn cứ, xác nhận hoặc sửa kết luận của máy, rồi phát hành. Mọi quyết định được lưu lại; kết quả gốc của máy vẫn giữ nguyên."
     >
       <PublishPanel
         record={record}
@@ -350,16 +380,17 @@ export function ReviewWorkbench({ record }: { record: ReportRecord }) {
         blockers={blockers.length}
         reviewed={reviewed}
         total={targets.length}
+        issues={{ total: issues.length, done: issuesDone, blocked: issuesBlocked }}
       />
       {!locked && reviewed < targets.length && (
-        <BulkConfirm caId={caId} runId={record.run_id} open={targets.length - reviewed} />
+        <BulkConfirm caId={caId} runId={record.run_id} />
       )}
       <div className="filter-row" role="group" aria-label="Lọc mục rà soát">
         {(
           [
-            ["all", `Tất cả (${targets.length})`],
-            ["open", `Chưa rà soát (${targets.length - reviewed})`],
-            ["blocking", `Chặn phát hành (${blockers.length})`],
+            ["all", `Tất cả (${issues.length})`],
+            ["open", `Chưa rà soát (${issues.length - issuesDone})`],
+            ["blocking", `Chặn phát hành (${issuesBlocked})`],
           ] as const
         )
           // Until something is reviewed every open item blocks: one button is enough.
@@ -382,7 +413,6 @@ export function ReviewWorkbench({ record }: { record: ReportRecord }) {
           .map((s) => ({ ...s, shown: s.targets.filter(visible) }))
           .filter((s) => s.shown.length > 0);
         if (!subjects.length) return null;
-        const all = subjects.flatMap((s) => s.targets);
         const cards = subjects.map((subject, i) => (
           <SubjectRow
             key={subject.key}
@@ -390,19 +420,29 @@ export function ReviewWorkbench({ record }: { record: ReportRecord }) {
             count={subject.shown.length}
             startOpen={bucket.id === "attention" && i < 3}
           >
-            {() =>
-              subject.shown.map((target) => (
-                <TargetCard
-                  key={keyOf(target)}
-                  caId={caId}
-                  runId={record.run_id}
-                  target={target}
-                  machine={machine.get(keyOf(target))}
-                  blocking={blocking.has(keyOf(target))}
-                  locked={locked}
-                />
-              ))
-            }
+            {() => (
+              <>
+                <SubjectBrief subject={subject} />
+                {!locked && (
+                  <SubjectDecision caId={caId} runId={record.run_id} subject={subject} />
+                )}
+                <Disclosure summary={`Sửa, bác bỏ hoặc ghi chú từng mục (${subject.shown.length})`}>
+                  <div className="stack">
+                    {subject.shown.map((target) => (
+                      <TargetCard
+                        key={keyOf(target)}
+                        caId={caId}
+                        runId={record.run_id}
+                        target={target}
+                        machine={machine.get(keyOf(target))}
+                        blocking={blocking.has(keyOf(target))}
+                        locked={locked}
+                      />
+                    ))}
+                  </div>
+                </Disclosure>
+              </>
+            )}
           </SubjectRow>
         ));
         return (
@@ -417,7 +457,9 @@ export function ReviewWorkbench({ record }: { record: ReportRecord }) {
               </span>
               <span className="muted small">{bucket.hint}</span>
               <span className="review-progress small">
-                Đã rà soát {all.filter((t) => t.latest_decision != null).length}/{all.length} mục
+                Đã rà soát{" "}
+                {subjects.filter((s) => s.targets.every((t) => t.latest_decision != null)).length}/
+                {subjects.length}
               </span>
             </summary>
             <div className="stack">{cards}</div>
@@ -455,19 +497,116 @@ function SubjectRow({
     >
       <summary>
         <span className="review-subject-title">
-          {subject.topic && <span className="muted small">{subject.topic}</span>}
+          {(subject.topic || subject.severity) && (
+            <span className="muted small">
+              {[
+                subject.topic,
+                subject.severity &&
+                  `Ưu tiên ${label("severity", subject.severity).text.toLowerCase()}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          )}
           {subject.title}
         </span>
+        {subject.status && <StatusBadge kind={subject.status.kind} code={subject.status.code} />}
         <span className={`badge tone-${done === subject.targets.length ? "good" : "neutral"}`}>
           {done === subject.targets.length
             ? "Đã rà soát"
             : done
-              ? `${done}/${subject.targets.length} mục`
-              : `${count} mục`}
+              ? `Đã rà soát ${done}/${subject.targets.length}`
+              : `Chưa rà soát (${count})`}
         </span>
       </summary>
       {open && <div className="stack">{children()}</div>}
     </details>
+  );
+}
+
+/**
+ * What a lawyer needs to decide on one requirement, in one place: what the rule asks, what the
+ * contract says (with the passage one click away), the law and the suggested fix. The same block
+ * the client reads, so both look at the same words.
+ */
+function SubjectBrief({ subject }: { subject: Subject }) {
+  const index = useReportIndex();
+  const criteria = (index.criteriaByRequirement.get(subject.key) ?? []).filter((c) => !c.excluded);
+  const failed = criteria.filter((c) => c.finding === "VIOLATED" || c.finding === "MISSING");
+  const shown = (failed.length ? failed : criteria).slice(0, 4);
+  if (!shown.length) return null;
+  return (
+    <div className="review-brief">
+      <IssueBody criteria={shown} title={subject.title} />
+    </div>
+  );
+}
+
+/**
+ * One decision for the whole issue: agreeing with the machine confirms each of its items (the
+ * risk, the checks, the conclusion, the advice). Every item still gets its own review event
+ * quoting the hash it confirmed, through the same request as a single review.
+ */
+function SubjectDecision({
+  caId,
+  runId,
+  subject,
+}: {
+  caId: string;
+  runId: string;
+  subject: Subject;
+}) {
+  const can = useCan();
+  const add = useAddReview(caId, runId);
+  const [reason, setReason] = useState(AGREED);
+  const [saving, setSaving] = useState(false);
+  const open = subject.targets.filter((t) => t.latest_decision == null);
+  if (!can("reviewer") || open.length === 0) return null;
+  async function confirmAll() {
+    setSaving(true);
+    try {
+      for (const target of open)
+        await add.mutateAsync({
+          target: { doi_tuong_loai: target.doi_tuong_loai, doi_tuong_id: target.doi_tuong_id },
+          action: "CONFIRM",
+          after: {},
+          reason: reason.trim(),
+          expected_target_sha256: target.target_sha256,
+        });
+    } catch {
+      // shown below from the mutation; items already confirmed stay confirmed
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="subject-decision">
+      <label className="field">
+        <span>Lý do (lưu vào nhật ký rà soát)</span>
+        <input
+          type="text"
+          maxLength={4000}
+          value={reason}
+          disabled={saving}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </label>
+      <button
+        type="button"
+        className="button primary"
+        disabled={saving || !reason.trim()}
+        onClick={confirmAll}
+      >
+        {saving ? "Đang lưu…" : `Đồng ý với kết luận của máy (${open.length} mục)`}
+      </button>
+      {add.error && (
+        <Notice tone={apiErrorCode(add.error) === "STALE_REVIEW" ? "warn" : "bad"}>
+          {apiErrorCode(add.error) === "STALE_REVIEW"
+            ? "Có mục vừa được người khác rà soát; trạng thái mới đã được tải lại. Kiểm tra rồi bấm lại."
+            : (apiErrorMessage(add.error) ?? "Không lưu được quyết định.")}
+        </Notice>
+      )}
+    </div>
   );
 }
 
@@ -477,12 +616,14 @@ function PublishPanel({
   blockers,
   reviewed,
   total,
+  issues,
 }: {
   record: ReportRecord;
   revision: string;
   blockers: number;
   reviewed: number;
   total: number;
+  issues: { total: number; done: number; blocked: number };
 }) {
   const navigate = useNavigate();
   const can = useCan();
@@ -490,7 +631,10 @@ function PublishPanel({
   const publish = usePublishReport();
   const published = record.report.report_status === "PUBLISHED";
   const current = record.review_revision === revision;
-  const ready = current && revision !== "none" && blockers === 0 && !published;
+  // A run that produced no conclusion has nothing a client could rely on.
+  const empty = record.report.report_json.compliance.requirement_results.length === 0;
+  const unread = !empty && notRead(record.report.report_json);
+  const ready = current && revision !== "none" && blockers === 0 && !published && !empty;
   const open = (id: string) => navigate(`/reports/${encodeURIComponent(id)}?tab=review`);
   const error = rebuild.error ?? publish.error;
   const [confirming, setConfirming] = useState(false);
@@ -547,11 +691,26 @@ function PublishPanel({
         )}
       </Dialog>
       <p>
-        Đã rà soát <strong>{reviewed}</strong>/{total} mục
-        {reviewed > 0 && !current && " · có rà soát mới chưa đưa vào báo cáo"}
+        Đã rà soát <strong>{issues.done}</strong>/{issues.total} vấn đề{" "}
+        <span className="muted small">
+          ({reviewed}/{total} mục chi tiết)
+        </span>
       </p>
+      {unread && !published && (
+        <Notice tone="warn">
+          AI chưa đọc điều khoản của hợp đồng này. Nên phân tích lại trước khi phát hành; nếu
+          không, khách nhận một báo cáo không có kết luận.
+        </Notice>
+      )}
+      {!unread && !empty && !published && scanIncomplete(record.report.report_json) && (
+        <Notice tone="warn">{SCAN_INCOMPLETE}</Notice>
+      )}
       {published ? (
         <Notice tone="info">Phiên bản này đã phát hành và không thay đổi được nữa.</Notice>
+      ) : empty ? (
+        <Notice tone="warn">
+          Lần phân tích này chưa có kết luận nào nên chưa phát hành được. Hãy phân tích lại hợp đồng.
+        </Notice>
       ) : !current ? (
         <Notice tone="warn">
           Có rà soát mới hơn phiên bản báo cáo đang xem. Tạo phiên bản mới để đưa các rà soát
@@ -559,8 +718,8 @@ function PublishPanel({
         </Notice>
       ) : blockers > 0 ? (
         <Notice tone="warn">
-          Còn {blockers} mục phải Xác nhận hoặc Chỉnh sửa trước khi phát hành. Ghi chú, Yêu cầu bổ
-          sung và Bác bỏ chưa tính là duyệt.
+          Còn {issues.blocked} vấn đề ({blockers} mục) phải Xác nhận hoặc Chỉnh sửa trước khi phát
+          hành. Ghi chú, Yêu cầu bổ sung và Bác bỏ chưa tính là duyệt.
         </Notice>
       ) : revision === "none" ? (
         <Notice tone="info">Cần rà soát ít nhất một mục trước khi phát hành.</Notice>
@@ -620,7 +779,7 @@ const BULK_SCOPES = [
  * violation, a non-compliant requirement or a high risk; each one still gets its own audited
  * review event quoting the hash it confirmed.
  */
-function BulkConfirm({ caId, runId, open }: { caId: string; runId: string; open: number }) {
+function BulkConfirm({ caId, runId }: { caId: string; runId: string }) {
   const can = useCan();
   const bulk = useBulkConfirm(caId, runId);
   const [show, setShow] = useState(false);
@@ -634,7 +793,7 @@ function BulkConfirm({ caId, runId, open }: { caId: string; runId: string; open:
   return (
     <div className="bulk-bar">
       <span className="small muted">
-        Còn {open} mục chưa rà soát. Các mục không có dấu hiệu vi phạm có thể duyệt theo nhóm.
+        Các vấn đề không có dấu hiệu vi phạm có thể duyệt một lần theo nhóm.
       </span>
       <button type="button" className="button" onClick={() => setShow(true)}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
@@ -864,7 +1023,13 @@ function ReviewForm({
 }) {
   const add = useAddReview(caId, runId);
   const [action, setAction] = useState<ReviewAction>("CONFIRM");
-  const [reason, setReason] = useState("");
+  // Agreeing needs no essay; any other decision is explained in the lawyer's own words.
+  const [reason, setReason] = useState(AGREED);
+  const choose = (next: ReviewAction) => {
+    setAction(next);
+    if (next === "CONFIRM" ? !reason.trim() : reason === AGREED)
+      setReason(next === "CONFIRM" ? AGREED : "");
+  };
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries((kind?.fields ?? []).map((f) => [f.name, String(current[f.name] ?? "")])),
   );
@@ -905,7 +1070,7 @@ function ReviewForm({
               value={a.action}
               name={`action-${target.doi_tuong_id}`}
               checked={action === a.action}
-              onChange={() => setAction(a.action)}
+              onChange={() => choose(a.action)}
             />
             {a.text}
           </label>

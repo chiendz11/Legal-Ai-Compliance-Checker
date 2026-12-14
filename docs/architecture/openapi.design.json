@@ -5817,6 +5817,17 @@
             "type": "string",
             "title": "Title"
           },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "number": {
             "anyOf": [
               {
@@ -8713,6 +8724,17 @@
           "title": {
             "type": "string",
             "title": "Title"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "number": {
             "anyOf": [

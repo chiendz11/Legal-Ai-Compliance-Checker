@@ -107,12 +107,9 @@ class ReportNames:
             if re.search("CHUA|PENDING|UNVERIFIED", row.get("verification") or ""):
                 pending.add(law or legal_id)
             if row["kind"] == "ARTICLE":
-                parts = [row["title"], (row.get("document") or {}).get("so_hieu")]
-                texts[legal_id] = ", ".join(p for p in parts if p)
+                texts[legal_id] = row.get("label") or row["title"]
             elif law not in with_article:
-                document = row.get("document") or {}
-                parts = [document.get("so_hieu"), document.get("ten_van_ban")]
-                texts.setdefault(law or legal_id, " – ".join(p for p in parts if p) or row["title"])
+                texts.setdefault(law or legal_id, row.get("label") or row["title"])
         laws = {i: _law_of(r) if r else None for i, r in rows}
         return [
             text + (" (chưa duyệt)" if (laws.get(key) or key) in pending else "")
@@ -131,6 +128,51 @@ def report_names(report: FinalReport, knowledge: KnowledgeSnapshot) -> ReportNam
         },
         legal={legal_id: describe(knowledge, legal_id) for legal_id in cited_ids(report)},
     )
+
+
+_NUMBERED = re.compile(r"\d+/(?:(\d{4})/)?[\w-]+")
+_KINDS = (
+    ("NĐ-CP", "Nghị định"),
+    ("/TT-", "Thông tư"),
+    ("/QĐ-", "Quyết định"),
+    ("VBHN", "Văn bản hợp nhất"),
+)
+
+
+def reader_name(document: dict[str, Any] | None) -> str | None:
+    """How a reader names a law: "Luật Nhà ở 2023", "Nghị định 96/2024/NĐ-CP".
+
+    A bare number ("29/2023/QH15") says nothing to someone who is not a lawyer. An annex, or an
+    entry that stands for several documents, keeps its own title.
+    """
+    if not document:
+        return None
+    number = (document.get("so_hieu") or "").strip()
+    title = (document.get("ten_van_ban") or "").strip()
+    numbered = _NUMBERED.fullmatch(number)
+    if not numbered:
+        return title or number or None
+    if title.startswith(("Luật", "Bộ luật")):
+        return f"{title} {numbered[1]}" if numbered[1] else title
+    if title.startswith("Nghị quyết"):
+        return f"Nghị quyết {number}"
+    kind = next((name for mark, name in _KINDS if mark in number), None)
+    return f"{kind} {number}" if kind else title or number
+
+
+def _label(row: dict[str, Any], source: dict[str, Any] | None) -> str:
+    """The one line a law is cited by, on the web and in the files."""
+    name = reader_name(source)
+    if row["kind"] == "DOCUMENT":
+        return name or row["title"]
+    if row["kind"] == "REQUIREMENT_VERSION":
+        return name or "Quy định trong kho tri thức"
+    where = row["title"]
+    if source and not _NUMBERED.fullmatch((source.get("so_hieu") or "").strip()):
+        # An annex names itself in each of its articles ("Phụ lục I, Mẫu Ia, Điều 3").
+        own = {part.strip() for part in re.split(r"\s+-\s+|,", source.get("so_hieu") or "")}
+        where = ", ".join(p for p in where.split(", ") if p.strip() not in own) or where
+    return ", ".join(part for part in (where, name) if part)
 
 
 def _document(document: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -263,6 +305,14 @@ def _relations(knowledge: KnowledgeSnapshot, document_id: str) -> list[dict[str,
 
 def describe(knowledge: KnowledgeSnapshot, legal_id: str) -> dict[str, Any]:
     """One display record; unknown IDs stay visible as UNKNOWN instead of being dropped."""
+    row = _describe(knowledge, legal_id)
+    if row["kind"] != "UNKNOWN":
+        source = knowledge.documents.get((row.get("document") or {}).get("van_ban_id"))
+        row["label"] = _label(row, source)
+    return row
+
+
+def _describe(knowledge: KnowledgeSnapshot, legal_id: str) -> dict[str, Any]:
     if document := knowledge.documents.get(legal_id):
         return {
             "id": legal_id,

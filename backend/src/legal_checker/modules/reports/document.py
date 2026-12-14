@@ -59,22 +59,56 @@ def add_banners(doc: Document, report: FinalReport) -> None:
         )
 
 
-def quotes(evidence) -> list[tuple[str, str]]:
-    """Quoted contract text; spans that follow on in one passage are read as one quote."""
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[\w%]{3,}|\d+%?", text.lower()))
+
+
+def quotes(evidence, about: str | None = None, limit: int | None = None) -> list[tuple[str, str]]:
+    """Quoted contract text; lines that follow on in one passage are read as one quote.
+
+    With `limit`, the quotes the explanation `about` talks about come first; a contract read in
+    parts often carries quotes of parts that found nothing (plainText.ts readerQuotes).
+    """
     merged: list[list] = []
     for item in evidence:
         last = merged[-1] if merged else None
-        if last and last[0] == item.doan_id and last[2] == item.ky_tu_bat_dau:
-            last[1] += item.trich_dan
+        if last and last[0] == item.doan_id and 0 <= item.ky_tu_bat_dau - last[2] <= 8:
+            last[1] += " " + item.trich_dan
             last[2] = item.ky_tu_ket_thuc
         else:
             merged.append([item.doan_id, item.trich_dan, item.ky_tu_ket_thuc])
+    if limit is not None:
+        said = _words(about or "")
+        scores = [len(_words(text) & said) for _, text, _ in merged]
+        floor = max(2, max(scores, default=0) / 2)
+        order = [i for i, score in enumerate(scores) if score >= floor] or list(range(len(merged)))
+        order = sorted(sorted(order, key=lambda i: (-scores[i], i))[:limit])
+        merged = [merged[i] for i in order]
     rows = []
     for passage, text, _ in merged:
         number = re.search(r"_0*(\d+)$", passage)
         where = f"đoạn {number.group(1)}" if number else passage
-        rows.append((re.sub(r"\s*\n\s*", " ", text).strip(), f"Trích hợp đồng, {where}"))
+        rows.append((re.sub(r"\s+", " ", text).strip(), f"Trích hợp đồng, {where}"))
     return rows
+
+
+def distinct_quotes(lists: list[list[tuple[str, str]]]) -> list[list[tuple[str, str]]]:
+    """Checks of one point often quote the same clause: it is shown once, in its longest form
+    (plainText.ts distinctQuotes)."""
+    out: list[list[tuple[str, str]]] = [[] for _ in lists]
+    seen: list[tuple[int, int]] = []
+    for owner, rows in enumerate(lists):
+        for row in rows:
+            same = next(
+                ((o, i) for o, i in seen if row[0] in out[o][i][0] or out[o][i][0] in row[0]),
+                None,
+            )
+            if same is None:
+                out[owner].append(row)
+                seen.append((owner, len(out[owner]) - 1))
+            elif len(row[0]) > len(out[same[0]][same[1]][0]):
+                out[same[0]][same[1]] = row
+    return out
 
 
 def snapshot_text(snapshot: dict[str, Any], *nested: str) -> str | None:

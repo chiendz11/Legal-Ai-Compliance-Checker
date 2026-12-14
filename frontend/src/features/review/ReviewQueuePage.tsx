@@ -165,8 +165,9 @@ export function ReviewQueuePage() {
                 return (
                   <tr key={item.request_id}>
                     <td>
-                      <b className="cell-title">{item.ten_tai_lieu ?? item.ca_id}</b>
-                      <span className="muted small">{item.ca_id}</span>
+                      <b className="cell-title" title={item.ca_id}>
+                        {item.ten_tai_lieu ?? item.ca_id}
+                      </b>
                       {item.client_note && (
                         <span className="cell-note small" title={item.client_note}>
                           “{item.client_note}”

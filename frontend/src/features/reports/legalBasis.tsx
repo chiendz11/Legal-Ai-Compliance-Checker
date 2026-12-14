@@ -10,6 +10,7 @@ import { legalSourceUrl, validityTag } from "./lawText";
 export const LegalBasisContext = createContext<Map<string, LegalBasisItem>>(new Map());
 
 function chipText(item: LegalBasisItem): string {
+  if (item.label) return item.label; // named for a reader by the server (legal_basis.py)
   const number = item.document?.so_hieu;
   switch (item.kind) {
     case "DOCUMENT":
@@ -73,6 +74,9 @@ function WithPreview({
           >
             <b>{item.title}</b>
             {law && <span>{law}</span>}
+            {(item.document?.so_hieu ?? item.number) && (
+              <span>Số hiệu: {item.document?.so_hieu ?? item.number}</span>
+            )}
             {item.effective_from && (
               <span>
                 Hiệu lực từ {viDate(item.effective_from)}

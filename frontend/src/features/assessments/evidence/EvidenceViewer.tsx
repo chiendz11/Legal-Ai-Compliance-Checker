@@ -106,7 +106,6 @@ export function EvidenceProvider({
               <p className="small muted">
                 Trang {chunk.page_start}
                 {chunk.page_end !== chunk.page_start && `–${chunk.page_end}`}
-                {target.start !== undefined && ` · ký tự ${target.start}–${target.end}`}
                 {pdfLink && (
                   <>
                     {" · "}

@@ -69,12 +69,15 @@ export function RecommendationBlock({ recommendation }: { recommendation: Recomm
   );
 }
 
+/** `nested`: shown under its own requirement, whose name the catalogue title would only repeat. */
 export function RiskCard({
   risk,
   recommendations,
+  nested = false,
 }: {
   risk: RiskResult;
   recommendations: Recommendation[];
+  nested?: boolean;
 }) {
   const index = useReportIndex();
   const { focus, go } = useReportNav();
@@ -95,9 +98,9 @@ export function RiskCard({
     >
       <header className="criterion-head">
         {risk.severity !== "REVIEW_REQUIRED" && <StatusBadge kind="severity" code={risk.severity} />}
-        <strong>{riskTitle(risk)}</strong>
+        <strong>{nested && why ? why : riskTitle(risk)}</strong>
       </header>
-      {why && <p>{why}</p>}
+      {why && !nested && <p>{why}</p>}
       {recommendations.map((k) => (
         <RecommendationBlock key={k.khuyen_nghi_ca_id} recommendation={k} />
       ))}

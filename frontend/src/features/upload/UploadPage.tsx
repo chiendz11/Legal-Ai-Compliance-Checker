@@ -193,43 +193,48 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
         )}
       </summary>
       {hero && titleField}
-      <div className="field-row">
-        <label className="field">
-          <span>Ngày đánh giá</span>
-          <DateField value={assessedOn} clearable={false} disabled={busy} onChange={setAssessedOn} />
-        </label>
-        <label className="field">
-          <span>Mốc áp dụng luật (nếu biết)</span>
-          <DateField value={relevantDate} placeholder="Chưa rõ" disabled={busy} onChange={setRelevantDate} />
-        </label>
-        <label className="field">
-          <span>Loại mốc</span>
-          <select value={markerType} disabled={busy} onChange={(e) => setMarkerType(e.target.value)}>
-            {MARKER_TYPES.map(([value, text]) => (
-              <option key={value} value={value}>
-                {text}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <p className="small muted">
-        Để trống mốc áp dụng luật nếu chưa chắc; hệ thống sẽ đọc ngày ký trong hợp đồng.
-      </p>
-      <label className="field">
-        <span>Phạm vi đánh giá</span>
-        <select
-          value={reviewMode}
-          disabled={busy}
-          onChange={(e) => setReviewMode(e.target.value as typeof reviewMode)}
-        >
-          <option value="DRAFT_REVIEW">Rà soát dự thảo trước khi ký</option>
-          <option value="FULL_ASSESSMENT">Đánh giá cả việc ký kết và thực hiện hợp đồng</option>
-        </select>
-      </label>
-      <p className="small muted">
-        Rà soát dự thảo chỉ kiểm tra điều khoản, không xác nhận việc ký, thanh toán hay bàn giao.
-      </p>
+      {/* A client keeps the defaults a lawyer would choose: dates read from the contract, terms only. */}
+      {!hero && (
+        <>
+          <div className="field-row">
+            <label className="field">
+              <span>Ngày đánh giá</span>
+              <DateField value={assessedOn} clearable={false} disabled={busy} onChange={setAssessedOn} />
+            </label>
+            <label className="field">
+              <span>Mốc áp dụng luật (nếu biết)</span>
+              <DateField value={relevantDate} placeholder="Chưa rõ" disabled={busy} onChange={setRelevantDate} />
+            </label>
+            <label className="field">
+              <span>Loại mốc</span>
+              <select value={markerType} disabled={busy} onChange={(e) => setMarkerType(e.target.value)}>
+                {MARKER_TYPES.map(([value, text]) => (
+                  <option key={value} value={value}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="small muted">
+            Để trống mốc áp dụng luật nếu chưa chắc; hệ thống sẽ đọc ngày ký trong hợp đồng.
+          </p>
+          <label className="field">
+            <span>Phạm vi đánh giá</span>
+            <select
+              value={reviewMode}
+              disabled={busy}
+              onChange={(e) => setReviewMode(e.target.value as typeof reviewMode)}
+            >
+              <option value="DRAFT_REVIEW">Rà soát dự thảo trước khi ký</option>
+              <option value="FULL_ASSESSMENT">Đánh giá cả việc ký kết và thực hiện hợp đồng</option>
+            </select>
+          </label>
+          <p className="small muted">
+            Rà soát dự thảo chỉ kiểm tra điều khoản, không xác nhận việc ký, thanh toán hay bàn giao.
+          </p>
+        </>
+      )}
       <label className="check">
         <input
           type="checkbox"
@@ -239,10 +244,13 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
         />
         Tệp đã có đủ hợp đồng và phụ lục
       </label>
-      <label className="check">
-        <input type="checkbox" checked={runNow} disabled={busy} onChange={(e) => setRunNow(e.target.checked)} />
-        Phân tích ngay sau khi tải lên
-      </label>
+      {/* A client only uploads to have the contract checked; the button already says so. */}
+      {!hero && (
+        <label className="check">
+          <input type="checkbox" checked={runNow} disabled={busy} onChange={(e) => setRunNow(e.target.checked)} />
+          Phân tích ngay sau khi tải lên
+        </label>
+      )}
     </details>
   );
 
@@ -253,6 +261,10 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
       <div className="hero">
         <div className="hero-inner">
           <h1 className="hero-title">Kiểm tra hợp đồng mua bán căn hộ</h1>
+          <p className="hero-sub">
+            AI đọc toàn bộ hợp đồng và chỉ ra điều khoản chưa đúng quy định pháp luật. Thường mất vài
+            phút.
+          </p>
           <form className="composer" onSubmit={submit}>
             {dropzone}
             {tooLarge && <small className="uncertain">Tệp vượt quá {MAX_MB} MB.</small>}
@@ -267,6 +279,10 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
                 <Icon name="send" /> {label}
               </button>
             </div>
+            <p className="hero-note">
+              Tệp được lưu trên hệ thống của văn phòng; nội dung được gửi tới dịch vụ AI để phân
+              tích. Chỉ bạn và văn phòng luật xem được kết quả.
+            </p>
           </form>
           <RecentContracts />
         </div>

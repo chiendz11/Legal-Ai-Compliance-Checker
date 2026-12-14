@@ -137,6 +137,7 @@ def test_the_short_file_says_what_is_wrong_and_what_to_do():
     assert ("quote", "phạt 15%", "Trích hợp đồng, đoạn 7") in found
     assert facts(report)[1:] == [
         ("Nhận định", "Có dấu hiệu trái quy định"),
+        ("Ưu tiên xử lý", "Cao"),
         ("Quy định yêu cầu", "Mức phạt không quá 12%."),
         ("Trong hợp đồng", "Mức phạt 15% vượt quá 12%."),
         ("Rủi ro có thể gặp", "Bên mua có thể phải trả mức phạt quá cao."),
@@ -147,6 +148,27 @@ def test_the_short_file_says_what_is_wrong_and_what_to_do():
     assert "BÁO CÁO SƠ BỘ" in text  # a draft is marked in the short file too
     assert "Quy định B" not in text and "Quy định C" not in text  # only counted
     assert report.model_dump(mode="json") == before
+
+
+def test_a_fix_written_for_the_clause_replaces_the_general_advice():
+    report = report_with_a_violation()
+    check = report.report_json.compliance.criterion_results[0]
+    check.giai_thich = "Mức phạt 15% vượt quá 12%. Gợi ý sửa: sửa Điều 12 về mức phạt tối đa 12%."
+    assert facts(report)[4:] == [
+        ("Trong hợp đồng", "Mức phạt 15% vượt quá 12%."),
+        ("Gợi ý sửa", "Sửa Điều 12 về mức phạt tối đa 12%."),
+        ("Rủi ro có thể gặp", "Bên mua có thể phải trả mức phạt quá cao."),
+        ("Căn cứ", "Điều 146"),
+    ]
+
+
+def test_the_reader_is_told_when_the_whole_contract_scan_did_not_finish():
+    report = report_with_a_violation()
+    assert wording.SCAN_INCOMPLETE not in str(blocks(report))
+    report.report_json.audit["diagnostics"] = [
+        {"module": "C07", "code": "INVALID_RESPONSE_JSON", "step": "FULL_DOCUMENT_REVIEW"}
+    ]
+    assert wording.SCAN_INCOMPLETE in str(blocks(report))
 
 
 def test_a_lawyers_edit_replaces_the_machine_result():

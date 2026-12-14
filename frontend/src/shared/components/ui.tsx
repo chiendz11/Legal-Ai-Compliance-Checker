@@ -118,12 +118,12 @@ export function Quote({
     <figure className="quote">
       <blockquote>{displayText(text)}</blockquote>
       <figcaption>
-        <code>{chunkId}</code>
-        {start !== undefined && end !== undefined && (
-          <span>
-            ký tự {start}–{end}
-          </span>
-        )}
+        {/* The reader's name for a passage; its ID and character span stay in the tooltip. */}
+        <span
+          title={start !== undefined && end !== undefined ? `${chunkId} · ${start}–${end}` : chunkId}
+        >
+          {/_0*(\d+)$/.test(chunkId) ? `Đoạn ${chunkId.match(/_0*(\d+)$/)![1]}` : chunkId}
+        </span>
         {pages && <span>{pages}</span>}
         {onOpen && (
           <button type="button" className="link" onClick={onOpen}>

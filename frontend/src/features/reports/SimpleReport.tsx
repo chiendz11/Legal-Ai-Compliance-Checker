@@ -15,11 +15,20 @@ import { displayText } from "../../shared/text";
 import { useWorkspaceMode } from "../../shared/auth";
 import { useOpenEvidence } from "../assessments/evidence/EvidenceViewer";
 import { useReportPresentation } from "./assessmentStatus";
-import { type AttentionPoint, useConclusion } from "./attention";
+import { type AttentionPoint, severityOf, useConclusion } from "./attention";
 import type { Bucket } from "./buckets";
-import { aiUsage } from "./explain";
+import { aiUsage, notRead } from "./explain";
 import { LegalBasis, LegalBasisContext } from "./legalBasis";
-import { consequence, plain, readingNotes } from "./plainText";
+import {
+  consequence,
+  distinctQuotes,
+  plain,
+  plainWords,
+  readerFix,
+  readerNote,
+  readerQuotes,
+  type ReaderQuote,
+} from "./plainText";
 import { focusDomId, useFramed, useReportNav } from "./nav";
 import { recommendedAction, withoutRepeat } from "./recommendation";
 import { ResultBar, TopicMap } from "./ResultMap";
@@ -51,7 +60,6 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
   const content = report.report_json;
   const index = useReportIndex();
   const client = useWorkspaceMode() === "client";
-  const results = content.compliance.requirement_results;
   const { attention, outside, head, topicOf } = useConclusion(content);
   const [only, setOnly] = useState<Bucket | null>(null);
   const { focus } = useReportNav();
@@ -82,12 +90,40 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
   const citationToFix =
     attention.citationRisks.length > 0 || citationCount("INVALID") + citationCount("STALE") > 0;
   const { total, called, broken } = aiUsage(content.compliance.criterion_results);
+  const unread = notRead(content); // nothing was concluded, so there is no list worth showing
+  // Points that quote the same clause are fixed together; each one names the others.
+  const presentation = useReportPresentation();
+  const passages = points.map((issue) =>
+    issue.criteria.flatMap((c) =>
+      readerQuotes(
+        c.evidence,
+        readerNote(presentation?.criteria[c.ket_qua_id]?.explanation ?? c.giai_thich),
+      ),
+    ),
+  );
+  const sameClause = (i: number) =>
+    points
+      .map((_, j) => j)
+      .filter(
+        (j) =>
+          j !== i &&
+          passages[i]!.some((a) =>
+            passages[j]!.some((b) => a.doanId === b.doanId && a.start < b.end && b.start < a.end),
+          ),
+      );
+  // A long list opens as headlines, most serious first; the reader opens what they need.
+  const folded = points.length > 3;
+  const [openAll, setOpenAll] = useState<{ open: boolean } | null>(null);
+  const levels = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+    .map((code) => [code, points.filter((p) => severityOf(p) === code).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([code, count]) => `${count} ưu tiên ${label("severity", code).text.toLowerCase()}`);
 
   const note = [
     report.report_status === "PUBLISHED"
       ? "Báo cáo đã được luật sư duyệt, không thay thế quyết định của cơ quan có thẩm quyền."
       : "Kết quả do AI phân tích, chưa qua luật sư thẩm định; chỉ để tham khảo, không thay thế ý kiến của luật sư.",
-    total > 0 && called === 0 && !broken && "Lần phân tích này chưa dùng AI để đọc điều khoản.",
+    total > 0 && called === 0 && !broken && !unread && "Lần phân tích này chưa dùng AI để đọc điều khoản.",
     outside > 0 && "Chưa kiểm tra việc ký kết, thu tiền và bàn giao.",
   ].filter(Boolean);
 
@@ -112,32 +148,31 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
       {complianceCount > 0 && (
         <section aria-label="Nội dung chưa đáp ứng quy định pháp luật">
           <h3 className="simple-head">Nội dung chưa đáp ứng quy định pháp luật</h3>
+          {folded && (
+            <p className="issue-intro">
+              <span>{levels.length > 0 ? `${levels.join(", ")}. ` : ""}Bấm vào từng điểm để xem chi tiết.</span>
+              <button
+                type="button"
+                className="link"
+                onClick={() => setOpenAll({ open: !openAll?.open })}
+              >
+                {openAll?.open ? "Thu gọn tất cả" : "Mở tất cả"}
+              </button>
+            </p>
+          )}
           <ol className="issue-list">
             {points.map((issue, i) => (
-              <li key={issue.key} className={`issue${framed(issue.key) ? " focused" : ""}`} id={focusDomId(issue.key)}>
-                <IssueHead
-                  number={i + 1}
-                  topic={topicOf(issue.key)}
-                  title={titleOf(issue)}
-                  bad={
-                    issue.requirement?.status === "NON_COMPLIANT" ||
-                    issue.criteria.some((c) => c.finding === "VIOLATED")
-                  }
-                  edited={
-                    !!editOf("ket_qua_tuan_thu", issue.requirement?.tuan_thu_id) ||
-                    issue.criteria.some((c) => editOf("ket_qua_tieu_chi", c.ket_qua_id))
-                  }
-                />
-                {issue.criteria.length === 0 && (
-                  <p className="muted">
-                    Hệ thống ghi nhận quy định này chưa được đáp ứng đầy đủ nhưng chưa xác định được
-                    đoạn hợp đồng cụ thể; cần luật sư xem lại.
-                  </p>
-                )}
-                {issue.criteria.length > 0 && (
-                  <IssueBody criteria={issue.criteria} title={titleOf(issue)} />
-                )}
-              </li>
+              <IssuePoint
+                key={issue.key}
+                issue={issue}
+                number={i + 1}
+                topic={topicOf(issue.key)}
+                title={titleOf(issue)}
+                framed={framed(issue.key)}
+                startOpen={!folded || i === 0}
+                openAll={openAll}
+                sameClause={sameClause(i).map((j) => j + 1)}
+              />
             ))}
             {looseRisks.map((risk, i) => (
               <li key={risk.ket_qua_rui_ro_id} className="issue">
@@ -158,7 +193,7 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
         </p>
       )}
 
-      {results.length > 0 && <TopicMap content={content} only={only} onOnly={setOnly} />}
+      {!unread && <TopicMap content={content} only={only} onOnly={setOnly} />}
 
       <div className="simple-extra">
         {findings.length > 0 && (
@@ -285,29 +320,113 @@ function ContractFacts({ content }: { content: ReportContent }) {
   );
 }
 
-function IssueHead({
+const listed = (numbers: number[]) =>
+  numbers.length > 1
+    ? `${numbers.slice(0, -1).join(", ")} và ${numbers[numbers.length - 1]}`
+    : String(numbers[0]);
+
+/** One requirement to look at. In a long list it shows as a headline until opened. */
+function IssuePoint({
+  issue,
   number,
   topic,
   title,
-  bad,
-  edited = false,
+  framed,
+  startOpen,
+  openAll,
+  sameClause,
 }: {
+  issue: AttentionPoint;
   number: number;
   topic: string | null;
   title: string;
+  framed: boolean;
+  startOpen: boolean;
+  openAll: { open: boolean } | null;
+  sameClause: number[];
+}) {
+  const editOf = useLawyerEdit();
+  const [open, setOpen] = useState(startOpen);
+  useEffect(() => {
+    if (openAll) setOpen(openAll.open);
+  }, [openAll]);
+  useEffect(() => {
+    if (framed) setOpen(true); // opened from the contract or from a link
+  }, [framed]);
+  const level = severityOf(issue);
+  return (
+    <li
+      className={`issue${framed ? " focused" : ""}${open ? "" : " folded"}`}
+      id={focusDomId(issue.key)}
+    >
+      <IssueHead
+        number={number}
+        topic={topic}
+        note={level ? `Ưu tiên ${label("severity", level).text.toLowerCase()}` : null}
+        title={title}
+        // Content the contract leaves out is named as missing, not as a breach.
+        bad={
+          issue.criteria.some((c) => c.finding === "VIOLATED") ||
+          (issue.criteria.length === 0 && issue.requirement?.status === "NON_COMPLIANT")
+        }
+        edited={
+          !!editOf("ket_qua_tuan_thu", issue.requirement?.tuan_thu_id) ||
+          issue.criteria.some((c) => editOf("ket_qua_tieu_chi", c.ket_qua_id))
+        }
+        open={open}
+        onToggle={() => setOpen(!open)}
+      />
+      {open && issue.criteria.length === 0 && (
+        <p className="muted">
+          Hệ thống ghi nhận quy định này chưa được đáp ứng đầy đủ nhưng chưa xác định được đoạn hợp
+          đồng cụ thể; cần luật sư xem lại.
+        </p>
+      )}
+      {open && issue.criteria.length > 0 && (
+        <IssueBody criteria={issue.criteria} title={title}>
+          {sameClause.length > 0 && (
+            <p className="issue-same">
+              Cùng điều khoản với điểm {listed(sameClause)}: sửa một lần cho các điểm này.
+            </p>
+          )}
+        </IssueBody>
+      )}
+    </li>
+  );
+}
+
+function IssueHead({
+  number,
+  topic,
+  note = null,
+  title,
+  bad,
+  edited = false,
+  open,
+  onToggle,
+}: {
+  number: number;
+  topic: string | null;
+  note?: string | null;
+  title: string;
   bad: boolean;
   edited?: boolean;
+  open?: boolean;
+  onToggle?: () => void;
 }) {
+  const above = [topic, note, edited && "Luật sư đã chỉnh sửa"].filter(Boolean).join(" · ");
   return (
     <header className="issue-head">
       <span className="issue-num">{number}</span>
       <h4>
-        {(topic || edited) && (
-          <span className="issue-topic">
-            {[topic, edited && "Luật sư đã chỉnh sửa"].filter(Boolean).join(" · ")}
-          </span>
+        {above && <span className="issue-topic">{above}</span>}
+        {onToggle ? (
+          <button type="button" className="issue-toggle" aria-expanded={open} onClick={onToggle}>
+            {title}
+          </button>
+        ) : (
+          title
         )}
-        {title}
       </h4>
       {/* A machine finding is a sign to check, not a legal ruling (BRD 4.2). */}
       <span className={`badge tone-${bad ? "bad" : "warn"}`}>
@@ -321,34 +440,51 @@ function IssueHead({
  * What the rule asks and what the contract says, check by check; then, once for the whole rule,
  * why it matters, the law and what to do (its checks nearly always share them).
  */
-function IssueBody({ criteria, title }: { criteria: CriterionResult[]; title: string }) {
+export function IssueBody({
+  criteria,
+  title,
+  children,
+}: {
+  criteria: CriterionResult[];
+  title: string;
+  children?: ReactNode;
+}) {
   const index = useReportIndex();
   const known = useContext(LegalBasisContext);
   const risks = criteria.flatMap((c) => index.risksByCriterion.get(c.ket_qua_id) ?? []);
   const found = risks.filter((r) => r.risk_type !== "VERIFICATION");
+  // A fix written for the clause says more than the catalogue's general advice on that check.
+  const editOf = useLawyerEdit();
+  const fixed = new Set(
+    criteria
+      .filter((c) => fixOf(c, editOf("ket_qua_tieu_chi", c.ket_qua_id)?.giai_thich))
+      .flatMap((c) => index.risksByCriterion.get(c.ket_qua_id) ?? [])
+      .map((r) => r.ket_qua_rui_ro_id),
+  );
   const why = [...new Set(found.map(consequence).filter(Boolean))];
-  const severity = ["HIGH", "MEDIUM", "LOW"].find((code) => found.some((r) => r.severity === code));
   // The article itself when known (it opens in place), else its document; the catalogue's own
   // entry stays in Advanced.
   const ids = [...new Set(criteria.flatMap((c) => c.legal_basis_ids ?? []))];
   const ofKind = (kind: string) => ids.filter((id) => known.get(id)?.kind === kind);
   const basis = ofKind("ARTICLE").length ? ofKind("ARTICLE") : ofKind("DOCUMENT");
+  const views = useReportPresentation()?.criteria;
+  const quotes = distinctQuotes(
+    criteria.map((c) =>
+      readerQuotes(c.evidence, readerNote(views?.[c.ket_qua_id]?.explanation ?? c.giai_thich)),
+    ),
+  );
   return (
     <div className="issue-body">
-      {criteria.map((c) => (
-        <CheckFacts key={c.ket_qua_id} criterion={c} title={title} />
+      {children}
+      {criteria.map((c, i) => (
+        <CheckFacts key={c.ket_qua_id} criterion={c} title={title} quotes={quotes[i]!} />
       ))}
       {(why.length > 0 || basis.length > 0) && (
         <dl className="issue-facts">
           {why.length > 0 && (
             <div>
               <dt>Rủi ro có thể gặp</dt>
-              <dd>
-                {why.join(" ")}
-                {severity && (
-                  <div className="muted">Ưu tiên xử lý: {label("severity", severity).text}</div>
-                )}
-              </dd>
+              <dd>{why.join(" ")}</dd>
             </div>
           )}
           {basis.length > 0 && (
@@ -361,25 +497,42 @@ function IssueBody({ criteria, title }: { criteria: CriterionResult[]; title: st
           )}
         </dl>
       )}
-      <WhatToDo risks={found.length ? found : risks} asked={criteria.map(criterionText)} />
+      <WhatToDo
+        risks={found.length ? found : risks}
+        asked={criteria.map(criterionText)}
+        writtenOnly={fixed}
+      />
     </div>
   );
 }
 
+/** The AI's proposed fix of a violated check; the lawyer's own words replace it. */
+const fixOf = (criterion: CriterionResult, written?: string | null) =>
+  criterion.finding === "VIOLATED" && !written ? readerFix(criterion.giai_thich) : null;
+
 /** One failed check: what the rule asks and what the contract says. */
-function CheckFacts({ criterion, title }: { criterion: CriterionResult; title: string }) {
+function CheckFacts({
+  criterion,
+  title,
+  quotes,
+}: {
+  criterion: CriterionResult;
+  title: string;
+  quotes: ReaderQuote[];
+}) {
   const openEvidence = useOpenEvidence();
   const view = useReportPresentation()?.criteria[criterion.ket_qua_id];
   const edit = useLawyerEdit()("ket_qua_tieu_chi", criterion.ket_qua_id);
-  const explanation =
-    edit?.giai_thich ?? plain(readingNotes(view?.explanation ?? criterion.giai_thich)[0]);
+  const note = readerNote(view?.explanation ?? criterion.giai_thich);
+  const explanation = edit?.giai_thich ?? note;
+  const fix = fixOf(criterion, edit?.giai_thich);
   return (
     <dl className="issue-facts">
       {/* Often the requirement is named by its only check; do not say it twice. */}
       {criterionText(criterion).trim() !== title.trim() && (
         <div>
           <dt>Quy định yêu cầu</dt>
-          <dd>{criterionText(criterion)}</dd>
+          <dd>{plainWords(criterionText(criterion))}</dd>
         </div>
       )}
       <div>
@@ -389,20 +542,15 @@ function CheckFacts({ criterion, title }: { criterion: CriterionResult; title: s
             (criterion.finding === "MISSING"
               ? "Hợp đồng thiếu nội dung mà quy định yêu cầu."
               : `${label("criterion", criterion.finding).text}.`)}
-          {(criterion.evidence ?? []).slice(0, 2).map((e, i) => (
-            <figure key={`${e.doan_id}-${i}`} className="issue-quote">
-              <blockquote>“{displayText(e.trich_dan).replace(/\s*\n\s*/g, " ")}”</blockquote>
+          {quotes.map((quote) => (
+            <figure key={`${quote.doanId}-${quote.start}`} className="issue-quote">
+              <blockquote>“{whole(displayText(quote.text))}”</blockquote>
               {openEvidence && (
                 <button
                   type="button"
                   className="link small"
                   onClick={() =>
-                    openEvidence({
-                      doanId: e.doan_id,
-                      start: e.ky_tu_bat_dau,
-                      end: e.ky_tu_ket_thuc,
-                      quote: e.trich_dan,
-                    })
+                    openEvidence({ doanId: quote.doanId, start: quote.start, end: quote.end })
                   }
                 >
                   Xem trong hợp đồng
@@ -412,12 +560,30 @@ function CheckFacts({ criterion, title }: { criterion: CriterionResult; title: s
           ))}
         </dd>
       </div>
+      {fix && (
+        <div>
+          <dt>Gợi ý sửa</dt>
+          <dd>{fix}</dd>
+        </div>
+      )}
     </dl>
   );
 }
 
+/** A quote that stops in the middle of a sentence says so. */
+const whole = (text: string) => (/[.;:!?…)”"]$/.test(text) ? text : `${text}…`);
+
 /** `asked`: what the rule asks, already written above, so an action does not repeat it. */
-function WhatToDo({ risks, asked = [] }: { risks: RiskResult[]; asked?: string[] }) {
+function WhatToDo({
+  risks,
+  asked = [],
+  writtenOnly,
+}: {
+  risks: RiskResult[];
+  asked?: string[];
+  /** Risks whose check already shows a fix: only a lawyer's own advice is added for them. */
+  writtenOnly?: Set<string>;
+}) {
   const index = useReportIndex();
   const presentation = useReportPresentation();
   const editOf = useLawyerEdit();
@@ -428,9 +594,11 @@ function WhatToDo({ risks, asked = [] }: { risks: RiskResult[]; asked?: string[]
         .map((k) => {
           const written = editOf("khuyen_nghi_danh_gia", k.khuyen_nghi_ca_id)?.noi_dung;
           if (written) return written;
+          if (writtenOnly?.has(k.ket_qua_rui_ro_id)) return "";
           const text = presentation?.recommendations[k.khuyen_nghi_ca_id]?.text ?? k.noi_dung;
           return withoutRepeat(recommendedAction(k.loai_hanh_dong, text), asked);
-        }),
+        })
+        .filter(Boolean),
     ),
   ];
   if (!actions.length) return null;

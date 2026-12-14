@@ -103,6 +103,7 @@ export function OverviewSection({ report }: { report: FinalReport }) {
                       <RiskCard
                         key={r.ket_qua_rui_ro_id}
                         risk={r}
+                        nested={!!point.requirement}
                         recommendations={index.recommendationsByRisk.get(r.ket_qua_rui_ro_id) ?? []}
                       />
                     ))}

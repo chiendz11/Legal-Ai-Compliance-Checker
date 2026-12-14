@@ -10,6 +10,7 @@
 import type {
   ApplicableRequirement,
   CriterionResult,
+  ReportContent,
   RequirementResult,
 } from "../../shared/api/client";
 import { fieldLabel } from "../../shared/fieldLabels";
@@ -212,6 +213,9 @@ export function explainApplicable(a: ApplicableRequirement): Explanation {
 }
 
 const AI_NOT_CALLED = "NO_LLM_CALL";
+// The AI read the clause and left no usable reason: say what happens next, not only that it failed.
+const NOT_CONCLUDED =
+  "AI đã đọc hợp đồng nhưng chưa đủ căn cứ để kết luận; cần luật sư xem điều khoản liên quan.";
 // C07 keeps this name when the provider gave no usable answer; its reason says what happened.
 const AI_NO_ANSWER = "UNAVAILABLE_PROVIDER_MODEL";
 
@@ -248,7 +252,11 @@ export function explainRequirement(
   if (requirement.status !== "INSUFFICIENT")
     return {
       cause: "DONE",
-      text: `${label("requirement", requirement.status).text} (${concludedCount(requirement)}/${requirement.so_tieu_chi_ap_dung} điểm kiểm tra có kết luận).`,
+      // "1/1" says nothing; the count matters only when some checks have no conclusion yet.
+      text:
+        concludedCount(requirement) === requirement.so_tieu_chi_ap_dung
+          ? `${label("requirement", requirement.status).text}.`
+          : `${label("requirement", requirement.status).text} (${concludedCount(requirement)}/${requirement.so_tieu_chi_ap_dung} điểm kiểm tra có kết luận).`,
     };
   if (applicable && applicable.applicability_status !== "CONFIRMED") {
     const why = explainApplicable(applicable);
@@ -261,7 +269,7 @@ export function explainRequirement(
   if (read)
     return {
       cause: "AI_PENDING",
-      text: explainCriterion(read) ?? "AI đã đọc hợp đồng nhưng chưa kết luận được.",
+      text: explainCriterion(read) ?? NOT_CONCLUDED,
     };
   if (criteria.some(aiFailed))
     return { cause: "AI_FAILED", text: "Không gọi được AI nên chưa kiểm tra quy định này." };
@@ -310,6 +318,9 @@ export function exclusionText(reason: string | null | undefined): string {
 const ENGINE_TRACE =
   /Cannot accept a finding|Unresolved gate|Provider uncertainty|Requirement applicability|Criterion (?:local_applicability|requires)|^(?:INSUFFICIENT|UNKNOWN):|\b[a-z]+_[a-z_]+=/;
 
+// The start of state_form.MESSAGE in the backend.
+const STATE_FORM = /Câu này giữ nguyên theo hợp đồng mẫu của Nhà nước/;
+
 /**
  * One Vietnamese sentence for a stored machine explanation (criterion result, review card).
  * Text a person or the AI wrote in Vietnamese is kept; engine traces are translated by their
@@ -323,6 +334,10 @@ export function readableReason(text: string | null | undefined): string | null {
   if (!ENGINE_TRACE.test(raw)) return stripEngineMarks(raw);
   const disagreement = raw.match(/Hai lần hỏi AI[^;]*/);
   if (disagreement) return disagreement[0].trim();
+  if (STATE_FORM.test(raw))
+    return `Câu này giữ nguyên theo hợp đồng mẫu của Nhà nước (Mẫu Ia, Nghị định 96/2024/NĐ-CP) nên không kết luận là ${
+      raw.includes("là thiếu điều khoản") ? "thiếu điều khoản" : "vi phạm"
+    }.`;
   const measured = raw.match(/\[BACKEND_LANGUAGE_CHECK\]\s*([^;]+)/);
   if (measured?.[1]) return measured[1].trim();
   if (/applicability\/scope\/version is not confirmed/i.test(raw))
@@ -340,6 +355,9 @@ export function readableReason(text: string | null | undefined): string | null {
     return "Đoạn hợp đồng liên quan còn chỗ trống chưa điền (bản mẫu), nên chưa kết luận.";
   if (/QUOTE_(?:OFFSET_)?MISMATCH|AMBIGUOUS_QUOTE/.test(raw))
     return "AI đưa trích dẫn không khớp nguyên văn hợp đồng nên kết luận bị loại.";
+  // What the contract still lacks, in the AI's own short words; its reasoning stays in the trace.
+  const open = raw.match(/Cần làm rõ: ([^;]+)/);
+  if (open?.[1]) return `Cần làm rõ: ${stripEngineMarks(open[1].trim())}`;
   const ai = raw.match(/Semantic predicate has not been reviewed( \(AI proposed \w+\))?:\s*([^;]+)/);
   // An AI that did conclude is shown apart as a suggestion; here only why it was not accepted.
   if (ai?.[2] && !ai[1]) {
@@ -347,7 +365,7 @@ export function readableReason(text: string | null | undefined): string | null {
     const why = ai[2].trim().split(/(?<=[.!?])\s+(?=\p{Lu})/u).filter((s) => plain(s)).join(" ");
     return why
       ? `AI chưa kết luận được: ${why.replace(/\.?$/, ".")}`
-      : "AI đã đọc hợp đồng nhưng chưa kết luận được.";
+      : NOT_CONCLUDED;
   }
   if (/AI còn liệt kê điều kiện chưa rõ/.test(raw))
     return "AI còn nêu điều kiện chưa rõ nên chưa kết luận.";
@@ -396,4 +414,27 @@ export function aiUsage(criteria: CriterionResult[]) {
   const failed = criteria.filter(aiFailed).length;
   // Mostly failed = the contract was not read, so the report has no conclusion to give.
   return { total: criteria.length, called, failed, broken: failed > called };
+}
+
+export const SCAN_INCOMPLETE =
+  "Bước đọc toàn văn chưa hoàn tất trong lần phân tích này, nên một số quy định chưa được AI xem. Nên phân tích lại.";
+
+/** The whole-contract scan stopped early (wording.py scan_incomplete). */
+export function scanIncomplete(content: ReportContent): boolean {
+  const notes = (content.audit as { diagnostics?: unknown }).diagnostics;
+  return (
+    Array.isArray(notes) &&
+    notes.some((d) => (d as { step?: unknown } | null)?.step === "FULL_DOCUMENT_REVIEW")
+  );
+}
+
+/** The AI did not read the clauses: nothing here to rely on, or to send to a lawyer. */
+export function notRead(content: ReportContent): boolean {
+  const results = content.compliance.requirement_results;
+  const { called, broken } = aiUsage(content.compliance.criterion_results);
+  const open = ["INSUFFICIENT", "OUTSIDE_REVIEW_SCOPE", "NOT_TRIGGERED"];
+  return (
+    results.length === 0 ||
+    ((broken || called === 0) && results.every((r) => open.includes(requirementDisplayStatus(r))))
+  );
 }

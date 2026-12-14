@@ -135,7 +135,7 @@ def test_every_rendered_export_ends_with_the_verification_stamp():
     rows = blocks[-1][2]
     assert ["SHA-256 báo cáo", "b" * 64] in rows and ["Mã bản rà soát", "r1-abc"] in rows
     assert ["Rà soát", "Chưa rà soát"] in rows
-    assert ["Xuất lúc", "03/11/2026 00:00 (UTC)"] in rows
+    assert ["Xuất lúc", "03/11/2026 07:00 (giờ Việt Nam)"] in rows
     assert ["Phát hành bởi", "chưa có"] in rows
 
 

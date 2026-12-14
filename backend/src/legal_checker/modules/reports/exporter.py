@@ -43,6 +43,10 @@ from legal_checker.modules.reports.wording import (
 )
 from legal_checker.shared.contracts.report import FinalReport
 
+# Raised when the wording or layout of the files changes, so a file rendered before is not
+# served again for the same report.
+LAYOUT = "3"
+
 MEDIA_TYPES = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

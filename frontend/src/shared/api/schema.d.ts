@@ -1373,6 +1373,8 @@ export interface components {
             kind: "DOCUMENT" | "ARTICLE" | "REQUIREMENT_VERSION" | "UNKNOWN";
             /** Title */
             title: string;
+            /** Label */
+            label?: string | null;
             /** Number */
             number?: string | null;
             /** Excerpt */
@@ -2326,6 +2328,8 @@ export interface components {
             kind: "DOCUMENT" | "ARTICLE" | "REQUIREMENT_VERSION" | "UNKNOWN";
             /** Title */
             title: string;
+            /** Label */
+            label?: string | null;
             /** Number */
             number?: string | null;
             /** Excerpt */

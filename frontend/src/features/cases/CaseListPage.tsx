@@ -51,8 +51,8 @@ export function CaseListPage() {
   // Each run may call the paid AI provider many times, so a click asks once first.
   const run = (caId: string, title: string, again: boolean) => {
     const ask = again
-      ? `Phân tích lại “${title}”?\n\nLần chạy mới thay kết quả hiện tại và có thể tốn phí gọi AI (tới vài chục lượt). Báo cáo cũ vẫn được giữ.`
-      : `Bắt đầu phân tích “${title}”?\n\nViệc phân tích có thể tốn phí gọi AI (tới vài chục lượt).`;
+      ? `Phân tích lại “${title}”?\n\nLần chạy mới thay kết quả hiện tại và có thể tốn phí gọi AI (tới vài trăm lượt). Báo cáo cũ vẫn được giữ.`
+      : `Bắt đầu phân tích “${title}”?\n\nViệc phân tích có thể tốn phí gọi AI (tới vài trăm lượt).`;
     if (!window.confirm(ask)) return;
     startRun.mutate(caId, {
       onSuccess: (accepted) => navigate(`/cases/${caId}/runs/${accepted.context.run_id}`),
@@ -176,7 +176,7 @@ export function CaseListPage() {
                         onClick={() => run(c.ca_id, title, Boolean(item.latest_run_id))}
                         title="Phân tích lại hợp đồng này với dữ liệu và cấu hình hiện tại"
                       >
-                        {starting ? "Đang bắt đầu…" : item.latest_run_id ? "Chạy lại" : "Phân tích"}
+                        {starting ? "Đang bắt đầu…" : item.latest_run_id ? "Phân tích lại" : "Phân tích"}
                       </button>
                       )}
                     </div>

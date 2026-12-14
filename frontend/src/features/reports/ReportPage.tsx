@@ -17,7 +17,7 @@ import { PdfViewer, type PdfTarget } from "../assessments/evidence/PdfViewer";
 import { ProfileSection } from "../assessments/profile/ProfileSection";
 import { ClientReviewPanel, LawyerRequestPanel, useOfficialReportId } from "../review/PortalPanels";
 import { ReviewWorkbench } from "../review/ReviewWorkbench";
-import { viDate } from "./explain";
+import { notRead, viDate } from "./explain";
 import { LegalBasisContext } from "./legalBasis";
 import { LegalDrawerProvider } from "./LegalDrawer";
 import { focusDomId, PickedContext, TABS, type TabId, useReportNav } from "./nav";
@@ -446,7 +446,7 @@ function ReportBody({ record, report }: { record: ReportRecord; report: ReportRe
   const client = useWorkspaceMode() === "client";
   // Clients always read the plain-language report; the technical views are the office's.
   const simple = useViewMode() === "simple" || client;
-  const status = client ? <ClientReviewPanel record={record} /> : null;
+  const status = client ? <ClientReviewPanel record={record} unread={notRead(content)} /> : null;
   // The conclusion comes first, except on a draft a lawyer's official report has replaced.
   const replaced = useOfficialReportId(record, client) !== null;
   return (
@@ -508,7 +508,7 @@ function ReportHeader({ record }: { record: ReportRecord }) {
   return (
     <header className="report-header">
       <p className="crumbs">
-        {client ? <Link to="/">Hợp đồng của tôi</Link> : <Link to="/cases">Hợp đồng</Link>} / Báo cáo
+        {client ? <Link to="/">Hợp đồng của tôi</Link> : <Link to="/cases">Danh sách hợp đồng</Link>} / Báo cáo
       </p>
       <h1>{name}</h1>
       <div className="header-meta">

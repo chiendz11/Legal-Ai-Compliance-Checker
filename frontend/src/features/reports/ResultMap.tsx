@@ -10,7 +10,7 @@ import {
   countBuckets,
   useBuckets,
 } from "./buckets";
-import { checksWholeContract, openQuestion } from "./explain";
+import { checksWholeContract, notRead, openQuestion } from "./explain";
 import { focusDomId, useFramed, useReportNav } from "./nav";
 import { useLawyerEdit } from "./reviewed";
 import {
@@ -91,7 +91,7 @@ export function ResultBar({
     contract: questions.length
       ? questions.join("; ").replace(/^./, (c) => c.toUpperCase())
       : "Không thấy điều khoản liên quan",
-    open: "Lý do ghi ở từng quy định",
+    open: notRead(content) ? "AI chưa đọc điều khoản" : "Lý do ghi ở từng quy định",
     reviewer: "AI chưa đủ căn cứ để kết luận",
     system: "Không phải lỗi của hợp đồng",
   };

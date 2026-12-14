@@ -7,7 +7,7 @@ tests/unit/test_report_wording.py fails when a label table and its web counterpa
 """
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from legal_checker.modules.reports.assessment_status import (
@@ -247,16 +247,20 @@ def vi_date(value: Any) -> str:
     return "/".join(reversed(match.groups())) if match else str(value)
 
 
+_VIETNAM = timezone(timedelta(hours=7))
+
+
 def vi_time(value: Any) -> str:
-    """An ISO timestamp with its time zone kept: 03/11/2026 08:30 (UTC)."""
+    """An ISO timestamp on the reader's clock: 03/11/2026 15:30 (giờ Việt Nam)."""
     if value is None:
         return NO_DATA
     try:
         moment = datetime.fromisoformat(str(value))
     except ValueError:
         return str(value)
-    zone = moment.tzname()
-    return moment.strftime("%d/%m/%Y %H:%M") + (f" ({zone})" if zone else "")
+    if moment.tzinfo is None:  # no zone recorded: shown as written
+        return moment.strftime("%d/%m/%Y %H:%M")
+    return moment.astimezone(_VIETNAM).strftime("%d/%m/%Y %H:%M") + " (giờ Việt Nam)"
 
 
 def _humanise(code: str) -> str:
@@ -332,6 +336,9 @@ _BORROWED_WORDS = {
     "gate": "điều kiện",
     "PRESENT": "có",
     "ABSENT": "không có",
+    "evidence": "đoạn trích",
+    "interpretation_notes": "ghi chú áp dụng",
+    "placeholder": "ô trống",
 }
 _BORROWED = re.compile(r"\b(?:" + "|".join(_BORROWED_WORDS) + r")\b")
 
@@ -362,6 +369,124 @@ def _plain_words(text: str) -> str:
     return _BORROWED.sub(lambda m: _BORROWED_WORDS[m.group()], text)
 
 
+# Names of the engine's own risk signals ("PAYMENT_GCN_CONFLICT").
+_SIGNAL_CODE = r"[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+"
+# "…, phù hợp tín hiệu A_B/C_D và trái giới hạn" -> "…, trái giới hạn".
+_SIGNAL_ASIDE = re.compile(
+    r",?\s*(?:phù hợp|khớp)(?: với)?(?: các)? (?:tín hiệu|dấu hiệu)(?: rủi ro)?\s+"
+    rf"{_SIGNAL_CODE}(?:\s*[/,]\s*{_SIGNAL_CODE})*(\s+và(?=\s))?"
+)
+# A clause in which the AI only reports on its own inputs, or says something else changes nothing.
+_ASIDE = re.compile(
+    r"fact[ _]?sheet|risk[ _]signal|interpretation_notes|placeholder"
+    r"|(?:ô trống|chỗ trống|tín hiệu|dấu hiệu|rủi ro|mâu thuẫn|dữ kiện)[^.;]*"
+    r"không (?:liên quan|làm (?:thay )?đổi|ảnh hưởng)"
+    r"|không (?:thấy|có) mâu thuẫn|xác nhận điểm này|phù hợp với trích dẫn"
+    r"|^(?:tín hiệu|dấu hiệu)[^.;]*(?:củng cố|hỗ trợ đối chiếu)"
+    r"|^phạm vi (?:áp dụng|tiêu dùng)[^,;]*(?:phù hợp|khớp)$",
+    re.I,
+)
+_ENGINE_WORDS = re.compile(
+    r"\b(?:finding|gate|requirement|criterion|VIOLATED|MISSING|UNKNOWN|HIGH|MEDIUM|LOW"
+    r"|quy_tac\w*|TC_[A-Z0-9_]+)\b"
+)
+# The reader's word for a working term (plainText.ts keeps the same list).
+_READER_WORDS = [
+    (re.compile(rf"\s*\b{_SIGNAL_CODE}\b"), ""),
+    (re.compile(r"\b(?:document[ _])?fact[ _]?sheet\b", re.I), "thông tin trích từ hợp đồng"),
+    (re.compile(r"\b(?:document[ _])?risk[ _]signals?\b", re.I), "dấu hiệu rủi ro"),
+    (re.compile(r"\binterpretation_notes\b"), "ghi chú áp dụng"),
+    (re.compile(r"\bplaceholder\b", re.I), "ô trống"),
+    (re.compile(r"\bscope\b", re.I), "phạm vi"),
+    (re.compile(r"\btín hiệu\b"), "dấu hiệu"),
+    (re.compile(r"\bTín hiệu\b"), "Dấu hiệu"),
+    (re.compile(r"\bGCN\b"), "Giấy chứng nhận"),
+    (re.compile(r"\bVND\b"), "đồng"),
+]
+# The AI's words for the rule it was given; in its own advice they keep their everyday sense.
+_RULE_WORDS = [
+    (re.compile(r"\bmệnh đề\b"), "nội dung"),
+    (re.compile(r"\bMệnh đề\b"), "Nội dung"),
+    (re.compile(r"\btiêu chí\b"), "quy định"),
+    (re.compile(r"\bTiêu chí\b"), "Quy định"),
+]
+
+
+def reader_words(text: str, rule: bool = True) -> str:
+    for term, word in _READER_WORDS + (_RULE_WORDS if rule else []):
+        text = term.sub(word, text)
+    return text
+
+
+def _tidy(note: str) -> str:
+    """Chunk labels (D16) and "batch" mean nothing to a reader."""
+    note = re.sub(r"\s+(?:tại|ở|trong|theo)\s+D\d+(?!\w)", "", note)
+    note = re.sub(r"\bD\d+(?!\w)", "một đoạn hợp đồng", note)
+    return re.sub(
+        r"\b(b)atch\b(?: này\b)?",
+        lambda m: "Phần này" if m[1] == "B" else "phần này",
+        note,
+        flags=re.IGNORECASE,
+    )
+
+
+def _readable(text: str) -> bool:
+    return bool(text and _VIETNAMESE.search(text) and not _ENGINE_WORDS.search(text))
+
+
+# The AI ends the explanation of a violated check with one sentence on how to fix the clause
+# (llm_observations.INSTRUCTIONS); a contract read in parts joins its notes with ".; ".
+_FIX = re.compile(r"\s*Gợi ý sửa:\s*(.*?)(?=\.;\s|;\s+(?:Batch|Chunk|Các chunk)\b|$)", re.S)
+
+
+def reader_fix(text: str | None) -> str | None:
+    """How the AI proposes to fix the clause, apart from what it found (plainText.ts readerFix)."""
+    found = _FIX.search(strip_engine_marks(text or ""))
+    fix = reader_words(_tidy(found[1]), rule=False).strip().rstrip(".") if found else ""
+    return f"{fix[0].upper()}{fix[1:]}." if _readable(fix) else None
+
+
+def reader_note(text: str | None) -> str | None:
+    """What the contract says about one check, for a reader who is not a lawyer.
+
+    The stored explanation without the clauses about the AI's own inputs and without its working
+    terms. A contract read in parts leaves one note per part, joined by ".; "; the first one
+    states the finding. None when nothing readable is left (plainText.ts readerNote).
+    """
+    stated = _FIX.sub("", strip_engine_marks(text or ""))
+    parts = re.split(r"\.;\s+|;\s+(?=(?:Batch|Chunk|Các chunk)\b)", stated)
+    note = next((p for p in parts if _readable(p) and not _ENGINE_TRACE.search(p)), None)
+    if not note:
+        return None
+    said = re.sub(r"\s*theo interpretation_notes\b", "", _tidy(note), flags=re.I)
+    said = _SIGNAL_ASIDE.sub(lambda m: "," if m[1] else "", said)
+    sentences: list[str] = []
+    pieces = re.split(r"(?<=[.!?])\s+", said)
+    joined: list[str] = []
+    for piece in pieces:  # a sentence starts with a capital letter
+        if joined and not piece[:1].isupper():
+            joined[-1] += " " + piece
+        else:
+            joined.append(piece)
+    for sentence in joined:
+        kept: list[str] = []
+        dropped = False
+        for clause in re.split(r";\s+", sentence.rstrip(". \n")):
+            # A short clause after a dropped one has lost its subject.
+            orphan = dropped and clause[:1].islower() and len(clause.split()) <= 6
+            if _ASIDE.search(clause) or orphan:
+                dropped = True
+            else:
+                dropped = False
+                kept.append(clause)
+        line = reader_words("; ".join(kept)).strip()
+        if not sentences:  # the sentence "Tuy nhiên" answered may have been about the AI's inputs
+            line = re.sub(r"^Tuy nhiên,\s*", "", line)
+        if _readable(line):
+            sentences.append(line[0].upper() + line[1:] + ".")
+    return " ".join(sentences[:3]) or None
+
+
 def first_note(text: str | None) -> str | None:
     """The note that states a finding, for a reader who needs one sentence; None if English."""
     notes = _notes(text or "")
@@ -378,18 +503,13 @@ def _notes(text: str) -> list[str]:
     for part in re.split(r";\s+", strip_engine_marks(text)):
         if _ENGINE_TRACE.search(part):
             continue
-        note = re.sub(r"\s+(?:tại|ở|trong|theo)\s+D\d+(?!\w)", "", part)
-        note = re.sub(r"\bD\d+(?!\w)", "một đoạn hợp đồng", note)
         note = re.sub(
-            r"\b(b)atch\b(?: này\b)?",
-            lambda m: "Phần này" if m[1] == "B" else "phần này",
-            note,
-            flags=re.IGNORECASE,
+            r"\b(?:document[ _])?fact[ _]sheet\b",
+            "thông tin trích từ hợp đồng",
+            _tidy(part),
+            flags=re.I,
         )
-        note = re.sub(
-            r"\b(?:document[ _])?fact[ _]sheet\b", "thông tin trích từ hợp đồng", note, flags=re.I
-        )
-        note = re.sub(r"\brisk signal\b", "tín hiệu rủi ro", note, flags=re.I)
+        note = re.sub(r"\b(?:document[ _])?risk[ _]signals?\b", "tín hiệu rủi ro", note, flags=re.I)
         note = _plain_words(note).strip()
         if len(note) > 1:
             note = note[0].upper() + note[1:]
@@ -414,10 +534,17 @@ def _exclusion_reason(raw: str) -> str:
     return reading_notes(raw) if _VIETNAMESE.search(raw) else "Không áp dụng cho hợp đồng này."
 
 
+# The start of compliance.state_form.MESSAGE.
+_STATE_FORM = "Câu này giữ nguyên theo hợp đồng mẫu của Nhà nước"
+
+
 def _unknown_reason(raw: str) -> str:
     """Why a check has no conclusion: the first, most basic cause in the stored trace."""
     if disagreement := re.search(r"Hai lần hỏi AI[^;]*", raw):
         return _plain_words(disagreement.group().strip())
+    if _STATE_FORM in raw:
+        what = "thiếu điều khoản" if "là thiếu điều khoản" in raw else "vi phạm"
+        return f"{_STATE_FORM} (Mẫu Ia, Nghị định 96/2024/NĐ-CP) nên không kết luận là {what}."
     if re.search(r"applicability/scope/version is not confirmed", raw, re.I):
         return "Chưa xác nhận được quy định này áp dụng cho hợp đồng."
     if re.search(r"offline|NO_LLM_CALL", raw, re.I):
@@ -438,6 +565,8 @@ def _unknown_reason(raw: str) -> str:
         return "Đoạn hợp đồng liên quan còn chỗ trống chưa điền nên chưa kết luận."
     if re.search(r"QUOTE_(?:OFFSET_)?MISMATCH|AMBIGUOUS_QUOTE", raw):
         return "AI đưa trích dẫn không khớp nguyên văn hợp đồng nên kết luận bị loại."
+    if open_points := re.search(r"Cần làm rõ: ([^;]+)", raw):
+        return f"Cần làm rõ: {reading_notes(open_points.group(1))}"
     reviewed = re.search(
         r"Semantic predicate has not been reviewed( \(AI proposed \w+\))?:\s*(.+)", raw, re.S
     )
@@ -455,6 +584,8 @@ def _unknown_reason(raw: str) -> str:
 
 def _ai_suggestion(raw: str) -> str | None:
     """What the AI proposed but the backend did not accept: a hint, labelled as one."""
+    if _STATE_FORM in raw:
+        return None
     found = re.search(r"\(AI proposed (SATISFIED|VIOLATED|MISSING)\):\s*([^;]+)", raw) or re.search(
         r"AI suggestion \(not accepted\): (SATISFIED|VIOLATED|MISSING) \| (.+)$", raw
     )
@@ -574,6 +705,27 @@ def ai_broken(criteria: list[Any]) -> bool:
         not re.match(r"NO_LLM|BACKEND_|UNAVAILABLE_", c.model_version or "") for c in criteria
     )
     return failed > read
+
+
+def ai_unused(criteria: list[Any]) -> bool:
+    """No criterion was read by the AI (explain.ts notRead)."""
+    return bool(criteria) and all(
+        re.match(r"NO_LLM|BACKEND_|UNAVAILABLE_", c.model_version or "") for c in criteria
+    )
+
+
+SCAN_INCOMPLETE = (
+    "Bước đọc toàn văn chưa hoàn tất trong lần phân tích này, nên một số quy định chưa được AI "
+    "xem. Nên phân tích lại."
+)
+
+
+def scan_incomplete(audit: Any) -> bool:
+    """The whole-contract scan stopped early (explain.ts scanIncomplete)."""
+    return any(
+        isinstance(d, dict) and d.get("step") == "FULL_DOCUMENT_REVIEW"
+        for d in (audit or {}).get("diagnostics") or []
+    )
 
 
 def who_can_settle(applicable: Any, criteria: list[Any]) -> tuple[str, list[str]]:

@@ -232,6 +232,12 @@ class AssessmentService:
         report = stored.report
         if report.report_status == "PUBLISHED":
             raise ConflictError("This report version is already published")
+        if not report.report_json.compliance.requirement_results:
+            # A run that concluded nothing gives a client nothing to rely on.
+            raise ReviewRequired(
+                "Báo cáo chưa có kết luận nào nên chưa phát hành được; hãy phân tích lại hợp đồng",
+                [],
+            )
         state = self.review_state(report.ca_id, stored.run_id)
         if expected_review_revision != state.revision or stored.review_revision != state.revision:
             raise ReviewRequired(

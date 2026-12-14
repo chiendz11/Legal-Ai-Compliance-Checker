@@ -123,7 +123,9 @@ export function TopicsSection({ content }: { content: ReportContent }) {
     ...STATUS_ORDER.map((code) => [code, label("requirement", code).text] as const),
   ]
     .map(([code, text]) => ({ code, text, n: results.filter((r) => matches(r, code)).length }))
-    .filter(({ code, n }) => n > 0 || code === null);
+    .filter(({ code, n }) => n > 0 || code === null)
+    // "Cần xem lại" already counts these two; they show only when a link asked for one of them.
+    .filter(({ code }) => (code !== "NON_COMPLIANT" && code !== "PARTIAL") || code === status);
   // Requirements in scope without a stored result must show as "not run", never as compliant.
   const withoutResult = content.applicable_legal_scope.filter(
     (a) =>
@@ -394,7 +396,7 @@ function CriterionCard({ criterion }: { criterion: CriterionResult }) {
         <p key={e.bang_chung_id} className="small">
           <span title={e.bang_chung_id}>
             {e.bang_chung_id.startsWith("DOCREVIEW_")
-              ? "Biên bản máy rà soát toàn văn hợp đồng"
+              ? "AI đã đọc toàn bộ hợp đồng"
               : e.bang_chung_id.startsWith("SYNTHETIC_")
                 ? "Chứng từ giả lập"
                 : "Chứng từ bên ngoài hợp đồng"}

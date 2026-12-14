@@ -52,7 +52,7 @@ export function useRunStatus(caId: string, runId: string) {
     return () => source.close();
   }, [caId, runId, client, queryKey]);
 
-  return useQuery({
+  const status = useQuery({
     queryKey,
     queryFn: async () =>
       unwrap(
@@ -63,6 +63,12 @@ export function useRunStatus(caId: string, runId: string) {
     refetchInterval: (query) =>
       !live && ACTIVE.has(query.state.data?.status ?? "QUEUED") ? 1500 : false,
   });
+  // The history list says "Đang phân tích" until it is read again.
+  const ended = status.data ? !ACTIVE.has(status.data.status) : false;
+  useEffect(() => {
+    if (ended) void client.invalidateQueries({ queryKey: ["cases"] });
+  }, [ended, client]);
+  return status;
 }
 
 export function useHealth() {

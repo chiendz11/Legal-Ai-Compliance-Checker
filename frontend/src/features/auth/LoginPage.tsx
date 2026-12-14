@@ -68,6 +68,13 @@ export function LoginPage() {
   return (
     <div className="login-page">
       <div className="login-card">
+        <header className="login-intro">
+          <b>Kiểm tra hợp đồng mua bán căn hộ</b>
+          <span>
+            Tải hợp đồng lên, AI chỉ ra điều khoản chưa đúng quy định pháp luật. Bạn có thể gửi
+            luật sư thẩm định kết quả.
+          </span>
+        </header>
         <h1>{action}</h1>
         {authError && (
           <Notice tone="bad">{AUTH_ERRORS[authError] ?? "Không đăng nhập được. Thử lại."}</Notice>
@@ -129,6 +136,9 @@ export function LoginPage() {
             {login.isPending ? "Đang xử lý…" : action}
           </button>
         </form>
+        {!registering && (
+          <p className="login-note">Quên mật khẩu? Liên hệ văn phòng để được cấp lại.</p>
+        )}
         {canRegister && (
           <p className="login-switch">
             {registering ? "Đã có tài khoản?" : "Chưa có tài khoản?"}{" "}
@@ -137,6 +147,9 @@ export function LoginPage() {
             </button>
           </p>
         )}
+        <p className="login-note">
+          Kết quả do AI phân tích, chỉ để tham khảo; không thay thế ý kiến của luật sư.
+        </p>
       </div>
     </div>
   );

@@ -18,6 +18,7 @@ from legal_checker.api.v1.schemas import (
 )
 from legal_checker.core.security import Actor
 from legal_checker.modules.reports.exporter import (
+    LAYOUT,
     MEDIA_TYPES,
     ExportUnavailable,
     export_report,
@@ -129,7 +130,7 @@ def export(
     export_store = services.report_exports or LocalReportExportStorage(
         services.settings.report_export_dir
     )
-    revision = stored.review_revision
+    revision = stored.review_revision if format == "json" else f"{stored.review_revision}-l{LAYOUT}"
     if cover:  # the file name and the lawyer's note can change without a new revision
         revision += f"{suffix}-{hashlib.sha256(repr(cover).encode()).hexdigest()[:12]}"
     cached = export_store.get(bao_cao_id, revision, format)

@@ -16,6 +16,7 @@ from legal_checker.modules.reports.document import (
     STAMP_ROWS,
     Document,
     add_banners,
+    distinct_quotes,
     quotes,
     snapshot_text,
     stamp_value,
@@ -59,6 +60,7 @@ class Point:
 
     requirement: Any
     criteria: list[Any] = field(default_factory=list)
+    severity: str | None = None  # the highest level among the risks found here
 
 
 class _Edits:
@@ -99,7 +101,17 @@ def attention_points(content: Any) -> tuple[list[Point], list[Any]]:
         point = points.setdefault(key, Point(requirements.get(key)))
         if criterion not in point.criteria:
             point.criteria.append(criterion)
-    return list(points.values()), loose
+        if _rank(risk.severity) < _rank(point.severity):
+            point.severity = risk.severity
+    # Most serious first; points of one level keep their order (attention.ts sorts the same way).
+    return sorted(points.values(), key=lambda p: _rank(p.severity)), loose
+
+
+_SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+
+
+def _rank(severity: str | None) -> int:
+    return _SEVERITIES.index(severity) if severity in _SEVERITIES else len(_SEVERITIES)
 
 
 def summary_document(
@@ -188,6 +200,12 @@ class _Summary:
                 + "Sửa trong hợp đồng (đã ký thì sửa bằng phụ lục), rồi tải bản mới lên để kiểm "
                 "tra lại.",
             )
+        elif not ok and wording.ai_unused(self.content.compliance.criterion_results):
+            headline, text = (
+                "AI chưa đọc điều khoản của hợp đồng này",
+                "Lần phân tích này chưa có kết luận nào. Hãy phân tích lại; nếu vẫn vậy, liên hệ "
+                "văn phòng.",
+            )
         elif broken:
             headline, text = (
                 "Phân tích chưa hoàn tất",
@@ -217,6 +235,8 @@ class _Summary:
                 "Không có quy định nào cần kết luận",
                 "Các quy định được xét đều không áp dụng cho hợp đồng này trong phạm vi đã chọn.",
             )
+        if self.results and not broken and wording.scan_incomplete(self.content.audit):
+            text = f"{text} {wording.SCAN_INCOMPLETE}"
         self.doc.heading(headline, 2)
         self.doc.paragraph(text)
         if self.results:
@@ -239,11 +259,16 @@ class _Summary:
             risks_of.setdefault(risk.source.ket_qua_tieu_chi_id or "", []).append(risk)
         for number, point in enumerate(self.points, 1):
             title = self._title_of(point)
-            bad = (point.requirement and point.requirement.status == "NON_COMPLIANT") or any(
-                c.finding == "VIOLATED" for c in point.criteria
+            # Content the contract leaves out is named as missing, not as a breach.
+            bad = any(c.finding == "VIOLATED" for c in point.criteria) or (
+                not point.criteria
+                and point.requirement
+                and point.requirement.status == "NON_COMPLIANT"
             )
             doc.heading(f"{number}. {title}", 3)
             doc.fact("Nhận định", "Có dấu hiệu trái quy định" if bad else "Thiếu nội dung")
+            if point.severity:
+                doc.fact("Ưu tiên xử lý", wording.label("severity", point.severity))
             if point.requirement:
                 self._lawyer_line("ket_qua_tuan_thu", point.requirement.tuan_thu_id)
             if not point.criteria:
@@ -252,8 +277,13 @@ class _Summary:
                     "đồng cụ thể; cần luật sư xem lại."
                 )
             said: set[str] = set()  # checks of one requirement often share a risk and a law
-            for criterion in point.criteria:
-                self._criterion(criterion, title, risks_of.get(criterion.ket_qua_id, []), said)
+            shown = distinct_quotes(
+                [quotes(c.evidence, about=self._note(c), limit=2) for c in point.criteria]
+            )
+            for criterion, rows in zip(point.criteria, shown, strict=True):
+                self._criterion(
+                    criterion, title, risks_of.get(criterion.ket_qua_id, []), said, rows
+                )
         for number, risk in enumerate(self.loose, len(self.points) + 1):
             doc.heading(f"{number}. {wording.risk_title(risk)}", 3)
             if note := wording.first_note(risk.giai_thich):
@@ -261,7 +291,19 @@ class _Summary:
             self._lawyer_line("ket_qua_rui_ro", risk.ket_qua_rui_ro_id)
             self._actions([risk])
 
-    def _criterion(self, criterion: Any, title: str, risks: list[Any], said: set[str]) -> None:
+    def _note(self, criterion: Any) -> str | None:
+        """What the contract says on this check, in the reader's words."""
+        view = self.views.criteria.get(criterion.ket_qua_id)
+        return wording.reader_note((view.explanation if view else None) or criterion.giai_thich)
+
+    def _criterion(
+        self,
+        criterion: Any,
+        title: str,
+        risks: list[Any],
+        said: set[str],
+        shown: list[tuple[str, str]],
+    ) -> None:
         doc = self.doc
 
         def once(name: str, text: str) -> None:
@@ -271,20 +313,25 @@ class _Summary:
 
         asks = _criterion_text(criterion)
         if asks and asks.strip() != title.strip():  # often the requirement has its check's name
-            doc.fact("Quy định yêu cầu", asks)
-        view = self.views.criteria.get(criterion.ket_qua_id)
+            doc.fact("Quy định yêu cầu", wording.reader_words(asks))
         written = self.edits.all.get(("ket_qua_tieu_chi", criterion.ket_qua_id), {})
-        explanation = (view.explanation if view else None) or criterion.giai_thich
         missing = "Hợp đồng thiếu nội dung mà quy định yêu cầu."
         status = f"{wording.criterion_status(criterion)}."
+        note = self._note(criterion)
         doc.fact(
             "Trong hợp đồng",
             written.get("giai_thich")
-            or wording.first_note(explanation)
+            or note
             or (missing if criterion.finding == "MISSING" else status),
         )
-        for quote, caption in quotes(criterion.evidence)[:2]:
+        for quote, caption in shown:
             doc.quote(quote, caption)
+        # The lawyer's own words replace the AI's, so its proposal goes with them.
+        fix = None
+        if criterion.finding == "VIOLATED" and not written.get("giai_thich"):
+            fix = wording.reader_fix(criterion.giai_thich)
+        if fix:
+            doc.fact("Gợi ý sửa", fix)
         self._lawyer_line("ket_qua_tieu_chi", criterion.ket_qua_id)
         found = [r for r in risks if r.risk_type != "VERIFICATION"]
         if why := next(filter(None, map(wording.risk_consequence, found)), None):
@@ -293,7 +340,8 @@ class _Summary:
             self._lawyer_line("ket_qua_rui_ro", risk.ket_qua_rui_ro_id)
         if criterion.legal_basis_ids:
             once("Căn cứ", "; ".join(self.names.laws(criterion.legal_basis_ids)))
-        self._actions(found or risks)
+        # A fix written for this clause says more than the catalogue's general advice.
+        self._actions(found or risks, written_only=bool(fix))
 
     def _citations(self) -> None:
         """Laws the contract names itself, apart from the applicable law (BRD 8.8, AC-11)."""
@@ -406,11 +454,11 @@ class _Summary:
         if values := self.edits.take(kind, target_id):
             self.doc.fact("Luật sư chỉnh sửa", _values(kind, values))
 
-    def _actions(self, risks: list[Any]) -> None:
-        for action in self._actions_for(risks):
+    def _actions(self, risks: list[Any], written_only: bool = False) -> None:
+        for action in self._actions_for(risks, written_only):
             self.doc.fact("Nên làm", action)
 
-    def _actions_for(self, risks: list[Any]) -> list[str]:
+    def _actions_for(self, risks: list[Any], written_only: bool = False) -> list[str]:
         ids = {r.ket_qua_rui_ro_id for r in risks}
         found = []
         for item in self.content.recommendations:
@@ -419,6 +467,8 @@ class _Summary:
             edited = self.edits.take("khuyen_nghi_danh_gia", item.khuyen_nghi_ca_id)
             if edited.get("noi_dung"):
                 found.append(f"{edited['noi_dung']} (luật sư chỉnh sửa)")
+                continue
+            if written_only:
                 continue
             text = self.views.recommendations[item.khuyen_nghi_ca_id].text
             found.append(wording.recommended_action(item.loai_hanh_dong, text))

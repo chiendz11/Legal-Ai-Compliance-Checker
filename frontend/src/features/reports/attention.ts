@@ -5,7 +5,7 @@ import type {
   RiskResult,
 } from "../../shared/api/client";
 import { requirementDisplayStatus } from "./assessmentStatus";
-import { aiUsage } from "./explain";
+import { SCAN_INCOMPLETE, aiUsage, notRead, scanIncomplete } from "./explain";
 import { type ReportIndex, requirementIdOf, useReportIndex, useRequirementGroup } from "./reportIndex";
 import { topicTitle } from "./topics";
 
@@ -69,14 +69,28 @@ export function attentionOf(content: ReportContent, index: ReportIndex): Attenti
     points.set(point.key, point);
   }
   const citationRisks = content.risks.citation;
+  // Most serious first; points of one level keep their order (summary.py sorts the same way).
+  const ordered = [...points.values()].sort((a, b) => severityRank(a) - severityRank(b));
   return {
-    points: [...points.values()],
+    points: ordered,
     looseRisks,
     citationRisks,
     total: points.size + looseRisks.length + citationRisks.length,
     anyViolation: unmet.some((r) => r.status === "NON_COMPLIANT"),
   };
 }
+
+const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+
+/** The highest level among the risks found at a point; null when none was rated. */
+export function severityOf(point: AttentionPoint): string | null {
+  return SEVERITIES.find((code) => point.risks.some((r) => r.severity === code)) ?? null;
+}
+
+const severityRank = (point: AttentionPoint) => {
+  const rank = SEVERITIES.indexOf(severityOf(point) ?? "");
+  return rank < 0 ? SEVERITIES.length : rank;
+};
 
 export type Conclusion = {
   attention: Attention;
@@ -133,6 +147,12 @@ export function useConclusion(content: ReportContent): Conclusion {
                   : "Từng điểm được nêu bên dưới."
             }`,
           }
+        : notRead(content) && !broken
+          ? {
+              tone: "warn",
+              title: "AI chưa đọc điều khoản của hợp đồng này",
+              text: "Lần phân tích này chưa có kết luận nào. Hãy phân tích lại; nếu vẫn vậy, liên hệ văn phòng.",
+            }
         : broken
           ? {
               tone: "warn",
@@ -164,6 +184,9 @@ export function useConclusion(content: ReportContent): Conclusion {
                 title: "Không có quy định nào cần kết luận",
                 text: "Các quy định được xét đều không áp dụng cho hợp đồng này trong phạm vi đã chọn.",
               };
+  // summary.py adds the same sentence to the short file.
+  if (results.length > 0 && !broken && scanIncomplete(content))
+    head.text = `${head.text} ${SCAN_INCOMPLETE}`;
   return {
     attention,
     ok,

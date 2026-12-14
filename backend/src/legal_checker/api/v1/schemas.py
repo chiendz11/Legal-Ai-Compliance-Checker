@@ -119,6 +119,7 @@ class LegalBasisItem(Model):
     id: str
     kind: Literal["DOCUMENT", "ARTICLE", "REQUIREMENT_VERSION", "UNKNOWN"]
     title: str
+    label: str | None = None  # the line it is cited by: "Điều 46, Luật Nhà ở 2023"
     number: str | None = None
     excerpt: str | None = None
     requirement_id: str | None = None

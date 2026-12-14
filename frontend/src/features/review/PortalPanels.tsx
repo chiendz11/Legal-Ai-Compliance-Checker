@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { apiErrorMessage, type ReportRecord, type ReviewRequestRecord } from "../../shared/api/client";
 import {
   useAcceptReviewRequest,
   useDeclineReviewRequest,
   useReviewRequest,
+  useStartRun,
   useSubmitReviewRequest,
 } from "../../shared/api/queries";
 import { Dialog } from "../../shared/components/Dialog";
@@ -50,12 +51,14 @@ export function useOfficialReportId(record: ReportRecord, enabled: boolean): str
  * Client side of the report, one block: where the file stands and the one thing to do next
  * (send to a lawyer, wait, or take the official result with the lawyer's note).
  */
-export function ClientReviewPanel({ record }: { record: ReportRecord }) {
+export function ClientReviewPanel({ record, unread = false }: { record: ReportRecord; unread?: boolean }) {
   const report = record.report;
   const caId = report.report_json.case.ca_id;
   const published = report.report_status === "PUBLISHED";
   const { data: request, error, isPending } = useReviewRequest(caId, !mockEnabled);
   const [open, setOpen] = useState(false);
+  const startRun = useStartRun();
+  const navigate = useNavigate();
   if (mockEnabled) return null;
   const status = request?.status;
   const waiting = status === "SUBMITTED" || status === "IN_REVIEW";
@@ -141,6 +144,30 @@ export function ClientReviewPanel({ record }: { record: ReportRecord }) {
               . Bạn có thể gửi lại sau hoặc liên hệ văn phòng.
             </Notice>
           )}
+          {unread ? (
+            <div className="review-status-row">
+              <div>
+                <h3>Chưa có kết quả để gửi luật sư</h3>
+                <p>Hãy phân tích lại hợp đồng. Tệp đã tải lên vẫn được giữ.</p>
+                {startRun.error && <Notice tone="bad">Chưa bắt đầu được. Vui lòng thử lại.</Notice>}
+              </div>
+              <div className="review-status-actions">
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={startRun.isPending}
+                  onClick={() =>
+                    startRun.mutate(caId, {
+                      onSuccess: (accepted) =>
+                        navigate(`/cases/${caId}/runs/${accepted.context.run_id}`),
+                    })
+                  }
+                >
+                  {startRun.isPending ? "Đang bắt đầu…" : "Phân tích lại"}
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="review-status-row">
             <div>
               <h3>Cần ý kiến pháp lý chính thức?</h3>
@@ -152,6 +179,7 @@ export function ClientReviewPanel({ record }: { record: ReportRecord }) {
               </button>
             </div>
           </div>
+          )}
         </>
       )}
       <SubmitDialog open={open} onClose={() => setOpen(false)} caId={caId} runId={record.run_id} />

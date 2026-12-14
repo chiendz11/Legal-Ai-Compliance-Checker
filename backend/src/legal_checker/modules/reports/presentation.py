@@ -33,20 +33,18 @@ def coverage_view(row):
         )
     else:
         labels = [
-            "Đã có đủ kết quả tiêu chí."
+            "Mọi điểm kiểm tra đã có kết quả."
             if finding is True
-            else "Còn thiếu kết quả tiêu chí."
+            else "Còn điểm kiểm tra chưa có kết quả."
             if finding is False
-            else "Báo cáo cũ chưa ghi riêng độ đầy đủ kết quả tiêu chí."
+            else "Báo cáo cũ chưa ghi mức đầy đủ của kết quả."
         ]
         labels.append(
-            "Đã xác nhận độ phủ bằng chứng toàn văn."
+            "AI đã đọc toàn bộ hợp đồng."
             if full_text is True
-            else (
-                "Chưa xác nhận độ phủ bằng chứng toàn văn; không đồng nghĩa thiếu kết quả tiêu chí."
-            )
+            else "AI chưa đọc hết hợp đồng cho quy định này; không có nghĩa là thiếu kết quả."
             if full_text is False
-            else "Chưa có thông tin riêng về độ phủ bằng chứng toàn văn."
+            else "Chưa có thông tin về việc đọc toàn bộ hợp đồng."
         )
         explanation = " ".join(labels)
     return CoverageView(

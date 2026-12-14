@@ -34,8 +34,8 @@ def test_partial_fulltext_coverage_is_not_missing_criterion_coverage():
     view = coverage_view(row)
     assert view.finding_complete is True
     assert view.full_text_complete is False
-    assert "Đã có đủ kết quả tiêu chí" in view.explanation
-    assert "không đồng nghĩa thiếu kết quả" in view.explanation
+    assert "Mọi điểm kiểm tra đã có kết quả" in view.explanation
+    assert "không có nghĩa là thiếu kết quả" in view.explanation
     assert row.model_dump() == before
     assert coverage_view(requirement()).finding_complete is None
 

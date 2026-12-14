@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from legal_checker.modules.reports import wording
+from legal_checker.modules.reports import legal_basis, wording
 from legal_checker.modules.reports.document import quotes
 from legal_checker.modules.reports.exporter import report_document
 from legal_checker.modules.reports.legal_basis import ReportNames
@@ -101,6 +101,11 @@ GATES = "; Criterion local_applicability is not MATCH; Unresolved gate: source_v
             "kết luận SATISFIED hoặc VIOLATED." + GATES,
             "AI chưa kết luận được: Chưa đủ căn cứ kết luận đáp ứng hoặc vi phạm.",
         ),
+        (
+            "Cannot accept a finding: Semantic predicate has not been reviewed: Giá đã ghi trong "
+            "phụ lục; Cần làm rõ: Chưa điền số tiền thuế giá trị gia tăng." + GATES,
+            "Cần làm rõ: Chưa điền số tiền thuế giá trị gia tăng.",
+        ),
         ("Numeric facts have not been verified", "Chưa kết luận được vì thiếu thông tin."),
     ],
 )
@@ -148,22 +153,94 @@ def test_advice_keeps_its_parts_without_the_repeated_list():
 
 def test_laws_are_named_once_and_unknown_ids_stay_visible():
     document = {"so_hieu": "91/2015/QH13", "ten_van_ban": "Bộ luật Dân sự"}
+    housing = {"so_hieu": "27/2023/QH15", "ten_van_ban": "Luật Nhà ở"}
+
+    def row(kind, title, source, **more):
+        row = {"kind": kind, "title": title, "document": source, **more}
+        return {**row, "label": legal_basis._label(row, source)}
+
     names = ReportNames(
         legal={
-            "PV": {"kind": "REQUIREMENT_VERSION", "title": "Phạt", "document": document},
-            "ART": {"kind": "ARTICLE", "title": "Điều 418", "document": document},
-            "VB": {"kind": "DOCUMENT", "title": "BLDS", "document": document},
-            "VB2": {
-                "kind": "DOCUMENT",
-                "title": "Luật Nhà ở",
-                "verification": "CHUA_XAC_MINH",
-                "document": {"so_hieu": "27/2023/QH15", "ten_van_ban": "Luật Nhà ở"},
-            },
+            "PV": row("REQUIREMENT_VERSION", "Phạt", document),
+            "ART": row("ARTICLE", "Điều 418", document),
+            "VB": row("DOCUMENT", "BLDS", document),
+            "VB2": row("DOCUMENT", "Luật Nhà ở", housing, verification="CHUA_XAC_MINH"),
         }
     )
-    assert names.laws(["PV", "ART", "VB"]) == ["Điều 418, 91/2015/QH13"]
-    assert names.laws(["PV", "VB"]) == ["91/2015/QH13 – Bộ luật Dân sự"]
-    assert names.laws(["VB2", "GONE"]) == ["27/2023/QH15 – Luật Nhà ở (chưa duyệt)", "GONE"]
+    assert names.laws(["PV", "ART", "VB"]) == ["Điều 418, Bộ luật Dân sự 2015"]
+    assert names.laws(["PV", "VB"]) == ["Bộ luật Dân sự 2015"]
+    assert names.laws(["VB2", "GONE"]) == ["Luật Nhà ở 2023 (chưa duyệt)", "GONE"]
+
+
+@pytest.mark.parametrize(
+    ("number", "title", "name"),
+    [
+        ("29/2023/QH15", "Luật Kinh doanh bất động sản", "Luật Kinh doanh bất động sản 2023"),
+        ("96/2024/NĐ-CP", "Nghị định quy định chi tiết", "Nghị định 96/2024/NĐ-CP"),
+        ("05/2024/TT-BXD", "Thông tư quy định chi tiết", "Thông tư 05/2024/TT-BXD"),
+        ("07/2024/QĐ-TTg", "Danh mục sản phẩm", "Quyết định 07/2024/QĐ-TTg"),
+        ("201/2025/QH15", "Nghị quyết thí điểm", "Nghị quyết 201/2025/QH15"),
+        ("132/VBHN-VPQH", "Văn bản hợp nhất Luật Nhà ở", "Văn bản hợp nhất 132/VBHN-VPQH"),
+        ("Phụ lục I - Mẫu Ia", "Mẫu Ia mua bán nhà ở", "Mẫu Ia mua bán nhà ở"),
+        (None, "Văn bản hợp nhất Nghị định 96", "Văn bản hợp nhất Nghị định 96"),
+    ],
+)
+def test_a_law_is_named_the_way_a_reader_knows_it(number, title, name):
+    assert legal_basis.reader_name({"so_hieu": number, "ten_van_ban": title}) == name
+
+
+def test_an_article_of_an_annex_does_not_repeat_the_annex():
+    annex = {"so_hieu": "Phụ lục I - Mẫu Ia", "ten_van_ban": "Mẫu Ia mua bán căn hộ"}
+    row = {"kind": "ARTICLE", "title": "Phụ lục I, Mẫu Ia, Điều 3", "document": annex}
+    assert legal_basis._label(row, annex) == "Điều 3, Mẫu Ia mua bán căn hộ"
+
+
+def test_the_readers_note_drops_what_the_ai_says_about_its_own_inputs():
+    note = wording.reader_note(
+        "[MACHINE_DRAFT_REVIEW] Fact sheet khớp thời hạn 60 tháng và mốc hoàn thành, nghiệm thu; "
+        "thiết bị theo nhà sản xuất. Tuy nhiên, điều khoản cho phép từ chối bảo hành chỉ vì báo "
+        "sau 7 ngày là tín hiệu rủi ro loại trừ trách nhiệm; ô trống về dịch vụ không liên quan, "
+        "không thấy mâu thuẫn khác."
+    )
+    assert note == (
+        "Điều khoản cho phép từ chối bảo hành chỉ vì báo sau 7 ngày là dấu hiệu rủi ro loại trừ "
+        "trách nhiệm."
+    )
+    assert (
+        wording.reader_note(
+            "Lịch buộc trả 5% cuối trước khi nhận GCN, phù hợp tín hiệu PAYMENT_GCN_CONFLICT/"
+            "PRE_GCN_FULL_PAYMENT_CONDITION và trái giới hạn bắt buộc. Ô trống khác, dữ kiện fact "
+            "sheet và rủi ro ngoài tiêu chí không làm thay đổi kết luận."
+        )
+        == "Lịch buộc trả 5% cuối trước khi nhận Giấy chứng nhận, trái giới hạn bắt buộc."
+    )
+    # A contract read in parts: the first part's note states the finding.
+    assert (
+        wording.reader_note("Chưa nêu thời hạn hợp đồng.; Batch này không nêu thời hạn.")
+        == "Chưa nêu thời hạn hợp đồng."
+    )
+    assert wording.reader_note("Criterion requires fact X=None") is None
+
+
+def test_quotes_join_lines_of_one_sentence_and_keep_those_the_note_is_about():
+    def span(passage, start, end, text):
+        return SimpleNamespace(
+            doan_id=passage, ky_tu_bat_dau=start, ky_tu_ket_thuc=end, trich_dan=text
+        )
+
+    evidence = [
+        span("HD_DOAN_0003", 0, 30, "Đã thi công hoàn tất phần móng"),
+        span("HD_DOAN_0014", 10, 49, "Nhận Giấy chứng nhận sau khi đã thanh"),
+        span("HD_DOAN_0014", 50, 85, "toán đủ 100% tiền mua Căn hộ"),
+    ]
+    note = "Điều 6 gắn việc nhận Giấy chứng nhận với thanh toán đủ 100%."
+    assert quotes(evidence, about=note, limit=2) == [
+        (
+            "Nhận Giấy chứng nhận sau khi đã thanh toán đủ 100% tiền mua Căn hộ",
+            "Trích hợp đồng, đoạn 14",
+        )
+    ]
+    assert len(quotes(evidence)) == 2
 
 
 def test_lines_of_one_passage_are_read_as_one_quote():
@@ -255,3 +332,32 @@ def test_a_report_reads_without_codes_and_is_not_changed():
     assert "Ký kết: 24/02/2024" in text
     assert not re.search(r"NON_COMPLIANT|VIOLATED|FAM_A|TC_A|C0\d|MATCH|SIGNING|ART_146", text)
     assert report.model_dump(mode="json") == before
+
+
+def test_one_point_shows_a_clause_once_in_its_longest_form():
+    from legal_checker.modules.reports.document import distinct_quotes
+
+    short, whole = (
+        ("Nhận Giấy chứng nhận sau khi", "c"),
+        ("Nhận Giấy chứng nhận sau khi đủ 100%", "c"),
+    )
+    other = ("Phạt 20% giá bán", "c")
+    assert distinct_quotes([[short], [other], [whole]]) == [[whole], [other], []]
+    assert distinct_quotes([[whole, other], [short]]) == [[whole, other], []]
+
+
+def test_the_ais_fix_is_read_apart_from_what_it_found():
+    text = (
+        "[MACHINE_DRAFT_REVIEW] Điểm đ khoản 1 Điều 6 buộc Bên Mua trả đủ 100% mới được nhận GCN, "
+        "trái giới hạn bắt buộc. Gợi ý sửa: sửa điểm đ khoản 1 Điều 6 để Bên Mua chỉ trả 5% cuối "
+        "khi đã được cấp GCN.; Batch này không có điều khoản liên quan."
+    )
+    assert wording.reader_fix(text) == (
+        "Sửa điểm đ khoản 1 Điều 6 để Bên Mua chỉ trả 5% cuối khi đã được cấp Giấy chứng nhận."
+    )
+    assert wording.reader_note(text) == (
+        "Điểm đ khoản 1 Điều 6 buộc Bên Mua trả đủ 100% mới được nhận Giấy chứng nhận, trái "
+        "giới hạn bắt buộc."
+    )
+    assert wording.reader_fix("Điều 6 trái giới hạn bắt buộc.") is None
+    assert wording.reader_fix("Gợi ý sửa: revise clause 6.") is None

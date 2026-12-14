@@ -151,8 +151,8 @@ export function RunPage() {
       ? "Đã phân tích xong"
       : "Đang phân tích hợp đồng…";
   const retry = () => {
-    if (!window.confirm("Chạy lại phân tích hợp đồng này?\n\nViệc phân tích có thể tốn phí gọi AI (tới vài chục lượt)."))
-      return;
+    const cost = client ? "" : "\n\nViệc phân tích có thể tốn phí gọi AI (tới vài trăm lượt).";
+    if (!window.confirm(`Phân tích lại hợp đồng này?${cost}`)) return;
     startRun.mutate(caId, {
       onSuccess: (accepted) => navigate(`/cases/${caId}/runs/${accepted.context.run_id}`),
     });
@@ -176,7 +176,7 @@ export function RunPage() {
               Tải tệp khác
             </Link>
             <button type="button" className="button" disabled={startRun.isPending} onClick={retry}>
-              {startRun.isPending ? "Đang bắt đầu…" : "Thử chạy lại"}
+              {startRun.isPending ? "Đang bắt đầu…" : "Phân tích lại"}
             </button>
             <Link className="button ghost" to={casesPath}>
               Về danh sách hợp đồng
@@ -213,7 +213,7 @@ export function RunPage() {
         })}
       </ol>
       {!failed && !completed && (
-        <p className="run-note">Thường mất 1–5 phút. Bạn có thể rời trang, hệ thống vẫn chạy tiếp.</p>
+        <p className="run-note">Hợp đồng dài có thể mất vài phút. Bạn có thể rời trang, hệ thống vẫn chạy tiếp.</p>
       )}
 
       {completed && (
