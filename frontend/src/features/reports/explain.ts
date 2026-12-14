@@ -106,6 +106,23 @@ function missingFields(reason: string): string[] {
   return [...new Set([...reason.matchAll(MISSING_FIELD)].map((m) => m[1] ?? ""))].filter(Boolean);
 }
 
+// Missing contract facts as the question the contract leaves open (field names read as labels).
+const OPEN_QUESTIONS: Record<string, string> = {
+  la_nha_o_xa_hoi: "căn hộ có phải nhà ở xã hội không",
+  la_nha_xay_moi: "căn hộ có phải nhà xây mới không",
+  la_giao_dich_dien_tu: "hợp đồng có được giao kết bằng phương thức điện tử không",
+  la_hop_dong_theo_mau: "có dùng hợp đồng theo mẫu không",
+  co_thoa_thuan_trong_tai: "có thỏa thuận trọng tài không",
+  co_thoa_thuan_dat_coc: "có thỏa thuận đặt cọc không",
+  ben_ban_co_von_nuoc_ngoai: "bên bán có vốn nước ngoài không",
+  tinh_trang_tai_san: "nhà có sẵn hay hình thành trong tương lai",
+};
+
+export const openQuestion = (field: string) =>
+  OPEN_QUESTIONS[field] ?? fieldLabel(field).replace(/^./, (c) => c.toLowerCase());
+
+const notStated = (fields: string[]) => `Còn thiếu thông tin: ${fields.map(openQuestion).join("; ")}.`;
+
 function reasonParts(a: ApplicableRequirement) {
   const reason = (a.reason ?? {}) as Record<string, unknown>;
   return {
@@ -145,13 +162,12 @@ export function explainApplicable(a: ApplicableRequirement): Explanation {
       const checks = [...(scope.match(/party capacity not confirmed by ([^;]*)/)?.[1] ?? "").matchAll(
         /([\w.]+)=('[^']*'|None)/g,
       )].map((m) => ({ field: (m[1] ?? "").replace(/^\w+\./, ""), missing: m[2] === "None" }));
-      const met = checks.filter((c) => !c.missing).map((c) => fieldLabel(c.field));
       const lacking = [...new Set([...checks.filter((c) => c.missing).map((c) => c.field), ...fields])];
-      const known = met.length ? ` Đã xác định: ${met.join(", ")}.` : "";
-      const extra = lacking.length ? ` Còn thiếu: ${lacking.map(fieldLabel).join(", ")}.` : "";
       return {
         cause: "PARTY",
-        text: `Chưa đủ thông tin để xác nhận quy định này áp dụng cho các bên và loại giao dịch.${known}${extra}`,
+        text: lacking.length
+          ? notStated(lacking)
+          : "Chưa đủ thông tin về các bên và loại giao dịch để biết quy định này có áp dụng không.",
         fields: lacking,
       };
     }
@@ -161,7 +177,7 @@ export function explainApplicable(a: ApplicableRequirement): Explanation {
         : "";
       return {
         cause: "MISSING_FACT",
-        text: `Chưa biết có áp dụng không vì hợp đồng chưa cho biết: ${fields.map(fieldLabel).join(", ")}.${notExtracted}`,
+        text: `${notStated(fields)}${notExtracted}`,
         fields,
       };
     }
@@ -171,13 +187,13 @@ export function explainApplicable(a: ApplicableRequirement): Explanation {
     if (/marker type unverified/i.test(version))
       return {
         cause: "MARKER",
-        text: "Kho tri thức chưa xác định quy định này tính theo mốc thời gian nào, nên chưa chọn được điều luật có hiệu lực.",
+        text: "Chưa xác định được quy định này tính theo ngày nào, nên chưa chọn được điều luật áp dụng.",
       };
     const date = version.match(/\b([A-Z_]+) date unknown/);
     if (date)
       return {
         cause: "DATE",
-        text: `Hợp đồng không ghi rõ ngày ${markerName(date[1])}, nên chưa biết điều luật nào đang có hiệu lực.`,
+        text: `Thiếu ngày ${markerName(date[1])} nên chưa biết điều luật nào đang có hiệu lực.`,
       };
   }
   return { cause: "OTHER", text: "Chưa xác nhận được quy định này có áp dụng hay không." };
@@ -240,11 +256,11 @@ export function explainRequirement(
   if (noted(criteria, /offline/i))
     return { cause: "NO_AI", text: "Chưa chạy AI để đọc và đánh giá nội dung hợp đồng." };
   if (noted(criteria, /giới hạn|CALL_LIMIT/i))
-    return { cause: "NO_AI", text: "AI chưa được gọi cho quy định này (đã hết lượt gọi của lần chạy)." };
+    return { cause: "NO_AI", text: "AI chưa đọc tới quy định này." };
   if (noted(criteria, NOT_CONCLUDABLE))
     return {
       cause: "NEEDS_REVIEWER",
-      text: "Các điểm kiểm tra của quy định này cần luật sư xác minh dữ kiện trước khi kết luận.",
+      text: "Cần luật sư xác nhận thông tin trước khi kết luận.",
     };
   if (noted(criteria, /selected FINAL/i))
     return { cause: "NO_EVIDENCE", text: "Không tìm thấy đoạn hợp đồng liên quan để kiểm tra." };
@@ -300,7 +316,7 @@ export function readableReason(text: string | null | undefined): string | null {
   if (/applicability\/scope\/version is not confirmed/i.test(raw))
     return "Chưa kết luận vì chưa xác nhận quy định này áp dụng cho hợp đồng (hợp đồng chưa cho biết đủ thông tin về các bên hoặc loại giao dịch). Lý do cụ thể ghi ở quy định.";
   if (/offline|NO_LLM_CALL/i.test(raw)) return "Chưa chạy AI để đọc nội dung hợp đồng.";
-  if (/giới hạn số criterion|CALL_LIMIT/i.test(raw)) return "Đã hết lượt gọi AI trong lần chạy này.";
+  if (/giới hạn số criterion|CALL_LIMIT/i.test(raw)) return "AI chưa đọc tới điểm này.";
   if (NOT_CONCLUDABLE.test(raw))
     return "Điểm kiểm tra này cần dữ kiện được xác minh trước khi kết luận; luật sư xem xét ở mục Rà soát.";
   if (/selected FINAL/i.test(raw)) return "Không tìm thấy đoạn hợp đồng liên quan để kiểm tra.";

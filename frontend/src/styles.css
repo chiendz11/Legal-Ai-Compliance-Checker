@@ -3351,8 +3351,8 @@ ins {
 .issue-body {
   margin-top: 12px;
 }
-.issue-body + .issue-body {
-  padding-top: 12px;
+.issue-facts + .issue-facts {
+  padding-top: 10px;
   border-top: 1px dashed var(--line);
 }
 .issue-facts {
@@ -3429,13 +3429,10 @@ ins {
 }
 .simple-notes {
   margin: 0;
-  padding: 14px 0 0 18px;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 13.5px;
-}
-.simple-notes li + li {
-  margin-top: 4px;
 }
 .simple-line.fix-line {
   margin: -6px 0 0;
@@ -5051,6 +5048,7 @@ a.recent-card:hover {
 .b-contract {
   background: #d97706;
 }
+.b-open,
 .b-system {
   background: #a3adba;
 }
@@ -5310,6 +5308,29 @@ a.recent-card:hover {
   padding: 8px 6px;
   border-radius: var(--r-sm);
 }
+.rule-list li.rule-group {
+  display: block;
+  padding: 8px 0;
+}
+.rule-group > p {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.rule-group > ul {
+  margin: 0;
+  padding: 0 0 0 20px;
+  list-style: none;
+}
+.rule-group li {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 5px 6px;
+}
 .rule-list li.focused {
   outline-offset: -2px; /* two rules of one passage may be neighbours */
   background: rgb(15 23 42 / 0.04);
@@ -5359,6 +5380,7 @@ a.recent-card:hover {
 .tone-contract {
   --tone: 217 119 6;
 }
+.tone-open,
 .tone-system {
   --tone: 100 116 139;
 }

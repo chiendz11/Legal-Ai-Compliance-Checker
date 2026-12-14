@@ -1,18 +1,21 @@
 import type { ReportContent, RequirementResult } from "../../shared/api/client";
+import { useWorkspaceMode } from "../../shared/auth";
 import { requirementDisplayStatus } from "./assessmentStatus";
 import { attentionOf } from "./attention";
 import { type Cause, explainRequirement } from "./explain";
 import { type ReportIndex, useReportIndex } from "./reportIndex";
 
 /**
- * Where each checked requirement stands, in one of five groups that never overlap: two have an
- * answer, three say who can give one. Order = order in the chart.
+ * Where each checked requirement stands, in groups that never overlap: two have an answer, three
+ * say who can give one. A client gets those three as one ("open"): who settles a rule is the
+ * office's business, and the reason is still written at each rule. Order = order in the chart.
  */
-export const BUCKETS = ["attention", "reviewer", "contract", "system", "ok"] as const;
+export const BUCKETS = ["attention", "open", "reviewer", "contract", "system", "ok"] as const;
 export type Bucket = (typeof BUCKETS)[number];
 
 export const BUCKET_TEXT: Record<Bucket, string> = {
   attention: "Cần xem lại",
+  open: "Chưa có kết luận",
   reviewer: "Cần luật sư xác minh",
   contract: "Hợp đồng chưa ghi rõ",
   system: "Hệ thống chưa kiểm tra được",
@@ -34,10 +37,14 @@ export type BucketRow = {
 
 /** Every requirement an answer is expected for; nothing is scored again. */
 export function useBuckets(content: ReportContent): BucketRow[] {
-  return bucketRows(content, useReportIndex());
+  return bucketRows(content, useReportIndex(), useWorkspaceMode() === "client");
 }
 
-export function bucketRows(content: ReportContent, index: ReportIndex): BucketRow[] {
+export function bucketRows(
+  content: ReportContent,
+  index: ReportIndex,
+  client: boolean,
+): BucketRow[] {
   const points = new Set(attentionOf(content, index).points.map((p) => p.key));
   const rows: BucketRow[] = [];
   for (const requirement of content.compliance.requirement_results) {
@@ -53,18 +60,20 @@ export function bucketRows(content: ReportContent, index: ReportIndex): BucketRo
       ? "attention"
       : shown === "COMPLIANT"
         ? "ok"
-        : FROM_CONTRACT.has(why.cause)
-          ? "contract"
-          : FROM_REVIEWER.has(why.cause)
-            ? "reviewer"
-            : "system";
+        : client
+          ? "open"
+          : FROM_CONTRACT.has(why.cause)
+            ? "contract"
+            : FROM_REVIEWER.has(why.cause)
+              ? "reviewer"
+              : "system";
     rows.push({ requirement, bucket, reason: why.text, fields: why.fields ?? [] });
   }
   return rows;
 }
 
 export function countBuckets(rows: BucketRow[]): Record<Bucket, number> {
-  const counts: Record<Bucket, number> = { attention: 0, reviewer: 0, contract: 0, system: 0, ok: 0 };
+  const counts: Record<Bucket, number> = { attention: 0, open: 0, reviewer: 0, contract: 0, system: 0, ok: 0 };
   for (const row of rows) counts[row.bucket] += 1;
   return counts;
 }

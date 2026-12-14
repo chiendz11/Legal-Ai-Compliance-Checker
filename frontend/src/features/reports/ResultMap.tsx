@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 
 import type { ReportContent } from "../../shared/api/client";
-import { fieldLabel } from "../../shared/fieldLabels";
 import { useOpenEvidence } from "../assessments/evidence/EvidenceViewer";
 import {
   type Bucket,
@@ -11,7 +10,7 @@ import {
   countBuckets,
   useBuckets,
 } from "./buckets";
-import { checksWholeContract } from "./explain";
+import { checksWholeContract, openQuestion } from "./explain";
 import { focusDomId, useFramed, useReportNav } from "./nav";
 import { useLawyerEdit } from "./reviewed";
 import {
@@ -22,18 +21,6 @@ import {
   useRequirementName,
 } from "./reportIndex";
 import { OTHER_TOPIC, topicOrder, topicTitle } from "./topics";
-
-// Missing contract facts as the question the contract leaves open (field names read as labels).
-const OPEN_QUESTIONS: Record<string, string> = {
-  la_nha_o_xa_hoi: "căn hộ có phải nhà ở xã hội không",
-  la_nha_xay_moi: "căn hộ có phải nhà xây mới không",
-  la_giao_dich_dien_tu: "hợp đồng có được giao kết bằng phương thức điện tử không",
-  la_hop_dong_theo_mau: "có dùng hợp đồng theo mẫu không",
-  co_thoa_thuan_trong_tai: "có thỏa thuận trọng tài không",
-  co_thoa_thuan_dat_coc: "có thỏa thuận đặt cọc không",
-  ben_ban_co_von_nuoc_ngoai: "bên bán có vốn nước ngoài không",
-  tinh_trang_tai_san: "nhà có sẵn hay hình thành trong tương lai",
-};
 
 const partsOf = (rows: BucketRow[]) => {
   const counts = countBuckets(rows);
@@ -99,16 +86,17 @@ export function ResultBar({
   const questions = [...missing]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
-    .map(([field]) => OPEN_QUESTIONS[field] ?? fieldLabel(field).toLowerCase());
+    .map(([field]) => openQuestion(field));
   const notes: Partial<Record<Bucket, string>> = {
     contract: questions.length
       ? questions.join("; ").replace(/^./, (c) => c.toUpperCase())
       : "Không thấy điều khoản liên quan",
+    open: "Lý do ghi ở từng quy định",
     reviewer: "AI chưa đủ căn cứ để kết luận",
     system: "Không phải lỗi của hợp đồng",
   };
   // Answers first, then what is still open.
-  const order: Bucket[] = ["attention", "ok", "reviewer", "contract", "system"];
+  const order: Bucket[] = ["attention", "ok", "open", "reviewer", "contract", "system"];
   return (
     <div className="result-bar">
       <span className="rbar" role="img" aria-label={spoken} onMouseLeave={() => setAt(null)}>
@@ -211,12 +199,11 @@ export function TopicMap({
   }
   const ordered = [...groups].sort((a, b) => topicOrder(a[0]) - topicOrder(b[0]));
   const largest = Math.max(1, ...ordered.map(([, rows]) => rows.length));
-  const answered = (rows: BucketRow[]) => rows.some((r) => r.bucket === "attention" || r.bucket === "ok");
   const points = (rows: BucketRow[]) => countBuckets(rows).attention;
   const shown = only
     ? ordered
-    : ordered.filter(([, rows]) => answered(rows)).sort((a, b) => points(b[1]) - points(a[1]));
-  const rest = only ? [] : ordered.filter(([, rows]) => !answered(rows));
+    : ordered.filter(([, rows]) => rows.some(answered)).sort((a, b) => points(b[1]) - points(a[1]));
+  const rest = only ? [] : ordered.filter(([, rows]) => !rows.some(answered));
 
   return (
     <section className="topic-map" id="topic-map" aria-label="Kết quả theo từng nội dung">
@@ -235,7 +222,7 @@ export function TopicMap({
           open={restOpen || shown.length === 0}
           onToggle={(event) => setRestOpen(event.currentTarget.open)}
         >
-          <summary>{rest.length} nội dung chưa có kết quả</summary>
+          <summary>{rest.length} nhóm nội dung chưa có kết luận</summary>
           {rest.map(topic)}
         </details>
       )}
@@ -267,60 +254,97 @@ export function TopicMap({
         </summary>
         {opened.has(key) && (
           <ul className="rule-list">
-            {[...rows]
-              .sort((a, b) => RANK[a.bucket] - RANK[b.bucket])
-              .map((row) => {
-                const id = row.requirement.yeu_cau_ca_id;
-                const criteria = index.criteriaByRequirement.get(id) ?? [];
-                const whole = criteria.length > 0 && criteria.every(checksWholeContract);
-                const evidence = criteria.flatMap((c) =>
-                  c.excluded || checksWholeContract(c) ? [] : (c.evidence ?? []),
-                )[0];
-                return (
-                  // A point to review has its own card above; that one takes the link.
-                  <li
-                    key={id}
-                    id={row.bucket === "attention" ? undefined : focusDomId(id)}
-                    className={
-                      framed(id) && row.bucket !== "attention" ? "focused" : undefined
-                    }
-                  >
-                    <i className={`swatch b-${row.bucket}`} />
-                    <div>
-                      <b>
-                        {nameOf(requirementIdOf(index, id)) ?? requirementText(row.requirement)}
-                      </b>
-                      <span>
-                        {row.bucket === "ok" ? `Đạt.${whole ? " Đã kiểm tra trên toàn bộ hợp đồng." : ""}` : `${BUCKET_TEXT[row.bucket]}. `}
-                        {row.bucket !== "ok" && row.bucket !== "attention" && row.reason}
-                        {editOf("ket_qua_tuan_thu", row.requirement.tuan_thu_id)?.status &&
-                          " Luật sư đã chỉnh sửa."}
-                      </span>
-                    </div>
-                    {evidence && openEvidence && (
-                      <button
-                        type="button"
-                        className="link small"
-                        onClick={() =>
-                          openEvidence({
-                            doanId: evidence.doan_id,
-                            start: evidence.ky_tu_bat_dau,
-                            end: evidence.ky_tu_ket_thuc,
-                            quote: evidence.trich_dan,
-                          })
-                        }
-                      >
-                        Xem trong hợp đồng
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
+            {sameReason(rows).map((group) =>
+              group.length === 1 ? (
+                rule(group[0]!, false)
+              ) : (
+                <li key={group[0]!.requirement.yeu_cau_ca_id} className="rule-group">
+                  <p>
+                    <i className={`swatch b-${group[0]!.bucket}`} />
+                    <span>{statusText(group[0]!)}</span>
+                  </p>
+                  <ul>{group.map((row) => rule(row, true))}</ul>
+                </li>
+              ),
+            )}
           </ul>
         )}
       </details>
     );
   }
+
+  /** One rule; in a group the reason is already written above it. */
+  function rule(row: BucketRow, grouped: boolean) {
+    const id = row.requirement.yeu_cau_ca_id;
+    const criteria = index.criteriaByRequirement.get(id) ?? [];
+    const whole = criteria.length > 0 && criteria.every(checksWholeContract);
+    const evidence = criteria.flatMap((c) =>
+      c.excluded || checksWholeContract(c) ? [] : (c.evidence ?? []),
+    )[0];
+    const notes = [
+      !grouped && statusText(row),
+      row.bucket === "ok" && whole && "Đã kiểm tra trên toàn bộ hợp đồng.",
+      editOf("ket_qua_tuan_thu", row.requirement.tuan_thu_id)?.status && "Luật sư đã chỉnh sửa.",
+    ].filter(Boolean);
+    // A point to review has its own card above; that one takes the link.
+    const here = row.bucket !== "attention";
+    return (
+      <li
+        key={id}
+        id={here ? focusDomId(id) : undefined}
+        className={here && framed(id) ? "focused" : undefined}
+      >
+        {!grouped && <i className={`swatch b-${row.bucket}`} />}
+        <div>
+          <b>{nameOf(requirementIdOf(index, id)) ?? requirementText(row.requirement)}</b>
+          {notes.length > 0 && <span>{notes.join(" ")}</span>}
+        </div>
+        {evidence && openEvidence && (
+          <button
+            type="button"
+            className="link small"
+            onClick={() =>
+              openEvidence({
+                doanId: evidence.doan_id,
+                start: evidence.ky_tu_bat_dau,
+                end: evidence.ky_tu_ket_thuc,
+                quote: evidence.trich_dan,
+              })
+            }
+          >
+            Xem trong hợp đồng
+          </button>
+        )}
+      </li>
+    );
+  }
 }
 
-const RANK: Record<Bucket, number> = { attention: 0, ok: 1, reviewer: 2, contract: 3, system: 4 };
+const RANK: Record<Bucket, number> = {
+  attention: 0,
+  ok: 1,
+  open: 2,
+  reviewer: 3,
+  contract: 4,
+  system: 5,
+};
+
+const answered = (row: BucketRow) => row.bucket === "ok" || row.bucket === "attention";
+
+// The reason of an "open" rule already says there is no conclusion.
+const statusText = (row: BucketRow) =>
+  answered(row)
+    ? `${BUCKET_TEXT[row.bucket]}.`
+    : row.bucket === "open"
+      ? row.reason
+      : `${BUCKET_TEXT[row.bucket]}. ${row.reason}`;
+
+/** Rules with the same result for the same reason belong together: the reason is written once. */
+export function sameReason(rows: BucketRow[]): BucketRow[][] {
+  const groups = new Map<string, BucketRow[]>();
+  for (const row of [...rows].sort((a, b) => RANK[a.bucket] - RANK[b.bucket])) {
+    const key = statusText(row);
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return [...groups.values()];
+}

@@ -108,3 +108,15 @@ export function readRecommendation(text: string): RecommendationView {
     .filter((d) => d.text);
   return { action, details };
 }
+
+/** "…thể hiện đúng yêu cầu: <what the rule asks>" → "…thể hiện đúng yêu cầu trên." */
+export function withoutRepeat(action: string, asked: string[]): string {
+  const at = action.indexOf(": ");
+  if (at < 0) return action;
+  const bare = (text: string) => text.replace(/[\s.]+/g, " ").trim().toLowerCase();
+  const rest = bare(action.slice(at + 2));
+  // The action keeps the first sentence only, so it may hold the beginning of the request.
+  return rest && asked.some((text) => bare(text).startsWith(rest))
+    ? `${action.slice(0, at)} trên.`
+    : action;
+}

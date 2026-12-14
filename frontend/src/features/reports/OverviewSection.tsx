@@ -20,6 +20,7 @@ import { RiskCard } from "../assessments/risks/RisksSection";
 const BUCKET_STATUS: Record<Bucket, string> = {
   attention: "ATTENTION",
   ok: "COMPLIANT",
+  open: "INSUFFICIENT",
   reviewer: "INSUFFICIENT",
   contract: "INSUFFICIENT",
   system: "INSUFFICIENT",

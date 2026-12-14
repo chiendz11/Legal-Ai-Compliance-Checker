@@ -2,6 +2,7 @@ import { useMemo } from "react";
 
 import type { CriterionResult, ReportContent, ReportRecord } from "../../shared/api/client";
 import { useRunResults } from "../../shared/api/queries";
+import { useWorkspaceMode } from "../../shared/auth";
 import { type Bucket, BUCKETS, bucketRows } from "./buckets";
 import { checksWholeContract, explainCriterion } from "./explain";
 import { passageNote } from "./plainText";
@@ -153,10 +154,11 @@ export function useContractMarks(
   presentation: ReportPresentation | null | undefined,
 ): ContractMark[] {
   const results = useRunResults(content.case.ca_id, runId, enabled);
+  const client = useWorkspaceMode() === "client";
   return useMemo(() => {
     const chunks = new Map((results.data?.chunks ?? []).map((c, i) => [c.doan_id, { ...c, i }]));
     const rows = new Map(
-      bucketRows(content, buildIndex(content)).map((r) => [r.requirement.yeu_cau_ca_id, r]),
+      bucketRows(content, buildIndex(content), client).map((r) => [r.requirement.yeu_cau_ca_id, r]),
     );
     const marks = new Map<string, ContractMark>();
     const add = (
@@ -238,5 +240,5 @@ export function useContractMarks(
     }
     const order = (m: ContractMark) => m.places[0]![0]!.order;
     return joinMarks([...marks.values()].sort((a, b) => order(a) - order(b)), chunks);
-  }, [content, results.data, presentation]);
+  }, [content, results.data, presentation, client]);
 }
