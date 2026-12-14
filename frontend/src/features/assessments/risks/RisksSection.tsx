@@ -1,16 +1,16 @@
 import type { Recommendation, RiskResult } from "../../../shared/api/client";
-import { StatusBadge } from "../../../shared/components/ui";
+import { Disclosure, StatusBadge } from "../../../shared/components/ui";
 import { shortCitationId } from "../../../shared/labels";
 import { useReportPresentation } from "../../reports/assessmentStatus";
 import { LegalBasis } from "../../reports/legalBasis";
 import { focusDomId, useReportNav } from "../../reports/nav";
-import { readRecommendation } from "../../reports/recommendation";
-import { criterionText, riskTitle, useReportIndex } from "../../reports/reportIndex";
-
-// Actions that ask for a check, not a change to the contract (docs/contracts/integration_policy.json).
-const VERIFICATION_ACTIONS = new Set([
-  "VERIFY", "VERIFY_REFERENCE", "REQUEST_VERIFICATION", "REQUEST_EVIDENCE",
-]);
+import { consequence, riskDescription } from "../../reports/plainText";
+import {
+  readRecommendation,
+  recommendedAction,
+  VERIFICATION_ACTIONS,
+} from "../../reports/recommendation";
+import { riskTitle, useReportIndex } from "../../reports/reportIndex";
 
 function actionLabel(code: string): string {
   if (code === "REQUEST_EVIDENCE") return "Cần bổ sung chứng cứ";
@@ -26,8 +26,8 @@ function recommendationSource(code: string | null | undefined): string | null {
   if (code === "TEMPLATE_ENGINE_FALLBACK")
     return "Soạn theo mẫu chuẩn (không dùng được bản AI cá thể hóa).";
   if (/qwen/i.test(code))
-    return `Câu chữ được AI cá thể hóa (${code.split("@")[0]}), cần chuyên viên duyệt.`;
-  if (/GEMINI|OPENAI|LLM|gpt/i.test(code)) return "Câu chữ do AI soạn, cần chuyên viên duyệt.";
+    return `Câu chữ được AI cá thể hóa (${code.split("@")[0]}), cần luật sư duyệt.`;
+  if (/GEMINI|OPENAI|LLM|gpt/i.test(code)) return "Câu chữ do AI soạn, cần luật sư duyệt.";
   return null;
 }
 
@@ -48,7 +48,7 @@ export function RecommendationBlock({ recommendation }: { recommendation: Recomm
       <span className="recommendation-label">
         {actionLabel(recommendation.loai_hanh_dong)}
       </span>
-      <p>{view.action}</p>
+      <p>{recommendedAction(recommendation.loai_hanh_dong, text)}</p>
       {recommendationSource(recommendation.model_version) && (
         <p className="muted small">{recommendationSource(recommendation.model_version)}</p>
       )}
@@ -72,11 +72,9 @@ export function RecommendationBlock({ recommendation }: { recommendation: Recomm
 export function RiskCard({
   risk,
   recommendations,
-  compact = false,
 }: {
   risk: RiskResult;
   recommendations: Recommendation[];
-  compact?: boolean;
 }) {
   const index = useReportIndex();
   const { focus, go } = useReportNav();
@@ -86,7 +84,10 @@ export function RiskCard({
   const finding = risk.source.citation_finding_id
     ? index.findingById.get(risk.source.citation_finding_id)
     : undefined;
-  const snapshot = risk.risk_snapshot as { mo_ta?: string };
+  // The catalogue's text mixes a reader sentence with engine notes: show the first, keep the rest
+  // one click away.
+  const why = consequence(risk);
+  const raw = riskDescription(risk);
   return (
     <article
       className={`card-flat risk${focus === risk.ket_qua_rui_ro_id ? " focused" : ""}`}
@@ -96,14 +97,14 @@ export function RiskCard({
         {risk.severity !== "REVIEW_REQUIRED" && <StatusBadge kind="severity" code={risk.severity} />}
         <strong>{riskTitle(risk)}</strong>
       </header>
-      {!compact && snapshot.mo_ta && <p>{snapshot.mo_ta}</p>}
+      {why && <p>{why}</p>}
       {recommendations.map((k) => (
         <RecommendationBlock key={k.khuyen_nghi_ca_id} recommendation={k} />
       ))}
       <div className="links">
         {criterion && (
           <button type="button" className="link" onClick={() => go("topics", criterion.ket_qua_id)}>
-            Xem điểm kiểm tra: {criterionText(criterion)}
+            Xem điểm kiểm tra và bằng chứng
           </button>
         )}
         {finding && (
@@ -123,6 +124,11 @@ export function RiskCard({
           <span className="muted">Căn cứ pháp lý: </span>
           <LegalBasis ids={risk.legal_basis_ids} />
         </p>
+      )}
+      {raw && raw.trim() !== why && (
+        <Disclosure summary="Chi tiết kỹ thuật">
+          <p className="small muted">{raw}</p>
+        </Disclosure>
       )}
     </article>
   );

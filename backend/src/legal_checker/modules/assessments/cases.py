@@ -6,6 +6,7 @@ Authorization happens before these calls; `tenant_id` scopes every read and writ
 
 import uuid
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -119,6 +120,43 @@ class CaseFilter:
     viewer: Viewer | None = None
 
 
+# What the reader must look at in a report, from stored rows only (nothing is re-assessed). One
+# point is one requirement: not met, or carrying a compliance risk through one of its criteria.
+# Risks without a known criterion and citation risks count one each. The report page counts the
+# same way (frontend/src/features/reports/attention.ts); keep the two in step.
+_ATTENTION_QUERY = """
+WITH report AS MATERIALIZED (  -- unpack each stored report (about 2 MB) once
+    SELECT v.bao_cao_id, v.report_json -> 'report_json' AS body
+    FROM runtime.report_versions v WHERE v.bao_cao_id = ANY(%(ids)s)
+), part AS MATERIALIZED (
+    SELECT bao_cao_id,
+           jsonb_path_query_array(body, '$.compliance.requirement_results[*]
+               ? (@.status == "NON_COMPLIANT" || @.status == "PARTIAL").yeu_cau_ca_id') AS unmet,
+           body #> '{risks,compliance}' AS risks,
+           jsonb_array_length(body #> '{risks,citation}') AS citation_risks,
+           CASE WHEN jsonb_array_length(body #> '{risks,compliance}') > 0
+                THEN body #> '{compliance,criterion_results}' ELSE '[]'::jsonb END AS criteria
+    FROM report
+), risk AS (
+    SELECT p.bao_cao_id, c.row ->> 'yeu_cau_ca_id' AS requirement
+    FROM part p
+    CROSS JOIN LATERAL jsonb_array_elements(p.risks) AS k(row)
+    LEFT JOIN LATERAL jsonb_array_elements(p.criteria) AS c(row)
+        ON c.row ->> 'ket_qua_id' = k.row #>> '{source,ket_qua_tieu_chi_id}'
+)
+SELECT p.bao_cao_id,
+       (SELECT count(*) FROM (
+            SELECT jsonb_array_elements_text(p.unmet)
+            UNION
+            SELECT requirement FROM risk r
+            WHERE r.bao_cao_id = p.bao_cao_id AND requirement IS NOT NULL) points)
+       + (SELECT count(*) FROM risk r
+          WHERE r.bao_cao_id = p.bao_cao_id AND requirement IS NULL)
+       + p.citation_risks AS attention_count
+FROM part p
+"""
+
+
 @dataclass(frozen=True)
 class CaseRow:
     case: AssessmentCase
@@ -225,6 +263,14 @@ class CaseRepository:
                 params,
             ).fetchall()
         return [_case(row) for row in rows], total
+
+    def attention_counts(self, report_ids: Sequence[str]) -> dict[str, int]:
+        """Points to review per report, for reports the caller already got from ``list``."""
+        if not report_ids:
+            return {}
+        with connect_postgres(self.database_url) as connection:
+            rows = connection.execute(_ATTENTION_QUERY, {"ids": [*report_ids]}).fetchall()
+        return {row["bao_cao_id"]: int(row["attention_count"]) for row in rows}
 
     def get(
         self, ca_id: str, tenant_id: str | None = None, viewer: Viewer | None = None

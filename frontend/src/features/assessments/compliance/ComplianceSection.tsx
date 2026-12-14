@@ -20,8 +20,8 @@ import {
   requirementDisplayStatus,
   useReportPresentation,
 } from "../../reports/assessmentStatus";
+import { attentionOf } from "../../reports/attention";
 import { useInsufficientCauses } from "../../reports/causes";
-import { RequirementDistribution } from "../../reports/distributions";
 import {
   type Cause,
   CAUSES,
@@ -32,7 +32,8 @@ import {
   explainRequirement,
   viDate,
 } from "../../reports/explain";
-import { LegalBasis, legalSourceUrl } from "../../reports/legalBasis";
+import { LegalBasis } from "../../reports/legalBasis";
+import { legalSourceUrl } from "../../reports/lawText";
 import { focusDomId, useReportNav } from "../../reports/nav";
 import {
   criterionSnapshot,
@@ -45,6 +46,7 @@ import {
   useRequirementGroup,
   useRequirementName,
 } from "../../reports/reportIndex";
+import { machineNotes, OtherNotes } from "../../reports/ReadingNotes";
 import { OTHER_TOPIC, topicOrder, topicTitle } from "../../reports/topics";
 import { label } from "../../../shared/labels";
 import { useOpenEvidence } from "../evidence/EvidenceViewer";
@@ -84,6 +86,8 @@ const STATUS_ORDER = [
   "NOT_TRIGGERED",
   "OUTSIDE_REVIEW_SCOPE",
 ];
+/** Kept out of the default list: no answer is expected for them (their own filter shows them). */
+const NOT_ASSESSED = new Set(["NOT_TRIGGERED", "OUTSIDE_REVIEW_SCOPE"]);
 
 /** Every requirement to check, grouped by topic so a reader can go through the contract area by area. */
 export function TopicsSection({ content }: { content: ReportContent }) {
@@ -94,9 +98,32 @@ export function TopicsSection({ content }: { content: ReportContent }) {
   const [params, setParams] = useSearchParams();
   const results = content.compliance.requirement_results;
   const causes = useInsufficientCauses(content);
-  const selected = params.get("cause") as Cause | null;
-  const shown = selected ? results.filter((r) => reasonOf(r).cause === selected) : results;
-  const statuses = new Set(results.map(requirementDisplayStatus));
+  const attention = new Set(attentionOf(content, index).points.map((p) => p.key));
+  const cause = params.get("cause") as Cause | null;
+  // A cause explains "chưa kết luận được", so choosing one implies that status.
+  const status = cause ? "INSUFFICIENT" : params.get("status");
+  const matches = (r: RequirementResult, code: string | null) =>
+    code === "ATTENTION"
+      ? attention.has(r.yeu_cau_ca_id)
+      : code
+        ? requirementDisplayStatus(r) === code
+        : !NOT_ASSESSED.has(requirementDisplayStatus(r));
+  const hasFocus = (r: RequirementResult) =>
+    r.yeu_cau_ca_id === focus ||
+    (index.criteriaByRequirement.get(r.yeu_cau_ca_id) ?? []).some((c) => c.ket_qua_id === focus);
+  // A link to one result opens it whatever the filter.
+  const shown = results.filter(
+    (r) =>
+      (!!focus && hasFocus(r)) ||
+      (matches(r, status) && (!cause || reasonOf(r).cause === cause)),
+  );
+  const filters = [
+    [null, "Đã kiểm tra"] as const,
+    ["ATTENTION", "Cần xem lại"] as const,
+    ...STATUS_ORDER.map((code) => [code, label("requirement", code).text] as const),
+  ]
+    .map(([code, text]) => ({ code, text, n: results.filter((r) => matches(r, code)).length }))
+    .filter(({ code, n }) => n > 0 || code === null);
   // Requirements in scope without a stored result must show as "not run", never as compliant.
   const withoutResult = content.applicable_legal_scope.filter(
     (a) =>
@@ -108,45 +135,52 @@ export function TopicsSection({ content }: { content: ReportContent }) {
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
   const ordered = [...groups].sort((a, b) => topicOrder(a[0]) - topicOrder(b[0]));
-  const setCause = (cause: Cause | null) =>
+  const setFilter = (filter: { status?: string | null; cause?: Cause | null }) =>
     setParams((current) => {
       const next = new URLSearchParams(current);
-      next.delete("focus");
-      if (cause) next.set("cause", cause);
-      else next.delete("cause");
+      for (const key of ["focus", "status", "cause"]) next.delete(key);
+      for (const [key, value] of Object.entries(filter)) if (value) next.set(key, value);
       return next;
     });
 
   return (
     <Section
       title="Kiểm tra theo chủ đề"
-      description="Toàn bộ quy định pháp luật cần xét cho hợp đồng này, nhóm theo chủ đề. Mở một chủ đề rồi mở từng quy định để xem lý do, các điểm kiểm tra, đoạn hợp đồng làm bằng chứng và điều luật."
+      description="Mở một chủ đề, rồi mở từng quy định để xem lý do, đoạn hợp đồng làm bằng chứng và điều luật."
     >
       {results.length === 0 && <Empty>Chưa có kết quả cho lần chạy này.</Empty>}
-      {statuses.size > 1 && <RequirementDistribution results={results} />}
-      {causes.length > 0 && (
-        <div className="filter-row" role="group" aria-label="Lọc theo lý do">
-          <span className="muted small">Lọc theo lý do chưa kết luận:</span>
-          <button
-            type="button"
-            className="button"
-            aria-pressed={!selected}
-            onClick={() => setCause(null)}
-          >
-            Tất cả ({results.length})
-          </button>
-          {causes.map(([cause, { count }]) => (
+      {results.length > 0 && (
+        <div className="filter-row" role="group" aria-label="Lọc theo kết luận">
+          {filters.map(({ code, text, n }) => (
             <button
-              key={cause}
+              key={code ?? "ALL"}
               type="button"
               className="button"
-              aria-pressed={selected === cause}
-              onClick={() => setCause(cause)}
+              aria-pressed={(status ?? null) === code}
+              onClick={() => setFilter({ status: code })}
             >
-              {CAUSES[cause].title} ({count})
+              {text} ({n})
             </button>
           ))}
         </div>
+      )}
+      {status === "INSUFFICIENT" && causes.length > 1 && (
+        <label className="field cause-filter">
+          <span>Lý do chưa kết luận được</span>
+          <select
+            value={cause ?? ""}
+            onChange={(e) =>
+              setFilter({ status: "INSUFFICIENT", cause: (e.target.value || null) as Cause | null })
+            }
+          >
+            <option value="">Mọi lý do</option>
+            {causes.map(([code, { count }]) => (
+              <option key={code} value={code}>
+                {CAUSES[code].title} ({count})
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       <div className="stack">
         {ordered.map(([topic, items]) => {
@@ -154,25 +188,18 @@ export function TopicsSection({ content }: { content: ReportContent }) {
             (code) =>
               [code, items.filter((r) => requirementDisplayStatus(r) === code).length] as const,
           ).filter(([, n]) => n > 0);
-          const containsFocus = items.some(
-            (r) =>
-              r.yeu_cau_ca_id === focus ||
-              (index.criteriaByRequirement.get(r.yeu_cau_ca_id) ?? []).some(
-                (c) => c.ket_qua_id === focus,
-              ),
-          );
-          const flagged = items.some((r) =>
-            ["NON_COMPLIANT", "PARTIAL"].includes(requirementDisplayStatus(r)),
-          );
+          const containsFocus = !!focus && items.some(hasFocus);
+          const flagged = items.filter((r) => attention.has(r.yeu_cau_ca_id)).length;
           return (
             <details
-              key={topic}
+              key={`${topic}/${status}/${cause}`}
               className="topic"
-              open={containsFocus || flagged || !!selected || ordered.length === 1 || undefined}
+              open={containsFocus || flagged > 0 || !!cause || ordered.length === 1 || undefined}
             >
               <summary>
                 <span className="topic-title">{topicTitle(topic)}</span>
                 <span className="topic-counts">
+                  {flagged > 0 && <span className="badge tone-bad">{flagged} cần xem lại</span>}
                   {counts.map(([code, n]) => (
                     <span key={code} className={`badge tone-${label("requirement", code).tone}`}>
                       {n} {label("requirement", code).text.toLowerCase()}
@@ -326,7 +353,7 @@ function CriterionCard({ criterion }: { criterion: CriterionResult }) {
       {why ? (
         <p className="uncertain">Vì sao chưa kết luận: {why}</p>
       ) : (
-        <MachineText text={view?.explanation ?? criterion.giai_thich} />
+        <Explanation text={view?.explanation ?? criterion.giai_thich} />
       )}
       <AiSuggestionNote reason={criterion.uncertainty_reason} />
 
@@ -460,6 +487,17 @@ function CriterionCard({ criterion }: { criterion: CriterionResult }) {
   );
 }
 
+/** A contract read in batches leaves one note per batch: the finding first, the rest on demand. */
+function Explanation({ text }: { text: string | null | undefined }) {
+  if (!text || !/\bbatch\b|\bD\d+\b/i.test(text)) return <MachineText text={text} />;
+  return (
+    <>
+      <p>{machineNotes(text)[0]}</p>
+      <OtherNotes raw={text} />
+    </>
+  );
+}
+
 /** The AI's own conclusion when the backend did not accept it: a hint, clearly labelled. */
 export function AiSuggestionNote({ reason }: { reason: string | null | undefined }) {
   const hint = aiSuggestion(reason);
@@ -467,7 +505,7 @@ export function AiSuggestionNote({ reason }: { reason: string | null | undefined
   return (
     <p className="ai-suggestion">
       <strong>Gợi ý của AI, chưa được chấp nhận:</strong> {label("criterion", hint.finding).text}.{" "}
-      {hint.text} <span className="muted">Chuyên viên xác nhận hoặc sửa ở mục Rà soát.</span>
+      {hint.text} <span className="muted">Luật sư xác nhận hoặc sửa ở mục Rà soát.</span>
     </p>
   );
 }

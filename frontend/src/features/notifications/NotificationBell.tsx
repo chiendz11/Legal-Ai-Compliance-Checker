@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import type { NotificationRecord } from "../../shared/api/client";
@@ -9,6 +9,7 @@ import {
 } from "../../shared/api/queries";
 import { Icon } from "../../shared/components/icons";
 import { mockEnabled } from "../../shared/env";
+import { useDismiss } from "../../shared/useDismiss";
 
 const KIND_TONE: Record<NotificationRecord["kind"], string> = {
   NEW_REVIEW_REQUEST: "info",
@@ -35,19 +36,7 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [open]);
+  useDismiss(open, box, () => setOpen(false));
 
   if (mockEnabled || notifications.isError) return null;
   const unread = notifications.data?.unread_count ?? 0;

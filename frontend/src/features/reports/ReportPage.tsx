@@ -14,10 +14,11 @@ import { TopicsSection } from "../assessments/compliance/ComplianceSection";
 import { contractSourceUrl, EvidenceProvider } from "../assessments/evidence/EvidenceViewer";
 import { PdfViewer, type PdfTarget } from "../assessments/evidence/PdfViewer";
 import { ProfileSection } from "../assessments/profile/ProfileSection";
-import { ClientReviewPanel, LawyerRequestPanel } from "../review/PortalPanels";
+import { ClientReviewPanel, LawyerRequestPanel, useOfficialReportId } from "../review/PortalPanels";
 import { ReviewWorkbench } from "../review/ReviewWorkbench";
 import { viDate } from "./explain";
 import { LegalBasisContext } from "./legalBasis";
+import { LegalDrawerProvider } from "./LegalDrawer";
 import { focusDomId, TABS, type TabId, useReportNav } from "./nav";
 import { OverviewSection } from "./OverviewSection";
 import {
@@ -29,6 +30,7 @@ import {
 import { SimpleReport } from "./SimpleReport";
 import { TechnicalSection } from "./TechnicalSection";
 import { ReportPresentationContext } from "./assessmentStatus";
+import { useConclusion } from "./attention";
 
 export function ReportPage() {
   const { baoCaoId = "" } = useParams();
@@ -104,6 +106,7 @@ function ReportView({ record }: { record: ReportRecord }) {
     <ReportIndexContext.Provider value={index}>
       <RequirementNamesContext.Provider value={namesById}>
         <LegalBasisContext.Provider value={basisById}>
+          <LegalDrawerProvider baoCaoId={report.bao_cao_id}>
           <EvidenceProvider
             caseInfo={content.case}
             runId={record.run_id}
@@ -126,6 +129,7 @@ function ReportView({ record }: { record: ReportRecord }) {
               </div>
             </div>
           </EvidenceProvider>
+          </LegalDrawerProvider>
         </LegalBasisContext.Provider>
       </RequirementNamesContext.Provider>
     </ReportIndexContext.Provider>
@@ -225,10 +229,14 @@ function ReportBody({ record }: { record: ReportRecord }) {
   const client = useWorkspaceMode() === "client";
   // Clients always read the plain-language report; the technical views are the office's.
   const simple = useViewMode() === "simple" || client;
+  const status = client ? <ClientReviewPanel record={record} /> : null;
+  // The conclusion comes first, except on a draft a lawyer's official report has replaced.
+  const replaced = useOfficialReportId(record, client) !== null;
   return (
     <>
       <ReportHeader record={record} />
-      {client ? <ClientReviewPanel record={record} /> : <LawyerRequestPanel record={record} />}
+      {!client && <LawyerRequestPanel record={record} />}
+      {replaced && status}
       {mockEnabled && (
         <Notice tone="info">
           Dữ liệu mẫu (mock): báo cáo tham chiếu dùng để dựng giao diện, không phải kết quả chạy thật.
@@ -236,7 +244,7 @@ function ReportBody({ record }: { record: ReportRecord }) {
       )}
       {simple ? (
         <div className="report-content simple">
-          <SimpleReport report={report} />
+          <SimpleReport report={report} status={replaced ? null : status} />
         </div>
       ) : (
       <div className="report-layout">
@@ -278,12 +286,12 @@ function ReportHeader({ record }: { record: ReportRecord }) {
   const published = report.report_status === "PUBLISHED";
   const client = useWorkspaceMode() === "client";
   const simple = useViewMode() === "simple" || client;
-  const exportUrl = (format: string) =>
-    `/api/v1/reports/${encodeURIComponent(report.bao_cao_id)}/export?format=${format}`;
+  const exportUrl = (query: string) =>
+    `/api/v1/reports/${encodeURIComponent(report.bao_cao_id)}/export?format=${query}`;
   return (
     <header className="report-header">
       <p className="crumbs">
-        {client ? <Link to="/">Hợp đồng của tôi</Link> : <Link to="/cases">Hồ sơ</Link>} / Báo cáo
+        {client ? <Link to="/">Hợp đồng của tôi</Link> : <Link to="/cases">Hợp đồng</Link>} / Báo cáo
       </p>
       <h1>{name}</h1>
       <div className="header-meta">
@@ -309,8 +317,10 @@ function ReportHeader({ record }: { record: ReportRecord }) {
       <div className="actions">
         {!client && <ModeSwitch />}
         {!mockEnabled && <SplitToggle />}
-        {!mockEnabled && simple && (
-          <a className="button" href={exportUrl("pdf")}>
+        {/* The client's official report has its downloads next to the lawyer's confirmation. */}
+        {!mockEnabled && simple && !(client && published) && (
+          // The short file holds what this view shows; the full one is in the advanced view.
+          <a className="button" href={exportUrl("pdf&detail=summary")}>
             <Icon name="download" />
             {published ? "Tải báo cáo (PDF)" : "Tải bản nháp (PDF)"}
           </a>
@@ -324,8 +334,10 @@ function ReportHeader({ record }: { record: ReportRecord }) {
             <div className="menu-list">
               {(
                 [
-                  ["pdf", "PDF – để đọc, in"],
-                  ["docx", "Word (DOCX) – để chỉnh sửa"],
+                  ["pdf", "PDF đầy đủ"],
+                  ["docx", "Word đầy đủ"],
+                  ["pdf&detail=summary", "PDF rút gọn – gửi khách"],
+                  ["docx&detail=summary", "Word rút gọn – gửi khách"],
                   ["json", "JSON – dữ liệu gốc có dấu xác thực"],
                 ] as const
               ).map(([format, text]) => (
@@ -354,12 +366,8 @@ function SplitToggle() {
 function SectionNav({ record }: { record: ReportRecord }) {
   const { tab, go } = useReportNav();
   const content = record.report.report_json;
-  const results = content.compliance.requirement_results;
-  const attention =
-    results.filter((r) => r.status === "NON_COMPLIANT" || r.status === "PARTIAL").length +
-    content.risks.compliance.length +
-    content.risks.citation.length;
-  const counts: Partial<Record<TabId, number>> = { topics: results.length };
+  const { attention, assessed } = useConclusion(content);
+  const counts: Partial<Record<TabId, number>> = { topics: assessed };
   const steps = TABS.filter((t) => t.id !== "technical");
   return (
     <nav className="section-nav" aria-label="Mục lục báo cáo">
@@ -373,9 +381,9 @@ function SectionNav({ record }: { record: ReportRecord }) {
         >
           <span className="section-num">{i + 1}</span>
           <span className="section-title">{t.title}</span>
-          {t.id === "overview" && attention > 0 && (
-            <span className="section-count hot" title="Điểm cần chú ý">
-              {attention}
+          {t.id === "overview" && attention.total > 0 && (
+            <span className="section-count hot" title="Điểm cần xem lại">
+              {attention.total}
             </span>
           )}
           {counts[t.id] !== undefined && <span className="section-count">{counts[t.id]}</span>}
@@ -387,7 +395,7 @@ function SectionNav({ record }: { record: ReportRecord }) {
         aria-current={tab === "technical" ? "page" : undefined}
         onClick={() => go("technical")}
       >
-        <span className="section-title">Chi tiết kỹ thuật (cho kỹ sư)</span>
+        <span className="section-title">Chi tiết kỹ thuật</span>
       </button>
     </nav>
   );

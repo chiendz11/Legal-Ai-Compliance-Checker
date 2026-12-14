@@ -323,7 +323,7 @@ export interface paths {
         };
         /**
          * Export the exact report version
-         * @description Require export permission; preserve report ID/version and provenance. Unpublished exports visibly retain DRAFT/REVIEW_REQUIRED markings. Every export carries a verification stamp (report ID/version/status, run, review revision, SHA-256 of the stored report JSON with sorted keys, source SHA-256, knowledge snapshot, rule/knowledge versions, publication and export actor/time); the digest is also sent as X-Report-SHA256. format=json returns {verification, report} with the exact stored report.
+         * @description Require export permission; preserve report ID/version and provenance. Unpublished exports visibly retain DRAFT/REVIEW_REQUIRED markings. Every export carries a verification stamp (report ID/version/status, run, review revision, SHA-256 of the stored report JSON with sorted keys, source SHA-256, knowledge snapshot, rule/knowledge versions, publication and export actor/time); the digest is also sent as X-Report-SHA256. format=json returns {verification, report} with the exact stored report. detail=summary gives the client's short PDF/DOCX: the conclusion, the points to look at and what to do; it is ignored for json.
          */
         get: operations["exportReport"];
         put?: never;
@@ -346,6 +346,26 @@ export interface paths {
          * @description Names, numbers, effective ranges and verification flags for every legal-basis ID in the report, read from the knowledge snapshot pinned in audit.context. Unknown IDs are returned as UNKNOWN. Verification flags are shown as stored, never upgraded.
          */
         get: operations["getReportLegalBasis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{bao_cao_id}/legal-basis/{legal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open one law a report relies on
+         * @description Full stored text, validity on the contract and assessment dates, and directly related documents, read from the knowledge snapshot pinned in audit.context. The text is returned exactly as stored. A requirement version opens the article it comes from. 404 when the snapshot has no such source.
+         */
+        get: operations["getReportLegalSource"];
         put?: never;
         post?: never;
         delete?: never;
@@ -408,6 +428,26 @@ export interface paths {
          * @description AUTH_MODE=on only (409 otherwise). Sets an HttpOnly SameSite=Strict session cookie; the same token is accepted as Authorization: Bearer. Repeated failures per user/client are throttled (403).
          */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a client account and sign in
+         * @description Needs AUTH_MODE=on and AUTH_SELF_REGISTRATION=on (409 otherwise, or when the e-mail already has an account). Always a client (viewer, uploader); the e-mail is not verified. Attempts per client are throttled (403).
+         */
+        post: operations["register"];
         delete?: never;
         options?: never;
         head?: never;
@@ -844,6 +884,8 @@ export interface components {
             requirement_status_counts?: {
                 [key: string]: number;
             };
+            /** Attention Count */
+            attention_count?: number | null;
             /**
              * Review Request Status
              * @default NONE
@@ -1349,6 +1391,8 @@ export interface components {
             /** Verification */
             verification?: string | null;
             document?: components["schemas"]["LegalDocumentRef"] | null;
+            /** Validity */
+            validity?: components["schemas"]["LegalValidity"][];
         };
         /** LegalDocumentRef */
         LegalDocumentRef: {
@@ -1393,6 +1437,8 @@ export interface components {
             requirement_status_counts?: {
                 [key: string]: number;
             };
+            /** Attention Count */
+            attention_count?: number | null;
             /**
              * Review Request Status
              * @default NONE
@@ -2298,6 +2344,8 @@ export interface components {
             /** Verification */
             verification?: string | null;
             document?: components["schemas"]["LegalDocumentRef"] | null;
+            /** Validity */
+            validity?: components["schemas"]["LegalValidity"][];
         };
         /** RequirementResult */
         Output_RequirementResult: {
@@ -2689,6 +2737,11 @@ export interface components {
             auth_mode: "on" | "off";
             /** Google Oauth Enabled */
             google_oauth_enabled: boolean;
+            /**
+             * Self Registration Enabled
+             * @default false
+             */
+            self_registration_enabled: boolean;
         };
         /** BulkConfirmRequest */
         Input_BulkConfirmRequest: {
@@ -3034,6 +3087,116 @@ export interface components {
         Output_MarkedRead: {
             /** Updated */
             updated: number;
+        };
+        /**
+         * LegalValidity
+         * @description Whether a document was in force on one date, from the snapshot the report pinned.
+         */
+        LegalValidity: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "CONTRACT_DATE" | "ASSESSMENT_DATE";
+            /** Date */
+            date: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "IN_FORCE" | "NOT_YET" | "EXPIRED" | "UNKNOWN";
+        };
+        /** LegalDocumentDetail */
+        LegalDocumentDetail: {
+            /** Van Ban Id */
+            van_ban_id: string;
+            /** So Hieu */
+            so_hieu?: string | null;
+            /** Ten Van Ban */
+            ten_van_ban?: string | null;
+            /** Effective From */
+            effective_from?: string | null;
+            /** Effective To */
+            effective_to?: string | null;
+            /** End Unverified */
+            end_unverified: boolean;
+            /**
+             * Amendment
+             * @enum {string}
+             */
+            amendment: "NONE" | "PARTIAL" | "UNVERIFIED" | "PARENT";
+            /** Consolidated */
+            consolidated: boolean;
+            /** Url */
+            url?: string | null;
+            /** Checked At */
+            checked_at?: string | null;
+        };
+        /**
+         * LegalRelation
+         * @description INCOMING: the other document changed this one. OUTGOING: this one changed it.
+         */
+        LegalRelation: {
+            /** Relation Type */
+            relation_type: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "INCOMING" | "OUTGOING";
+            /** Effective From */
+            effective_from?: string | null;
+            /** Scope */
+            scope?: string | null;
+            document: components["schemas"]["LegalDocumentDetail"];
+        };
+        /** LegalArticleRef */
+        LegalArticleRef: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * LegalSourceDetail
+         * @description One law opened for reading; the text is exactly what the pinned snapshot stores.
+         */
+        Output_LegalSourceDetail: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "DOCUMENT" | "ARTICLE";
+            /** Title */
+            title: string;
+            /** Text */
+            text?: string | null;
+            /** Text Note */
+            text_note?: ("OCR" | "MAY_BE_CUT") | null;
+            /** Pages */
+            pages?: (number | null)[] | null;
+            /** Url */
+            url?: string | null;
+            /** Verification */
+            verification?: string | null;
+            document?: components["schemas"]["LegalDocumentDetail"] | null;
+            /** Validity */
+            validity: components["schemas"]["LegalValidity"][];
+            /** Relations */
+            relations: components["schemas"]["LegalRelation"][];
+            /** Cited Articles */
+            cited_articles: components["schemas"]["LegalArticleRef"][];
+        };
+        /** RegisterRequest */
+        Input_RegisterRequest: {
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
         };
     };
     responses: never;
@@ -3420,6 +3583,8 @@ export interface operations {
                 date_to?: string;
                 /** @description -recent: latest activity (newest run or upload) first */
                 sort?: "-recent" | "ca_id" | "-ngay_danh_gia" | "ngay_danh_gia" | "-latest_run";
+                /** @description Also return attention_count (points to review) for each case */
+                with_attention?: boolean;
             };
             header?: never;
             path?: never;
@@ -4315,6 +4480,7 @@ export interface operations {
         parameters: {
             query?: {
                 format?: "pdf" | "docx" | "json";
+                detail?: "full" | "summary";
             };
             header?: never;
             path: {
@@ -4411,6 +4577,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Output_LegalBasisList"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description No permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Object not found in the caller's permitted scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Pinned knowledge snapshot is not available */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    getReportLegalSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bao_cao_id: string;
+                legal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_LegalSourceDetail"];
                 };
             };
             /** @description Unauthenticated */
@@ -4628,6 +4871,84 @@ export interface operations {
         responses: {
             /** @description Signed in */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_SessionInfo"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description No permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Object not found in the caller's permitted scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description State/revision conflict or result not ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Input_RegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Created and signed in */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

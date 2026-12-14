@@ -20,11 +20,11 @@ const STEPS = [
 const SECTIONS = [
   [
     "1. Tổng quan",
-    "Đọc mục này trước: kết luận chung, những điểm cần chú ý (quy định không đạt, rủi ro kèm việc cần làm), vì sao một số quy định chưa kết luận được và việc nên làm tiếp.",
+    "Đọc mục này trước: kết luận chung, những điểm cần xem lại (quy định không đạt hoặc có rủi ro, kèm việc cần làm), vì sao một số quy định chưa kết luận được và việc nên làm tiếp.",
   ],
   [
     "2. Kết quả kiểm tra",
-    "Toàn bộ quy định cần xét, nhóm theo chủ đề (giá và thanh toán, bàn giao, bảo hành…). Mở từng quy định để xem lý do, các điểm kiểm tra, đoạn hợp đồng làm bằng chứng, điều luật và việc cần làm.",
+    "Các quy định đã kiểm tra, nhóm theo chủ đề (giá và thanh toán, bàn giao, bảo hành…). Bấm số lượng ở đầu trang để lọc theo kết luận. Mở từng quy định để xem lý do, các điểm kiểm tra, đoạn hợp đồng làm bằng chứng, điều luật và việc cần làm.",
   ],
   [
     "3. Hợp đồng",
@@ -32,7 +32,7 @@ const SECTIONS = [
   ],
   [
     "4. Rà soát và phát hành",
-    "Dành cho chuyên viên: xác nhận, sửa hoặc yêu cầu bổ sung từng kết luận, rồi phát hành báo cáo chính thức.",
+    "Dành cho luật sư: xác nhận, sửa hoặc yêu cầu bổ sung từng kết luận, rồi phát hành báo cáo chính thức.",
   ],
   [
     "Chi tiết kỹ thuật",
@@ -45,14 +45,15 @@ const SECTIONS = [
 ];
 
 const TERMS = [
-  ["Tuân thủ", "Hợp đồng đáp ứng quy định, có đoạn hợp đồng làm bằng chứng."],
-  ["Tuân thủ một phần", "Đáp ứng một số điểm kiểm tra, còn thiếu hoặc sai ở điểm khác."],
-  ["Không tuân thủ", "Hợp đồng vi phạm hoặc thiếu nội dung bắt buộc của quy định."],
-  ["Chưa đủ căn cứ", "Hệ thống chưa đủ thông tin để kết luận. Không có nghĩa là hợp đồng vi phạm. Lý do cụ thể được ghi ở từng quy định và trong mục Tổng quan."],
+  ["Điểm cần xem lại", "Một quy định không đạt hoặc có rủi ro. Nhiều rủi ro của cùng một quy định tính là một điểm; mỗi văn bản luật hợp đồng dẫn sai hoặc chưa xác minh được tính một điểm."],
+  ["Đạt", "Hợp đồng đáp ứng quy định, có đoạn hợp đồng làm bằng chứng."],
+  ["Đạt một phần", "Đáp ứng một số điểm kiểm tra, còn thiếu hoặc sai ở điểm khác."],
+  ["Không đạt", "Hợp đồng vi phạm hoặc thiếu nội dung bắt buộc của quy định."],
+  ["Chưa kết luận được", "Hệ thống chưa đủ thông tin để kết luận. Không có nghĩa là hợp đồng vi phạm. Lý do cụ thể được ghi ở từng quy định và trong mục Tổng quan."],
   ["Quy định áp dụng", "Một yêu cầu pháp luật (ví dụ: đặt cọc không quá 5% giá bán) mà hợp đồng loại này phải đáp ứng tại ngày ký."],
   ["Điểm kiểm tra", "Một ý cụ thể cần kiểm tra trong một quy định. Mỗi quy định có một hoặc nhiều điểm kiểm tra."],
   ["Chưa xác định", "Điểm kiểm tra chưa có kết luận, thường vì chưa chạy AI hoặc chưa tìm thấy đoạn hợp đồng liên quan."],
-  ["Bản nháp / Đã phát hành", "Bản nháp là kết quả máy, chưa được chuyên viên duyệt. Chỉ bản Đã phát hành mới dùng như kết luận chính thức."],
+  ["Bản nháp / Đã phát hành", "Bản nháp là kết quả máy, chưa được luật sư duyệt. Chỉ bản Đã phát hành mới dùng như kết luận chính thức."],
 ];
 
 /** Plain-language guide: what the system does, how to read a report, and the terms it uses. */
@@ -60,7 +61,7 @@ export function HelpPage() {
   return (
     <Section
       title="Hướng dẫn sử dụng"
-      description="Hệ thống kiểm tra hợp đồng mua bán căn hộ chung cư với quy định pháp luật hiện hành và chỉ ra điểm cần chú ý. Kết quả là bản nháp hỗ trợ chuyên viên, không thay thế ý kiến pháp lý."
+      description="Hệ thống kiểm tra hợp đồng mua bán căn hộ chung cư với quy định pháp luật hiện hành và chỉ ra điểm cần xem lại. Kết quả là bản nháp hỗ trợ luật sư, không thay thế ý kiến pháp lý."
     >
       <h3 className="subhead">Cách hoạt động</h3>
       <ol className="help-steps">
@@ -91,15 +92,15 @@ export function HelpPage() {
         <div>
           <dt>Nâng cao</dt>
           <dd>
-            Dành cho chuyên viên: toàn bộ quy định theo chủ đề, điểm kiểm tra, căn cứ pháp lý, thông
+            Dành cho luật sư: toàn bộ quy định theo chủ đề, điểm kiểm tra, căn cứ pháp lý, thông
             tin đọc từ hợp đồng và phần rà soát, phát hành. Các mục bên dưới mô tả chế độ này.
           </dd>
         </div>
         <div>
           <dt>Đổi chế độ</dt>
           <dd>
-            Dùng công tắc “Chế độ hiển thị” ở cuối thanh bên hoặc ở đầu trang báo cáo. Hai chế độ
-            đọc cùng một kết quả; chế độ Đơn giản chỉ hiển thị ít hơn.
+            Dùng công tắc “Chế độ hiển thị” trong menu tài khoản ở cuối thanh bên hoặc ở đầu trang
+            báo cáo. Hai chế độ đọc cùng một kết quả; chế độ Đơn giản chỉ hiển thị ít hơn.
           </dd>
         </div>
       </dl>

@@ -15,7 +15,7 @@ import { useCasesPath } from "../../shared/auth";
 import { useViewMode } from "../../shared/viewMode";
 
 const STAGE_LABELS: Record<string, string> = {
-  INTAKE: "Tiếp nhận hồ sơ",
+  INTAKE: "Tiếp nhận hợp đồng",
   DOCUMENT_INTELLIGENCE: "Trích xuất hợp đồng",
   SCOPE_RESOLUTION: "Xác định phạm vi",
   TEMPORAL_RESOLUTION: "Chọn phiên bản theo thời điểm",

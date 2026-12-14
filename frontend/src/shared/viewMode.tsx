@@ -46,7 +46,7 @@ export function useViewMode(): ViewMode {
 
 const MODES: [ViewMode, string, string][] = [
   ["simple", "Đơn giản", "Chỉ kết luận, các điểm cần xem lại và việc nên làm"],
-  ["advanced", "Nâng cao", "Đầy đủ từng quy định, căn cứ pháp lý và phần rà soát của chuyên viên"],
+  ["advanced", "Nâng cao", "Đầy đủ từng quy định, căn cứ pháp lý và phần rà soát của luật sư"],
 ];
 
 export function ModeSwitch() {

@@ -98,6 +98,8 @@ class Settings:
     auth_mode: str = "off"
     auth_secret: str | None = None
     auth_session_hours: int = 8
+    # Anyone may create a client account with an e-mail and password (the e-mail is not verified).
+    auth_self_registration: bool = False
     # Google sign-in (OIDC). Enabled only when AUTH_MODE=on and all three values are set.
     google_client_id: str | None = None
     google_client_secret: str | None = None
@@ -260,6 +262,8 @@ class Settings:
             auth_mode=os.getenv("AUTH_MODE", "off"),
             auth_secret=os.getenv("AUTH_SECRET") or None,
             auth_session_hours=int(os.getenv("AUTH_SESSION_HOURS", "8")),
+            auth_self_registration=os.getenv("AUTH_SELF_REGISTRATION", "off").strip().lower()
+            in {"1", "on", "true", "yes"},
             google_client_id=os.getenv("GOOGLE_CLIENT_ID") or None,
             google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET") or None,
             google_redirect_uri=os.getenv("GOOGLE_REDIRECT_URI") or None,

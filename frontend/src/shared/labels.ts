@@ -6,10 +6,10 @@ const table: Record<string, Record<string, Label>> = {
   requirement: {
     OUTSIDE_REVIEW_SCOPE: { text: "Ngoài phạm vi rà soát dự thảo", tone: "neutral" },
     NOT_TRIGGERED: { text: "Không phát sinh điều kiện", tone: "neutral" },
-    COMPLIANT: { text: "Tuân thủ", tone: "good" },
-    PARTIAL: { text: "Tuân thủ một phần", tone: "warn" },
-    NON_COMPLIANT: { text: "Không tuân thủ", tone: "bad" },
-    INSUFFICIENT: { text: "Chưa đủ căn cứ", tone: "unknown" },
+    COMPLIANT: { text: "Đạt", tone: "good" },
+    PARTIAL: { text: "Đạt một phần", tone: "warn" },
+    NON_COMPLIANT: { text: "Không đạt", tone: "bad" },
+    INSUFFICIENT: { text: "Chưa kết luận được", tone: "unknown" },
   },
   criterion: {
     OUTSIDE_REVIEW_SCOPE: { text: "Ngoài phạm vi rà soát dự thảo", tone: "neutral" },
@@ -40,7 +40,7 @@ const table: Record<string, Record<string, Label>> = {
     MEDIUM: { text: "Trung bình", tone: "warn" },
     HIGH: { text: "Cao", tone: "bad" },
     CRITICAL: { text: "Nghiêm trọng", tone: "bad" },
-    REVIEW_REQUIRED: { text: "Cần chuyên viên xem xét", tone: "unknown" },
+    REVIEW_REQUIRED: { text: "Cần luật sư xem xét", tone: "unknown" },
   },
   riskType: {
     COMPLIANCE: { text: "Tuân thủ", tone: "neutral" },
@@ -63,6 +63,7 @@ const table: Record<string, Record<string, Label>> = {
     CATALOG_TITLE_YEAR_MATCH: { text: "Khớp tên luật và năm ban hành", tone: "good" },
     CONTRACT_NUMBER_ANCHOR_MATCH: { text: "Liên kết theo mỏ neo số hiệu trong hợp đồng", tone: "good" },
     NAME_ONLY_VERSION_IDENTITY_AMBIGUOUS: { text: "Chỉ nêu tên văn bản, chưa đủ thông tin xác định phiên bản", tone: "warn" },
+    NUMBER_IDENTITY_TEMPORAL_DOMAIN_REVIEW_PENDING: { text: "Chưa xác minh được số hiệu, hiệu lực và lĩnh vực của văn bản", tone: "unknown" },
     NUMBER_NOT_IN_CATALOG: { text: "Số hiệu chưa có trong danh mục luật", tone: "warn" },
     NUMBER_TITLE_MISMATCH: { text: "Tên văn bản không khớp với số hiệu", tone: "bad" },
     NUMBER_YEAR_MISMATCH: { text: "Năm ban hành không khớp với số hiệu", tone: "bad" },
@@ -70,6 +71,7 @@ const table: Record<string, Record<string, Label>> = {
   },
   docStatus: {
     HISTORICAL: { text: "Hết hiệu lực (đã có luật mới thay thế)", tone: "warn" },
+    HISTORICAL_CAN_XAC_MINH_NGAY_HET_HIEU_LUC: { text: "Hết hiệu lực (ngày hết hiệu lực cần xác minh)", tone: "warn" },
     CURRENT: { text: "Đang có hiệu lực hiện hành", tone: "good" },
     AMENDED_PARTIAL: { text: "Đang có hiệu lực (đã sửa đổi một phần)", tone: "info" },
     CHUA_XAC_MINH_TOAN_BO_SUA_DOI: { text: "Đang hiệu lực (cần rà soát sửa đổi)", tone: "neutral" },
@@ -81,6 +83,8 @@ const table: Record<string, Record<string, Label>> = {
   actionType: {
     SUA_DOI_DIEU_KHOAN: { text: "Sửa đổi điều khoản", tone: "bad" },
     BO_SUNG_DIEU_KHOAN: { text: "Bổ sung điều khoản", tone: "warn" },
+    ADD: { text: "Bổ sung điều khoản", tone: "warn" },
+    AMEND_OR_PERFORM_CORRECTIVE_ACTION: { text: "Sửa điều khoản hoặc khắc phục", tone: "bad" },
     THAY_THE_CAN_CU: { text: "Cập nhật căn cứ pháp luật", tone: "info" },
     VERIFY: { text: "Xác minh thực tế", tone: "unknown" },
     VERIFY_REFERENCE: { text: "Xác minh viện dẫn pháp luật", tone: "unknown" },

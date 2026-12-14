@@ -82,7 +82,7 @@ export function ReviewQueuePage() {
   return (
     <Section
       title="Hàng đợi thẩm định"
-      description="Hồ sơ khách hàng đã chủ động gửi cho văn phòng. Tiếp nhận sau khi kiểm tra xung đột lợi ích, rồi rà soát và phát hành bản chính thức."
+      description="Hợp đồng khách hàng đã chủ động gửi cho văn phòng. Tiếp nhận sau khi kiểm tra xung đột lợi ích, rồi rà soát và phát hành bản chính thức."
       actions={
         <Link className="button" to="/upload">
           <Icon name="upload" /> Tải hợp đồng hộ khách
@@ -124,11 +124,11 @@ export function ReviewQueuePage() {
           <Icon name="search" />
           <input
             type="search"
-            placeholder="Tìm theo tên hồ sơ, khách hàng, mã ca…"
+            placeholder="Tìm theo tên hợp đồng, khách hàng, mã ca…"
             value={search}
             maxLength={200}
             onChange={(e) => setSearch(e.target.value)}
-            aria-label="Tìm hồ sơ"
+            aria-label="Tìm hợp đồng"
           />
         </label>
       </div>
@@ -140,20 +140,20 @@ export function ReviewQueuePage() {
       ) : data.items.length === 0 ? (
         <Empty>
           {q
-            ? "Không có hồ sơ nào khớp tìm kiếm."
+            ? "Không có hợp đồng nào khớp tìm kiếm."
             : tab === "pending"
               ? "Chưa có yêu cầu nào đang chờ tiếp nhận."
-              : "Chưa có hồ sơ nào ở mục này."}
+              : "Chưa có hợp đồng nào ở mục này."}
         </Empty>
       ) : (
         <>
           <Table>
             <thead>
               <tr>
-                <th>Hồ sơ</th>
+                <th>Hợp đồng</th>
                 <th>Khách hàng</th>
                 <th>Gửi lúc</th>
-                <th>Điểm cần chú ý</th>
+                <th>Kết quả</th>
                 <th>Trạng thái</th>
                 <th aria-label="Thao tác" />
               </tr>
@@ -181,7 +181,7 @@ export function ReviewQueuePage() {
                     <td>
                       <span className="risk-pills">
                         <span className={`pill ${item.non_compliant_count ? "tone-bad" : "tone-neutral"}`}>
-                          {item.non_compliant_count} chưa đạt
+                          {item.non_compliant_count} không đạt
                         </span>
                         <span className={`pill ${item.high_risk_count ? "tone-warn" : "tone-neutral"}`}>
                           {item.high_risk_count} rủi ro cao
@@ -209,7 +209,7 @@ export function ReviewQueuePage() {
                 Trước
               </button>
               <span className="muted small">
-                Trang {page}/{pages} · {data.total} hồ sơ
+                Trang {page}/{pages} · {data.total} hợp đồng
               </span>
               <button
                 type="button"

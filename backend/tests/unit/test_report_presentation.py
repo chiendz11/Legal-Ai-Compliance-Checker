@@ -7,6 +7,7 @@ from legal_checker.modules.recommendations.rendering import bind_draft_slots, ob
 from legal_checker.modules.reports.exporter import export_report, report_document
 from legal_checker.modules.reports.presentation import build_presentation, coverage_view
 from legal_checker.modules.reports.repository import report_digest
+from legal_checker.modules.reports.wording import label
 from legal_checker.shared.contracts.aggregation import RequirementResult
 from legal_checker.shared.contracts.reasoning import CriterionResult
 from test_report_export import minimal_report
@@ -83,7 +84,7 @@ def test_legacy_audit_keeps_raw_code_but_displays_correct_disposition(dispositio
     assert report.model_dump(mode="json") == before
     assert b'"presentation"' not in export_report(report, "json")
     document = str(report_document(report).blocks)
-    assert view.requirements["R"].display_status in document
+    assert label("requirement", view.requirements["R"].display_status) in document
     assert content.audit["diagnostics"][0]["code"] == "INSUFFICIENT_REQUIREMENT"
 
 

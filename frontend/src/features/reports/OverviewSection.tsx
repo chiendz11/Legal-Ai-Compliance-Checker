@@ -1,9 +1,10 @@
 import { useSearchParams } from "react-router-dom";
 
-import type { FinalReport, ReportContent } from "../../shared/api/client";
+import type { FinalReport } from "../../shared/api/client";
 import { fieldLabel } from "../../shared/fieldLabels";
 import { label } from "../../shared/labels";
 import { requirementDisplayStatus } from "./assessmentStatus";
+import { type AttentionPoint, useConclusion } from "./attention";
 import { NEXT_STEP, useInsufficientCauses } from "./causes";
 import { aiUsage, type Cause, CAUSES, viDate } from "./explain";
 import { useReportNav } from "./nav";
@@ -14,97 +15,42 @@ import {
 } from "../assessments/compliance/ComplianceSection";
 import { RiskCard } from "../assessments/risks/RisksSection";
 
-type Tone = "good" | "warn" | "bad" | "unknown";
-
-/** One headline from the stored statuses; nothing is scored or recomputed. */
-function verdict(content: ReportContent): { tone: Tone; title: string; text: string } {
-  const results = content.compliance.requirement_results;
-  const shown = results.map(requirementDisplayStatus);
-  const n = (code: string) => shown.filter((s) => s === code).length;
-  const [bad, partial, ok, unknown] = [n("NON_COMPLIANT"), n("PARTIAL"), n("COMPLIANT"), n("INSUFFICIENT")];
-  // Rows outside the chosen review scope or not triggered are neither met nor missing.
-  const assessed = results.length - n("OUTSIDE_REVIEW_SCOPE") - n("NOT_TRIGGERED");
-  if (results.length === 0)
-    return {
-      tone: "unknown",
-      title: "Chưa có kết quả đánh giá",
-      text: "Lần chạy này chưa tạo được kết quả cho quy định nào.",
-    };
-  if (bad > 0)
-    return {
-      tone: "bad",
-      title: `Phát hiện ${bad} quy định hợp đồng không tuân thủ`,
-      text: "Xem mục “Cần chú ý” để biết điều khoản nào và căn cứ pháp lý.",
-    };
-  if (partial > 0)
-    return {
-      tone: "warn",
-      title: `${partial} quy định chỉ được tuân thủ một phần`,
-      text: "Xem mục “Cần chú ý” để biết phần nào còn thiếu.",
-    };
-  if (assessed === 0)
-    return {
-      tone: "unknown",
-      title: "Không có quy định nào cần kết luận trong phạm vi đã chọn",
-      text: "Các quy định được xét đều nằm ngoài phạm vi rà soát hoặc không phát sinh nghĩa vụ.",
-    };
-  if (ok === assessed)
-    return {
-      tone: "good",
-      title: `Hợp đồng đáp ứng cả ${ok} quy định đã kiểm tra`,
-      text: `Kết quả vẫn cần chuyên viên duyệt trước khi dùng chính thức.`,
-    };
-  if (unknown === assessed)
-    return {
-      tone: "unknown",
-      title: "Chưa đủ căn cứ để kết luận",
-      text: `Hệ thống chưa phát hiện vi phạm nào, nhưng cả ${unknown} quy định đã kiểm tra đều còn thiếu thông tin để kết luận. Lý do và việc cần làm ở bên dưới.`,
-    };
-  return {
-    tone: "unknown",
-    title: `${ok} quy định tuân thủ, ${unknown} quy định chưa đủ căn cứ`,
-    text: `Đã kiểm tra ${assessed} quy định, chưa phát hiện vi phạm. Các quy định chưa đủ căn cứ cần bổ sung thông tin.`,
-  };
+/** Why a requirement without a conclusion is still a point to review. */
+function pointReason({ requirement, criteria }: AttentionPoint): string | null {
+  if (requirement?.status !== "INSUFFICIENT" || !criteria.length) return null;
+  const rest = requirement.so_unknown;
+  return `${criteria.length} điểm kiểm tra thiếu nội dung hoặc trái quy định${
+    rest ? `; còn ${rest} điểm chưa xác định nên quy định chưa có kết luận chung` : ""
+  }.`;
 }
 
 export function OverviewSection({ report }: { report: FinalReport }) {
   const content = report.report_json;
   const { go } = useReportNav();
   const [, setParams] = useSearchParams();
-  const results = content.compliance.requirement_results;
   const scope = content.applicable_legal_scope;
   const notApplicable = scope.filter((a) => a.applicability_status === "NOT_APPLICABLE").length;
-  const attention = results
-    .filter((r) => r.status === "NON_COMPLIANT" || r.status === "PARTIAL")
-    .sort((a, b) => (a.status === b.status ? 0 : a.status === "NON_COMPLIANT" ? -1 : 1));
-  const foundRisks = [...content.risks.compliance, ...content.risks.citation];
-  const attentionCount = attention.length + foundRisks.length;
+  const { attention, ok, insufficient, outside, notTriggered, assessed, head } =
+    useConclusion(content);
   const reasonOf = useRequirementReason();
   const index = useReportIndex();
-  const toAttention = () =>
-    document.getElementById("attention-block")?.scrollIntoView({ block: "start", behavior: "smooth" });
-  const shownStatus = results.map(requirementDisplayStatus);
-  const insufficient = shownStatus.filter((s) => s === "INSUFFICIENT").length;
-  const outside = shownStatus.filter((s) => s === "OUTSIDE_REVIEW_SCOPE").length;
-  const notTriggered = shownStatus.filter((s) => s === "NOT_TRIGGERED").length;
-  const assessed = results.length - outside - notTriggered;
   const causes = useInsufficientCauses(content);
-  const head = verdict(content);
 
-  const showCause = (cause: Cause) =>
+  const openResults = (filter: { status?: string; cause?: Cause }) =>
     setParams((params) => {
-      const next = new URLSearchParams({ tab: "topics", cause });
+      const next = new URLSearchParams({ tab: "topics", ...filter });
       const view = params.get("view");
       if (view) next.set("view", view);
       return next;
     });
 
   const steps = [
-    ...(attentionCount ? ["Xem phần “Cần chú ý” bên dưới và xử lý từng điểm."] : []),
-    ...causes.map(([cause]) => NEXT_STEP[cause]).filter((s): s is string => !!s),
+    ...(attention.total ? ["Xử lý từng điểm cần xem lại ở trên."] : []),
+    // The most frequent causes only; every cause is explained in the list above.
+    ...causes.map(([cause]) => NEXT_STEP[cause]).filter((s): s is string => !!s).slice(0, 3),
     report.report_status === "PUBLISHED"
       ? "Báo cáo đã phát hành; mọi chỉnh sửa sau này tạo phiên bản mới."
-      : "Khi đã đủ thông tin, chuyên viên duyệt và phát hành báo cáo ở mục “Rà soát và phát hành”.",
+      : "Khi đã đủ thông tin, luật sư duyệt và phát hành báo cáo ở mục “Rà soát và phát hành”.",
   ];
 
   return (
@@ -116,50 +62,68 @@ export function OverviewSection({ report }: { report: FinalReport }) {
       </section>
 
       <div className="stats">
-        <button type="button" className="stat" onClick={() => go("topics")}>
-          <strong>{assessed}</strong>
-          <span>quy định đã kiểm tra</span>
-          <small>
-            {[
-              `trên ${scope.length} quy định đã đối chiếu`,
-              `${notApplicable} không áp dụng`,
-              outside ? `${outside} ngoài phạm vi rà soát dự thảo` : null,
-              notTriggered ? `${notTriggered} không phát sinh điều kiện` : null,
-            ]
-              .filter(Boolean)
-              .join(", ")}
-          </small>
+        <button
+          type="button"
+          className={`stat${attention.total ? " tone-bad" : ""}`}
+          onClick={() =>
+            document
+              .getElementById("attention-block")
+              ?.scrollIntoView({ block: "start", behavior: "smooth" })
+          }
+        >
+          <strong>{attention.total}</strong>
+          <span>cần xem lại</span>
+        </button>
+        <button type="button" className="stat" onClick={() => openResults({ status: "COMPLIANT" })}>
+          <strong>{ok}</strong>
+          <span>đạt</span>
         </button>
         <button
           type="button"
-          className={`stat${attentionCount ? " tone-bad" : ""}`}
-          onClick={toAttention}
+          className="stat"
+          onClick={() => openResults({ status: "INSUFFICIENT" })}
         >
-          <strong>{attentionCount}</strong>
-          <span>cần chú ý</span>
-          <small>quy định không đạt hoặc rủi ro phát hiện được</small>
-        </button>
-        <button type="button" className="stat" onClick={() => go("topics")}>
           <strong>{insufficient}</strong>
-          <span>chưa đủ căn cứ</span>
-          <small>thiếu thông tin để kết luận, không phải vi phạm</small>
+          <span>chưa kết luận được</span>
         </button>
       </div>
+      <p className="muted small scope-line">
+        {[
+          `Đã kiểm tra ${assessed} trên ${scope.length} quy định đối chiếu`,
+          notApplicable ? `${notApplicable} không áp dụng` : null,
+          outside ? `${outside} ngoài phạm vi rà soát dự thảo` : null,
+          notTriggered ? `${notTriggered} không phát sinh điều kiện` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
 
-      <section className="panel" id="attention-block" aria-label="Cần chú ý">
-        <h3>Cần chú ý ({attentionCount})</h3>
-        {attentionCount === 0 ? (
-          <p className="muted">
-            Chưa phát hiện quy định nào không đạt hoặc rủi ro nào.
-            {insufficient > 0 &&
-              ` Vì còn ${insufficient} quy định chưa đủ căn cứ, chưa thể khẳng định hợp đồng đáp ứng đầy đủ.`}
-          </p>
-        ) : (
+      {attention.total > 0 && (
+        <section className="panel" id="attention-block" aria-label="Điểm cần xem lại">
+          <h3>Điểm cần xem lại ({attention.total})</h3>
           <div className="stack">
-            {attention.map((r) => (
-              <RequirementCard key={r.tuan_thu_id} requirement={r} reason={reasonOf(r).text} />
+            {attention.points.map((point) => (
+              <div key={point.key} className="attention-point">
+                {point.requirement && (
+                  <RequirementCard
+                    requirement={point.requirement}
+                    reason={pointReason(point) ?? reasonOf(point.requirement).text}
+                  />
+                )}
+                {point.risks.length > 0 && (
+                  <div className="attention-risks">
+                    {point.risks.map((r) => (
+                      <RiskCard
+                        key={r.ket_qua_rui_ro_id}
+                        risk={r}
+                        recommendations={index.recommendationsByRisk.get(r.ket_qua_rui_ro_id) ?? []}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
             ))}
-            {foundRisks.map((r) => (
+            {[...attention.looseRisks, ...attention.citationRisks].map((r) => (
               <RiskCard
                 key={r.ket_qua_rui_ro_id}
                 risk={r}
@@ -167,10 +131,8 @@ export function OverviewSection({ report }: { report: FinalReport }) {
               />
             ))}
           </div>
-        )}
-      </section>
-
-      <ResultNotes report={report} />
+        </section>
+      )}
 
       {causes.length > 0 && (
         <section className="panel">
@@ -186,7 +148,11 @@ export function OverviewSection({ report }: { report: FinalReport }) {
                   <span className="cause-count">{count}</span>
                   <span className="cause-title">
                     {CAUSES[cause].title}{" "}
-                    <button type="button" className="link small" onClick={() => showCause(cause)}>
+                    <button
+                      type="button"
+                      className="link small"
+                      onClick={() => openResults({ cause })}
+                    >
                       Xem các quy định này →
                     </button>
                   </span>
@@ -208,7 +174,16 @@ export function OverviewSection({ report }: { report: FinalReport }) {
             <li key={step}>{step}</li>
           ))}
         </ol>
+        {report.report_status !== "PUBLISHED" && (
+          <div className="actions">
+            <button type="button" className="button primary" onClick={() => go("review")}>
+              Vào rà soát
+            </button>
+          </div>
+        )}
       </section>
+
+      <ResultNotes report={report} />
     </div>
   );
 }
@@ -221,8 +196,8 @@ function ResultNotes({ report }: { report: FinalReport }) {
   const notes: string[] = [];
   notes.push(
     report.report_status === "PUBLISHED"
-      ? "Báo cáo đã được chuyên viên duyệt và phát hành."
-      : `Đây là kết quả máy, chưa được chuyên viên duyệt (${label("reportStatus", report.report_status).text.toLowerCase()}). Không dùng như ý kiến pháp lý chính thức.`,
+      ? "Báo cáo đã được luật sư duyệt và phát hành."
+      : `Đây là kết quả máy, chưa được luật sư duyệt (${label("reportStatus", report.report_status).text.toLowerCase()}). Không dùng như ý kiến pháp lý chính thức.`,
   );
   if (total > 0 && called === 0)
     notes.push(

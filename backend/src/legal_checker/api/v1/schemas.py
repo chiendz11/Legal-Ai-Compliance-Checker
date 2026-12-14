@@ -36,6 +36,8 @@ class CaseRecord(Model):
     ten_tai_lieu: str | None = None
     latest_report_id: str | None = None
     requirement_status_counts: dict[str, int] = Field(default_factory=dict)
+    # Points to review in the latest report; only filled when the list asks with_attention.
+    attention_count: int | None = Field(default=None, ge=0)
     # B2B2C portal: lawyer-review state of the case and whether its latest report is official.
     review_request_status: Literal["NONE", "SUBMITTED", "IN_REVIEW", "DECLINED", "COMPLETED"] = (
         "NONE"
@@ -99,6 +101,14 @@ class LegalDocumentRef(Model):
     ten_van_ban: str | None = None
 
 
+class LegalValidity(Model):
+    """Whether a document was in force on one date, from the snapshot the report pinned."""
+
+    basis: Literal["CONTRACT_DATE", "ASSESSMENT_DATE"]
+    date: str
+    state: Literal["IN_FORCE", "NOT_YET", "EXPIRED", "UNKNOWN"]
+
+
 class LegalBasisItem(Model):
     """Display record for one cited ID; verification flags are shown, never upgraded."""
 
@@ -116,11 +126,54 @@ class LegalBasisItem(Model):
     url: str | None = None
     verification: str | None = None
     document: LegalDocumentRef | None = None
+    validity: list[LegalValidity] = Field(default_factory=list)
 
 
 class LegalBasisList(Model):
     knowledge_snapshot_sha256: str
     items: list[LegalBasisItem]
+
+
+class LegalDocumentDetail(LegalDocumentRef):
+    effective_from: str | None = None
+    effective_to: str | None = None
+    end_unverified: bool
+    amendment: Literal["NONE", "PARTIAL", "UNVERIFIED", "PARENT"]
+    consolidated: bool
+    url: str | None = None
+    checked_at: str | None = None
+
+
+class LegalRelation(Model):
+    """INCOMING: the other document changed this one. OUTGOING: this one changed it."""
+
+    relation_type: str
+    direction: Literal["INCOMING", "OUTGOING"]
+    effective_from: str | None = None
+    scope: str | None = None
+    document: LegalDocumentDetail
+
+
+class LegalArticleRef(Model):
+    id: str
+    title: str
+
+
+class LegalSourceDetail(Model):
+    """One law opened for reading; the text is exactly what the pinned snapshot stores."""
+
+    id: str
+    kind: Literal["DOCUMENT", "ARTICLE"]
+    title: str
+    text: str | None = None
+    text_note: Literal["OCR", "MAY_BE_CUT"] | None = None
+    pages: list[int | None] | None = None
+    url: str | None = None
+    verification: str | None = None
+    document: LegalDocumentDetail | None = None
+    validity: list[LegalValidity]
+    relations: list[LegalRelation]
+    cited_articles: list[LegalArticleRef]
 
 
 class RequirementName(Model):

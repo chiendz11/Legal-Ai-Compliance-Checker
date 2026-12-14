@@ -21,7 +21,10 @@ const MESSAGE_VI: [RegExp, string][] = [
   [/Only PDF or DOCX/i, "Chỉ nhận tệp hợp đồng dạng PDF hoặc DOCX."],
   [/exceeds \d+ bytes|too large/i, "Tệp vượt quá dung lượng cho phép (tối đa 100 MB)."],
   [/Too many failed sign-in/i, "Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ít phút."],
-  [/Wrong user ID or password/i, "Sai mã người dùng hoặc mật khẩu."],
+  [/Wrong user ID/i, "Sai email hoặc mật khẩu."],
+  [/e-mail already has an account/i, "Email này đã có tài khoản. Hãy đăng nhập."],
+  [/Too many sign-up/i, "Đăng ký quá nhiều lần. Vui lòng thử lại sau ít phút."],
+  [/Self-registration is disabled/i, "Máy chủ đang tắt chức năng đăng ký."],
   [/Authentication is disabled/i, "Máy chủ đang tắt chức năng đăng nhập."],
   [/requires the \w+ role/i, "Tài khoản của bạn không có quyền thực hiện thao tác này."],
   [/completed assessment run is required/i, "Cần chờ AI phân tích xong hợp đồng trước khi gửi luật sư."],
@@ -78,6 +81,7 @@ export type CitationValidation = Schemas["Output_CitationValidation"];
 export type RiskResult = Schemas["Output_RiskResult"];
 export type Recommendation = Schemas["Output_Recommendation"];
 export type LegalBasisItem = Schemas["Output_LegalBasisItem"];
+export type LegalSourceDetail = Schemas["Output_LegalSourceDetail"];
 export type AssessmentDraft = Schemas["Output_AssessmentDraft"];
 export type Chunk = Schemas["Output_Chunk"];
 export type SessionInfo = Schemas["Output_SessionInfo"];

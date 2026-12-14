@@ -6,8 +6,11 @@ in audit.context, never from whatever knowledge is current.
 """
 
 import re
+from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
+from legal_checker.modules.citation_validation.temporal_validator import validate_temporal
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
 from legal_checker.shared.contracts.report import FinalReport
 
@@ -59,6 +62,56 @@ def cited_ids(report: FinalReport) -> list[str]:
     return sorted(ids)
 
 
+@dataclass
+class ReportNames:
+    """Readable names for the codes a report stores, from its pinned knowledge snapshot."""
+
+    requirements: dict[str, str] = field(default_factory=dict)
+    legal: dict[str, dict[str, Any]] = field(default_factory=dict)  # id -> describe() row
+
+    def laws(self, ids: list[str]) -> list[str]:
+        """Each law once: the article when one is named, else the document (as on the web).
+
+        A source still awaiting review is marked; an ID the snapshot lacks stays visible.
+        """
+        rows = [(i, self.legal.get(i)) for i in dict.fromkeys(ids)]
+        with_article = {_law_of(r) for _, r in rows if r and r["kind"] == "ARTICLE"}
+        texts: dict[str, str] = {}
+        pending: set[str | None] = set()
+        for legal_id, row in rows:
+            if row is None or row["kind"] == "UNKNOWN":
+                texts.setdefault(legal_id, legal_id)
+                continue
+            law = _law_of(row)
+            if re.search("CHUA|PENDING|UNVERIFIED", row.get("verification") or ""):
+                pending.add(law or legal_id)
+            if row["kind"] == "ARTICLE":
+                parts = [row["title"], (row.get("document") or {}).get("so_hieu")]
+                texts[legal_id] = ", ".join(p for p in parts if p)
+            elif law not in with_article:
+                document = row.get("document") or {}
+                parts = [document.get("so_hieu"), document.get("ten_van_ban")]
+                texts.setdefault(law or legal_id, " – ".join(p for p in parts if p) or row["title"])
+        laws = {i: _law_of(r) if r else None for i, r in rows}
+        return [
+            text + (" (chưa duyệt)" if (laws.get(key) or key) in pending else "")
+            for key, text in texts.items()
+        ]
+
+
+def _law_of(row: dict[str, Any]) -> str | None:
+    return (row.get("document") or {}).get("so_hieu")
+
+
+def report_names(report: FinalReport, knowledge: KnowledgeSnapshot) -> ReportNames:
+    return ReportNames(
+        requirements={
+            r["requirement_id"]: r["title"] for r in requirement_names_for(report, knowledge)
+        },
+        legal={legal_id: describe(knowledge, legal_id) for legal_id in cited_ids(report)},
+    )
+
+
 def _document(document: dict[str, Any] | None) -> dict[str, Any] | None:
     if not document:
         return None
@@ -67,6 +120,124 @@ def _document(document: dict[str, Any] | None) -> dict[str, Any] | None:
         "so_hieu": document.get("so_hieu"),
         "ten_van_ban": document.get("ten_van_ban"),
     }
+
+
+# Catalogue statuses that say an end date or later amendments were never confirmed.
+_END_UNVERIFIED = "NGAY_HET_HIEU_LUC"
+_AMENDMENTS_UNVERIFIED = ("CHUA_XAC_MINH", "CAN_KIEM_TRA", "REVIEW_REQUIRED")
+_VALIDITY_STATES = {"IN_FORCE": "IN_FORCE", "STALE": "EXPIRED", "NOT_YET_IN_FORCE": "NOT_YET"}
+
+
+def _iso_date(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10]) if value else None
+    except ValueError:
+        return None
+
+
+def review_dates(report: FinalReport) -> list[tuple[str, date]]:
+    """The two dates a reader cares about: the contract's own date and the assessment's."""
+    content = report.report_json
+    context = content.case.assessment_context
+    signed = _iso_date(content.contract_profile.profile.ngay_giao_ket)
+    if signed is None and context.loai_moc_ap_dung == "NGAY_GIAO_KET":
+        signed = _iso_date(context.moc_ap_dung)
+    dates = [("CONTRACT_DATE", signed), ("ASSESSMENT_DATE", _iso_date(context.ngay_danh_gia))]
+    return [(basis, day) for basis, day in dates if day is not None]
+
+
+def validity_of(
+    knowledge: KnowledgeSnapshot,
+    document: dict[str, Any] | None,
+    dates: list[tuple[str, date]],
+) -> list[dict[str, Any]]:
+    """Whether the document was in force on each date, by the rule citation checks use.
+
+    A document the catalogue marks as ended on an unconfirmed date stays UNKNOWN from its
+    start on, instead of reading as still in force because the end date is empty.
+    """
+    if not document:
+        return []
+    relations = knowledge.tables.get("quan_he_van_ban", [])
+    rows = []
+    for basis, day in dates:
+        state = _VALIDITY_STATES.get(validate_temporal(document, relations, day).status, "UNKNOWN")
+        if state == "IN_FORCE" and _END_UNVERIFIED in (document.get("trang_thai") or ""):
+            state = "UNKNOWN"
+        rows.append({"basis": basis, "date": day.isoformat(), "state": state})
+    return rows
+
+
+def _annex_parent(knowledge: KnowledgeSnapshot, document: dict[str, Any]) -> dict | None:
+    """The document an annex belongs to; what amends that document may amend the annex too."""
+    if document.get("loai_ban_ghi") != "PHU_LUC_VAN_BAN":
+        return None
+    return knowledge.documents.get(document.get("van_ban_cha_id"))
+
+
+def _text_note(article: dict[str, Any] | None) -> str | None:
+    """Known defects of the stored text, from the note its extractor left."""
+    note = (article or {}).get("ghi_chu_trich_xuat") or ""
+    if "OCR" in note:
+        return "OCR"
+    return "MAY_BE_CUT" if "bị cắt" in note else None
+
+
+def _document_detail(document: dict[str, Any], parent: dict | None = None) -> dict[str, Any]:
+    status = document.get("trang_thai") or ""
+    end_unverified = not document.get("hieu_luc_den") and _END_UNVERIFIED in status
+    if not end_unverified and any(mark in status for mark in _AMENDMENTS_UNVERIFIED):
+        amendment = "UNVERIFIED"
+    else:
+        amendment = "PARTIAL" if "AMENDED_PARTIAL" in status else "NONE"
+    if amendment == "NONE" and parent and _document_detail(parent)["amendment"] != "NONE":
+        amendment = "PARENT"
+    return {
+        "van_ban_id": document["van_ban_id"],
+        "so_hieu": document.get("so_hieu"),
+        "ten_van_ban": document.get("ten_van_ban"),
+        "effective_from": document.get("hieu_luc_tu"),
+        "effective_to": document.get("hieu_luc_den"),
+        "end_unverified": end_unverified,
+        "amendment": amendment,
+        "consolidated": status.startswith("BAN_HOP_NHAT"),
+        "url": live_source_url(document.get("url_nguon")),
+        "checked_at": document.get("ngay_kiem_tra"),
+    }
+
+
+def _relations(knowledge: KnowledgeSnapshot, document_id: str) -> list[dict[str, Any]]:
+    """Documents that changed this one (INCOMING) or that it changed (OUTGOING), one step."""
+    rows = []
+    if parent := _annex_parent(knowledge, knowledge.documents[document_id]):
+        rows.append(
+            {
+                "relation_type": "PHU_LUC_CUA",
+                "direction": "OUTGOING",
+                "effective_from": parent.get("hieu_luc_tu"),
+                "scope": None,
+                "document": _document_detail(parent),
+            }
+        )
+    for relation in knowledge.tables.get("quan_he_van_ban", []):
+        source, target = relation["van_ban_nguon_id"], relation["van_ban_dich_id"]
+        if document_id not in (source, target):
+            continue
+        other = knowledge.documents.get(source if target == document_id else target)
+        if other is None:
+            continue
+        scope = relation.get("pham_vi")
+        rows.append(
+            {
+                "relation_type": relation["loai_quan_he"],
+                "direction": "INCOMING" if target == document_id else "OUTGOING",
+                "effective_from": relation.get("moc_hieu_luc"),
+                # Some rows hold an internal code instead of a sentence.
+                "scope": scope if scope and not re.fullmatch(r"[A-Z0-9_]+", scope) else None,
+                "document": _document_detail(other),
+            }
+        )
+    return sorted(rows, key=lambda r: (r["effective_from"] or "", r["document"]["van_ban_id"]))
 
 
 def describe(knowledge: KnowledgeSnapshot, legal_id: str) -> dict[str, Any]:
@@ -114,11 +285,70 @@ def describe(knowledge: KnowledgeSnapshot, legal_id: str) -> dict[str, Any]:
     return {"id": legal_id, "kind": "UNKNOWN", "title": legal_id}
 
 
-def legal_basis_for(report: FinalReport, knowledge: KnowledgeSnapshot) -> list[dict[str, Any]]:
+def _require_pinned(report: FinalReport, knowledge: KnowledgeSnapshot) -> None:
     pinned = report.report_json.audit.get("context", {}).get("knowledge_snapshot_sha256")
     if pinned != knowledge.sha256:
         raise ValueError("Knowledge snapshot differs from the one the report pinned")
-    return [describe(knowledge, legal_id) for legal_id in cited_ids(report)]
+
+
+def legal_basis_for(report: FinalReport, knowledge: KnowledgeSnapshot) -> list[dict[str, Any]]:
+    _require_pinned(report, knowledge)
+    dates = review_dates(report)
+    rows = []
+    for legal_id in cited_ids(report):
+        row = describe(knowledge, legal_id)
+        document = knowledge.documents.get((row.get("document") or {}).get("van_ban_id"))
+        rows.append({**row, "validity": validity_of(knowledge, document, dates)})
+    return rows
+
+
+def legal_source_for(
+    report: FinalReport, knowledge: KnowledgeSnapshot, legal_id: str
+) -> dict[str, Any] | None:
+    """One law as the reader opens it: full stored text, validity and related documents.
+
+    The text is returned exactly as stored; a catalogue entry opens the article it comes
+    from, or its document when it names none. None when the snapshot has no such source.
+    """
+    _require_pinned(report, knowledge)
+    if version := knowledge.versions.get(legal_id):
+        article_id = version.get("dieu_khoan_id")
+        legal_id = (
+            article_id if article_id in knowledge.articles else version.get("source_van_ban_id")
+        )
+    article = knowledge.articles.get(legal_id)
+    document = knowledge.documents.get(
+        (article.get("van_ban_id") or article.get("source_van_ban_id")) if article else legal_id
+    )
+    if article is None and document is None:
+        return None
+    row = describe(knowledge, legal_id)
+    document_id = document["van_ban_id"] if document else None
+    siblings = [
+        {"id": other_id, "title": knowledge.articles[other_id].get("vi_tri") or other_id}
+        for other_id in cited_ids(report)
+        if other_id in knowledge.articles
+        and document_id
+        and knowledge.articles[other_id].get("van_ban_id") == document_id
+    ]
+    return {
+        "id": legal_id,
+        "kind": row["kind"],
+        "title": row["title"],
+        "text": (article.get("noi_dung_nguon") or article.get("noi_dung") or None)
+        if article
+        else None,
+        "text_note": _text_note(article),
+        "pages": row.get("pages"),
+        "url": row.get("url") or live_source_url((document or {}).get("url_nguon")),
+        "verification": row.get("verification"),
+        "document": _document_detail(document, _annex_parent(knowledge, document))
+        if document
+        else None,
+        "validity": validity_of(knowledge, document, review_dates(report)),
+        "relations": _relations(knowledge, document_id) if document_id else [],
+        "cited_articles": siblings,
+    }
 
 
 def requirement_names_for(
@@ -130,9 +360,7 @@ def requirement_names_for(
     back to codes such as FAM_APT_DEPOSIT. The requirement row of the pinned snapshot names
     each one; an ID missing from the snapshot keeps its code as the title.
     """
-    pinned = report.report_json.audit.get("context", {}).get("knowledge_snapshot_sha256")
-    if pinned != knowledge.sha256:
-        raise ValueError("Knowledge snapshot differs from the one the report pinned")
+    _require_pinned(report, knowledge)
     content = report.report_json
     ids = sorted(
         {a.requirement_id for a in content.applicable_legal_scope if a.requirement_id}

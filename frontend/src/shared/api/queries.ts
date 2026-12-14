@@ -159,6 +159,21 @@ export function useLegalBasis(baoCaoId: string) {
   });
 }
 
+/** One law opened for reading: full text, validity and related documents of the pinned snapshot. */
+export function useLegalSource(baoCaoId: string, legalId: string) {
+  return useQuery({
+    queryKey: ["legal-source", baoCaoId, legalId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/reports/{bao_cao_id}/legal-basis/{legal_id}", {
+          params: { path: { bao_cao_id: baoCaoId, legal_id: legalId } },
+        }),
+      ),
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
 /** Pinned run inputs/outputs (chunks for the evidence viewer); fetched only when needed. */
 export function useRunResults(caId: string, runId: string, enabled: boolean) {
   return useQuery({
@@ -198,11 +213,20 @@ export function useSession() {
   });
 }
 
+export type Credentials = { email: string; password: string; displayName?: string };
+
+/** Sign in, or create a client account when a name is given; both start the session. */
 export function useLogin() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { user_id: string; password: string }) =>
-      unwrap(await api.POST("/api/v1/auth/login", { body })),
+    mutationFn: async ({ email, password, displayName }: Credentials) =>
+      displayName === undefined
+        ? unwrap(await api.POST("/api/v1/auth/login", { body: { user_id: email, password } }))
+        : unwrap(
+            await api.POST("/api/v1/auth/register", {
+              body: { display_name: displayName, email, password },
+            }),
+          ),
     onSuccess: (session) => {
       client.removeQueries({ predicate: (query) => query.queryKey[0] !== "session" });
       client.setQueryData(["session"], session);

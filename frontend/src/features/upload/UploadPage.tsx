@@ -5,8 +5,10 @@ import { apiErrorMessage } from "../../shared/api/client";
 import { useCreateCase, useStartRun, useUploadContract } from "../../shared/api/queries";
 import { DateField } from "../../shared/components/DateField";
 import { Icon } from "../../shared/components/icons";
+import { PdfThumb } from "../../shared/components/PdfThumb";
 import { Notice, Section } from "../../shared/components/ui";
 import { useViewMode } from "../../shared/viewMode";
+import { RecentContracts } from "./RecentContracts";
 
 const MAX_MB = 100;
 const MARKER_TYPES = [
@@ -142,18 +144,24 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
           e.target.value = ""; // picking the same file again after an error still fires
         }}
       />
-      <span className="dz-ico">
-        <Icon name={file ? "file" : "upload"} />
-      </span>
+      {file && !tooLarge && /\.pdf$/i.test(file.name) ? (
+        <span className="dz-preview">
+          <PdfThumb source={file} ratio={1.3} label="PDF" />
+        </span>
+      ) : (
+        <span className="dz-ico">
+          <Icon name={file ? "file" : "upload"} />
+        </span>
+      )}
       {file ? (
         <span className="dz-text">
           <b>{file.name}</b>
-          <span className="muted small">{size(file.size)} · bấm hoặc kéo tệp khác vào để đổi</span>
+          <span className="muted small">{size(file.size)} · bấm để đổi tệp</span>
         </span>
       ) : (
         <span className="dz-text">
-          <b>Kéo thả hợp đồng vào đây hoặc bấm để chọn</b>
-          <span className="muted small">PDF (có chữ hoặc bản scan) hoặc DOCX, tối đa {MAX_MB} MB</span>
+          <b>Kéo thả hoặc bấm để chọn tệp</b>
+          <span className="muted small">PDF, DOCX · tối đa {MAX_MB} MB</span>
         </span>
       )}
     </label>
@@ -174,8 +182,16 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
   );
 
   const options = (
-    <details className={hero ? "more-filters hero-options" : "more-filters"}>
-      <summary>Tùy chọn nâng cao (thường không cần đổi)</summary>
+    <details className={hero ? "hero-options" : "more-filters"}>
+      <summary>
+        {hero ? (
+          <>
+            <Icon name="sliders" /> Tùy chọn
+          </>
+        ) : (
+          "Tùy chọn"
+        )}
+      </summary>
       {hero && titleField}
       <div className="field-row">
         <label className="field">
@@ -198,9 +214,7 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
         </label>
       </div>
       <p className="small muted">
-        Mốc áp dụng luật: để trống nếu chưa chắc. Hệ thống tự đọc ngày ký trong hợp đồng và không lấy
-        ngày hôm nay làm mốc. Mốc chỉ dùng cho đúng loại đã chọn; khi rà soát dự thảo, đây là thời điểm
-        dự kiến, không chứng minh hợp đồng đã được ký.
+        Để trống mốc áp dụng luật nếu chưa chắc; hệ thống sẽ đọc ngày ký trong hợp đồng.
       </p>
       <label className="field">
         <span>Phạm vi đánh giá</span>
@@ -214,8 +228,7 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
         </select>
       </label>
       <p className="small muted">
-        Rà soát dự thảo chỉ kiểm tra nội dung các điều khoản. Việc đã ký, thu tiền, bàn giao và giấy tờ
-        bên ngoài được ghi là ngoài phạm vi, không được coi là đã đáp ứng.
+        Rà soát dự thảo chỉ kiểm tra điều khoản, không xác nhận việc ký, thanh toán hay bàn giao.
       </p>
       <label className="check">
         <input
@@ -224,7 +237,7 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
           disabled={busy}
           onChange={(e) => setDocumentSetComplete(e.target.checked)}
         />
-        Tệp tải lên đã gồm đủ thân hợp đồng và các phụ lục cần rà soát
+        Tệp đã có đủ hợp đồng và phụ lục
       </label>
       <label className="check">
         <input type="checkbox" checked={runNow} disabled={busy} onChange={(e) => setRunNow(e.target.checked)} />
@@ -233,40 +246,29 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
     </details>
   );
 
-  const label = step ?? (runNow ? (hero ? "Tải lên & Phân tích ngay" : "Tải lên và phân tích") : "Tải lên");
+  const label = step ?? (runNow ? "Phân tích" : "Tải lên");
 
   if (hero) {
     return (
       <div className="hero">
         <div className="hero-inner">
-          <span className="hero-badge">
-            <Icon name="shield" /> Trợ lý pháp lý AI cho hợp đồng mua bán căn hộ
-          </span>
-          <h1 className="hero-title">Hiểu rõ mọi rủi ro hợp đồng trước khi đặt bút ký</h1>
-          <p className="hero-sub">
-            Tải hợp đồng lên, hệ thống đối chiếu với quy định pháp luật và chỉ ra điều khoản cần chú ý
-            bằng ngôn ngữ dễ hiểu. Khi cần, gửi cho luật sư thẩm định chỉ với một cú bấm.
-          </p>
-          <form className="hero-form" onSubmit={submit}>
+          <h1 className="hero-title">Kiểm tra hợp đồng mua bán căn hộ</h1>
+          <form className="composer" onSubmit={submit}>
             {dropzone}
             {tooLarge && <small className="uncertain">Tệp vượt quá {MAX_MB} MB.</small>}
             {error && <Notice tone="bad">{error}</Notice>}
-            <button type="submit" className="button primary hero-cta" disabled={!file || tooLarge || busy}>
-              <Icon name="send" /> {label}
-            </button>
-            {options}
+            <div className="composer-bar">
+              {options}
+              <button
+                type="submit"
+                className="button primary hero-cta"
+                disabled={!file || tooLarge || busy}
+              >
+                <Icon name="send" /> {label}
+              </button>
+            </div>
           </form>
-          <ul className="hero-trust">
-            <li>
-              <Icon name="shield" /> Hợp đồng của bạn là riêng tư — luật sư chỉ xem khi bạn chủ động gửi.
-            </li>
-            <li>
-              <Icon name="scale" /> Đối chiếu với văn bản pháp luật hiện hành, có trích dẫn điều khoản.
-            </li>
-            <li>
-              <Icon name="check" /> Kết quả trong vài phút; luật sư xác nhận khi bạn cần bản chính thức.
-            </li>
-          </ul>
+          <RecentContracts />
         </div>
       </div>
     );
@@ -275,22 +277,7 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
   return (
     <Section
       title="Tải hợp đồng mới"
-      description="Hệ thống kiểm tra hợp đồng mua bán căn hộ chung cư với quy định pháp luật và chỉ ra điểm cần chú ý. Nhận tệp PDF (có chữ hoặc bản scan) và DOCX."
     >
-      <ol className="upload-steps" aria-label="Các bước">
-        <li>
-          <b>1. Tải lên</b>
-          <span>Chọn tệp hợp đồng.</span>
-        </li>
-        <li>
-          <b>2. Hệ thống phân tích</b>
-          <span>Từ vài chục giây đến vài phút.</span>
-        </li>
-        <li>
-          <b>3. Đọc báo cáo</b>
-          <span>Kết luận, lý do và việc cần làm.</span>
-        </li>
-      </ol>
       <form className="form" onSubmit={submit}>
         <div className="field">
           <span>Tệp hợp đồng</span>
@@ -306,10 +293,6 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
             {label}
           </button>
         </div>
-        <p className="small muted">
-          Chỉ đánh giá hợp đồng mua bán căn hộ chung cư; tài liệu loại khác sẽ được báo là không xử lý.
-          Nhận PDF (kể cả bản scan) và DOCX.
-        </p>
       </form>
     </Section>
   );

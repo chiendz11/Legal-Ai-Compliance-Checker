@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useContext, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -28,15 +28,25 @@ import {
 } from "../../shared/components/ui";
 import { label, type LabelKind } from "../../shared/labels";
 import { AiSuggestionNote } from "../assessments/compliance/ComplianceSection";
-import { readableReason } from "../reports/explain";
 import { type TabTarget, useReportNav } from "../reports/nav";
-import { criterionText, requirementText, riskTitle } from "../reports/reportIndex";
+import {
+  criterionText,
+  type ReportIndex,
+  RequirementNamesContext,
+  requirementIdOf,
+  requirementText,
+  riskTitle,
+  useReportIndex,
+} from "../reports/reportIndex";
+import { machineNotes, NoteList } from "../reports/ReadingNotes";
+import { attentionOf } from "../reports/attention";
+import { topicTitle } from "../reports/topics";
 import {
   criterionDisplayStatus,
   requirementDisplayStatus,
   type ReportPresentation,
 } from "../reports/assessmentStatus";
-import { readRecommendation } from "../reports/recommendation";
+import { recommendedAction } from "../reports/recommendation";
 
 type Field = { name: string; title: string; options?: readonly string[]; labels?: LabelKind };
 type Kind = {
@@ -128,7 +138,11 @@ type Machine = {
 };
 
 /** Machine values of each target, read from the report (which never contains reviewer edits). */
-function machineIndex(content: ReportContent, presentation?: ReportPresentation | null) {
+function machineIndex(
+  content: ReportContent,
+  index: ReportIndex,
+  presentation?: ReportPresentation | null,
+) {
   const map = new Map<string, Machine>();
   const put = (kind: string, id: string, machine: Machine) => map.set(`${kind}/${id}`, machine);
   for (const r of content.compliance.requirement_results)
@@ -149,7 +163,7 @@ function machineIndex(content: ReportContent, presentation?: ReportPresentation 
     });
   for (const f of content.citation_validation.findings)
     put("phat_hien_vien_dan", f.finding_id, {
-      title: f.vien_dan_id,
+      title: index.citationById.get(f.vien_dan_id)?.raw_text ?? f.vien_dan_id,
       values: f,
       focus: f.finding_id,
     });
@@ -166,7 +180,7 @@ function machineIndex(content: ReportContent, presentation?: ReportPresentation 
   for (const k of content.recommendations) {
     const text = presentation?.recommendations[k.khuyen_nghi_ca_id]?.text ?? k.noi_dung;
     put("khuyen_nghi_danh_gia", k.khuyen_nghi_ca_id, {
-      title: readRecommendation(text).action,
+      title: recommendedAction(k.loai_hanh_dong, text),
       values: k,
       focus: k.khuyen_nghi_ca_id,
       displayValues: { noi_dung: text },
@@ -179,7 +193,120 @@ const keyOf = (t: { doi_tuong_loai: string; doi_tuong_id: string }) =>
   `${t.doi_tuong_loai}/${t.doi_tuong_id}`;
 
 type Filter = "all" | "open" | "blocking";
-const PAGE = 50;
+
+type BucketId = "attention" | "open" | "ok" | "other";
+const BUCKETS: { id: BucketId; title: string; hint: string }[] = [
+  { id: "attention", title: "Điểm cần xem lại", hint: "Nên xem trước: quy định không đạt hoặc có rủi ro." },
+  { id: "open", title: "Chưa kết luận được", hint: "Máy thiếu thông tin để kết luận; đây không phải là vi phạm." },
+  { id: "ok", title: "Đạt", hint: "Máy kết luận đạt hoặc văn bản viện dẫn hợp lệ." },
+  { id: "other", title: "Không cần kết luận", hint: "Ngoài phạm vi rà soát hoặc không phát sinh điều kiện." },
+];
+const BUCKET_OF: Record<string, BucketId> = { INSUFFICIENT: "open", COMPLIANT: "ok", UNKNOWN: "open", VALID: "ok" };
+// Same adverse statuses the server keeps out of bulk confirmation (modules/reviews/service.py).
+const ADVERSE = new Set(["NON_COMPLIANT", "PARTIAL", "VIOLATED", "MISSING", "INVALID", "STALE"]);
+
+/** Everything to review about one requirement (or one law the contract cites), kept together. */
+type Subject = { key: string; title: string; topic: string | null; targets: TargetReviewState[] };
+
+/**
+ * Puts the hundreds of findings of a run in the order a lawyer works: what is wrong first, then
+ * the rest by conclusion. Grouping uses the machine's stored statuses only, so a card does not
+ * jump while it is being reviewed; what may be confirmed or published is decided by the server.
+ */
+function useReviewGroups(
+  content: ReportContent,
+  targets: TargetReviewState[],
+  machine: Map<string, Machine>,
+) {
+  const index = useReportIndex();
+  const names = useContext(RequirementNamesContext);
+  return useMemo(() => {
+    const attention = attentionOf(content, index);
+    const flagged = new Set([
+      ...attention.points.map((p) => p.key),
+      ...attention.looseRisks.map((r) => r.ket_qua_rui_ro_id),
+      ...attention.citationRisks.map((r) => r.source.citation_finding_id ?? r.ket_qua_rui_ro_id),
+    ]);
+    const risks = new Map(
+      [...content.risks.compliance, ...content.risks.citation, ...content.risks.verification].map(
+        (r) => [r.ket_qua_rui_ro_id, r] as const,
+      ),
+    );
+    const ownerOfRisk = (id: string): string => {
+      const source = risks.get(id)?.source;
+      const criterion = source?.ket_qua_tieu_chi_id
+        ? index.criterionById.get(source.ket_qua_tieu_chi_id)
+        : undefined;
+      return criterion?.yeu_cau_ca_id ?? source?.citation_finding_id ?? id;
+    };
+    const ownerOf = (t: TargetReviewState): string => {
+      const values = machine.get(keyOf(t))?.values;
+      if (t.doi_tuong_loai === "ket_qua_rui_ro") return ownerOfRisk(t.doi_tuong_id);
+      if (t.doi_tuong_loai === "khuyen_nghi_danh_gia")
+        return ownerOfRisk(String(values?.ket_qua_rui_ro_id ?? t.doi_tuong_id));
+      return typeof values?.yeu_cau_ca_id === "string" ? values.yeu_cau_ca_id : t.doi_tuong_id;
+    };
+    const statusOf = (t: TargetReviewState) => machine.get(keyOf(t))?.displayStatus ?? "";
+    const severityOf = (t: TargetReviewState) =>
+      t.doi_tuong_loai === "ket_qua_rui_ro"
+        ? ["REVIEW_REQUIRED", "LOW", "MEDIUM", "HIGH", "CRITICAL"].indexOf(
+            risks.get(t.doi_tuong_id)?.severity ?? "",
+          )
+        : -1;
+    // Within a subject: the risk, the checks that failed, the conclusion, what to do, the rest.
+    const rank = (t: TargetReviewState) => {
+      if (severityOf(t) > 0) return 10 - severityOf(t);
+      if (ADVERSE.has(statusOf(t))) return 20;
+      if (t.doi_tuong_loai === "ket_qua_tuan_thu") return 30;
+      if (t.doi_tuong_loai === "khuyen_nghi_danh_gia") return 40;
+      return 50;
+    };
+
+    const subjects = new Map<string, Subject>();
+    for (const target of targets) {
+      const key = ownerOf(target);
+      let subject = subjects.get(key);
+      if (!subject) {
+        const requirement = index.requirementById.get(key);
+        const requirementId = requirementIdOf(index, key);
+        const citation = index.findingById.get(key);
+        const info = requirementId ? names.get(requirementId) : undefined;
+        const group = info?.group;
+        subject = {
+          key,
+          title:
+            info?.title ??
+            (requirement ? requirementText(requirement) : null) ??
+            (citation ? index.citationById.get(citation.vien_dan_id)?.raw_text : null) ??
+            machine.get(keyOf(target))?.title ??
+            target.doi_tuong_id,
+          topic: group ? topicTitle(group) : citation ? "Luật hợp đồng trích dẫn" : null,
+          targets: [],
+        };
+        subjects.set(key, subject);
+      }
+      subject.targets.push(target);
+    }
+
+    const bucketOf = (subject: Subject): BucketId => {
+      if (flagged.has(subject.key) || subject.targets.some((t) => ADVERSE.has(statusOf(t))))
+        return "attention";
+      const requirement = index.requirementById.get(subject.key);
+      const status = requirement
+        ? requirementDisplayStatus(requirement)
+        : index.findingById.get(subject.key)?.status;
+      return status ? (BUCKET_OF[status] ?? "other") : "open";
+    };
+    const worst = (s: Subject) => Math.max(...s.targets.map(severityOf));
+    const groups: Record<BucketId, Subject[]> = { attention: [], open: [], ok: [], other: [] };
+    for (const subject of subjects.values()) {
+      subject.targets.sort((a, b) => rank(a) - rank(b));
+      groups[bucketOf(subject)].push(subject);
+    }
+    groups.attention.sort((a, b) => worst(b) - worst(a));
+    return groups;
+  }, [content, targets, machine, index, names]);
+}
 
 /**
  * Reviewer workbench (C12): each machine finding gets a decision with a reason. Edits are an
@@ -189,30 +316,33 @@ const PAGE = 50;
 export function ReviewWorkbench({ record }: { record: ReportRecord }) {
   const caId = record.report.ca_id;
   const state = useReviewState(caId, record.run_id);
+  const index = useReportIndex();
   const machine = useMemo(
-    () => machineIndex(record.report.report_json, record.presentation),
-    [record],
+    () => machineIndex(record.report.report_json, index, record.presentation),
+    [record, index],
   );
   const [filter, setFilter] = useState<Filter>("all");
-  // A run can have hundreds of findings; render them a page at a time.
-  const [limit, setLimit] = useState(PAGE);
+  const groups = useReviewGroups(
+    record.report.report_json,
+    state.data?.targets ?? NO_TARGETS,
+    machine,
+  );
   if (!state.data) return <LoadState error={state.error} />;
   const { targets, blockers, review_revision: revision } = state.data;
   const blocking = new Set(blockers.map((b) => `${b.doi_tuong_loai}/${b.doi_tuong_id}`));
-  const shown = targets.filter((t) =>
+  const visible = (t: TargetReviewState) =>
     filter === "open"
       ? t.latest_decision == null
       : filter === "blocking"
         ? blocking.has(keyOf(t))
-        : true,
-  );
+        : true;
   const reviewed = targets.filter((t) => t.latest_decision != null).length;
   const locked = record.report.report_status === "PUBLISHED";
 
   return (
     <Section
       title="Rà soát và phát hành"
-      description="Chuyên viên xác nhận, sửa hoặc yêu cầu bổ sung từng kết luận của máy, rồi phát hành báo cáo chính thức. Mọi quyết định được lưu lại và không sửa được; kết quả máy gốc vẫn giữ nguyên để đối chiếu."
+      description="Xác nhận hoặc sửa từng kết luận của máy, rồi phát hành báo cáo chính thức. Mọi quyết định được lưu lại; kết quả gốc của máy vẫn giữ nguyên."
     >
       <PublishPanel
         record={record}
@@ -224,53 +354,120 @@ export function ReviewWorkbench({ record }: { record: ReportRecord }) {
       {!locked && reviewed < targets.length && (
         <BulkConfirm caId={caId} runId={record.run_id} open={targets.length - reviewed} />
       )}
-      <div className="filters" role="group" aria-label="Lọc mục rà soát">
+      <div className="filter-row" role="group" aria-label="Lọc mục rà soát">
         {(
           [
             ["all", `Tất cả (${targets.length})`],
             ["open", `Chưa rà soát (${targets.length - reviewed})`],
             ["blocking", `Chặn phát hành (${blockers.length})`],
           ] as const
-        ).map(([id, text]) => (
+        )
+          // Until something is reviewed every open item blocks: one button is enough.
+          .filter(([id]) => id !== "blocking" || blockers.length !== targets.length - reviewed)
+          .map(([id, text]) => (
           <button
             key={id}
             type="button"
             className="button"
             aria-pressed={filter === id}
-            onClick={() => {
-              setFilter(id);
-              setLimit(PAGE);
-            }}
+            onClick={() => setFilter(id)}
           >
             {text}
           </button>
         ))}
       </div>
-      {shown.length === 0 ? (
-        <Empty>Không có mục nào trong bộ lọc này.</Empty>
-      ) : (
-        <div className="stack">
-          {shown.slice(0, limit).map((target) => (
-            <TargetCard
-              key={keyOf(target)}
-              caId={caId}
-              runId={record.run_id}
-              target={target}
-              machine={machine.get(keyOf(target))}
-              blocking={blocking.has(keyOf(target))}
-              locked={record.report.report_status === "PUBLISHED"}
-            />
-          ))}
-          {shown.length > limit && (
-            <div className="actions">
-              <button type="button" className="button" onClick={() => setLimit(limit + PAGE)}>
-                Xem thêm {Math.min(PAGE, shown.length - limit)} mục ({limit}/{shown.length})
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {!targets.some(visible) && <Empty>Không có mục nào trong bộ lọc này.</Empty>}
+      {BUCKETS.map((bucket) => {
+        const subjects = groups[bucket.id]
+          .map((s) => ({ ...s, shown: s.targets.filter(visible) }))
+          .filter((s) => s.shown.length > 0);
+        if (!subjects.length) return null;
+        const all = subjects.flatMap((s) => s.targets);
+        const cards = subjects.map((subject, i) => (
+          <SubjectRow
+            key={subject.key}
+            subject={subject}
+            count={subject.shown.length}
+            startOpen={bucket.id === "attention" && i < 3}
+          >
+            {() =>
+              subject.shown.map((target) => (
+                <TargetCard
+                  key={keyOf(target)}
+                  caId={caId}
+                  runId={record.run_id}
+                  target={target}
+                  machine={machine.get(keyOf(target))}
+                  blocking={blocking.has(keyOf(target))}
+                  locked={locked}
+                />
+              ))
+            }
+          </SubjectRow>
+        ));
+        return (
+          <details
+            key={bucket.id}
+            className={`review-group${bucket.id === "attention" ? " hot" : ""}`}
+            open={bucket.id === "attention" || undefined}
+          >
+            <summary>
+              <span className="review-group-title">
+                {bucket.title} ({subjects.length})
+              </span>
+              <span className="muted small">{bucket.hint}</span>
+              <span className="review-progress small">
+                Đã rà soát {all.filter((t) => t.latest_decision != null).length}/{all.length} mục
+              </span>
+            </summary>
+            <div className="stack">{cards}</div>
+          </details>
+        );
+      })}
     </Section>
+  );
+}
+
+const NO_TARGETS: TargetReviewState[] = [];
+
+/** One requirement with its findings; the cards are built only once it is opened. */
+function SubjectRow({
+  subject,
+  count,
+  startOpen,
+  children,
+}: {
+  subject: Subject;
+  count: number;
+  startOpen: boolean;
+  children: () => ReactNode;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const done = subject.targets.filter((t) => t.latest_decision != null).length;
+  return (
+    <details
+      className="review-subject"
+      open={open}
+      onToggle={(e) => {
+        // <details> inside the cards fire their own toggle; only this one counts.
+        if (e.target === e.currentTarget) setOpen(e.currentTarget.open);
+      }}
+    >
+      <summary>
+        <span className="review-subject-title">
+          {subject.topic && <span className="muted small">{subject.topic}</span>}
+          {subject.title}
+        </span>
+        <span className={`badge tone-${done === subject.targets.length ? "good" : "neutral"}`}>
+          {done === subject.targets.length
+            ? "Đã rà soát"
+            : done
+              ? `${done}/${subject.targets.length} mục`
+              : `${count} mục`}
+        </span>
+      </summary>
+      {open && <div className="stack">{children()}</div>}
+    </details>
   );
 }
 
@@ -332,7 +529,7 @@ function PublishPanel({
         }
       >
         <p>
-          Sau khi phát hành, phiên bản này <b>không sửa hay rút lại được nữa</b>. Nếu hồ sơ do khách gửi,
+          Sau khi phát hành, phiên bản này <b>không sửa hay rút lại được nữa</b>. Nếu hợp đồng do khách gửi,
           khách nhận thông báo kèm đường dẫn xem báo cáo (email không đính kèm tệp hợp đồng).
         </p>
         <label className="field">
@@ -362,8 +559,8 @@ function PublishPanel({
         </Notice>
       ) : blockers > 0 ? (
         <Notice tone="warn">
-          Còn {blockers} mục chặn phát hành. Mỗi kết quả cần được Xác nhận hoặc Chỉnh sửa; Ghi chú
-          chưa phải là duyệt. Mục đang Yêu cầu bổ sung hoặc bị Bác bỏ vẫn chặn phát hành.
+          Còn {blockers} mục phải Xác nhận hoặc Chỉnh sửa trước khi phát hành. Ghi chú, Yêu cầu bổ
+          sung và Bác bỏ chưa tính là duyệt.
         </Notice>
       ) : revision === "none" ? (
         <Notice tone="info">Cần rà soát ít nhất một mục trước khi phát hành.</Notice>
@@ -404,11 +601,11 @@ const BULK_SCOPES = [
   {
     id: "COMPLIANT_ONLY",
     text: "Chỉ các mục máy kết luận đạt / hợp lệ",
-    hint: "An toàn nhất: tiêu chí đáp ứng, yêu cầu tuân thủ, trích dẫn còn hiệu lực.",
+    hint: "An toàn nhất: điểm kiểm tra đáp ứng, quy định đạt, trích dẫn còn hiệu lực.",
   },
   {
     id: "TRANSITION_UNKNOWN",
-    text: "Các mục chưa đủ căn cứ (chuyển tiếp / chưa xác định)",
+    text: "Các mục chưa kết luận được",
     hint: "Xác nhận rằng chưa đủ dữ liệu để kết luận, không phải xác nhận là đạt.",
   },
   {
@@ -436,7 +633,9 @@ function BulkConfirm({ caId, runId, open }: { caId: string; runId: string; open:
   };
   return (
     <div className="bulk-bar">
-      <span className="small muted">{open} mục chưa rà soát.</span>
+      <span className="small muted">
+        Còn {open} mục chưa rà soát. Các mục không có dấu hiệu vi phạm có thể duyệt theo nhóm.
+      </span>
       <button type="button" className="button" onClick={() => setShow(true)}>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
           <path d="M3 12l4 4 8-8M11 16l1 1 9-9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -533,28 +732,33 @@ function TargetCard({
   const [editing, setEditing] = useState(false);
   const overrides = target.overrides ?? {};
   const explained = typeof machine?.values.giai_thich === "string";
+  const recommendation = target.doi_tuong_loai === "khuyen_nghi_danh_gia";
   const raw = explained ? String(machine?.values.giai_thich) : "";
   return (
-    <article className={`card-flat review-target${blocking ? " blocking" : ""}`}>
+    <article className={`card-flat review-target${blocking && target.latest_decision ? " blocking" : ""}`}>
       <div className="criterion-head">
         <span className="badge tone-neutral">{kind?.title ?? target.doi_tuong_loai}</span>
         <strong className="card-title">{machine?.title ?? target.doi_tuong_id}</strong>
-        {target.latest_decision ? (
+        {target.latest_decision && (
           <StatusBadge kind="reviewAction" code={target.latest_decision} />
-        ) : (
-          <span className="badge tone-unknown">Chưa rà soát</span>
         )}
-        {blocking && <span className="badge tone-bad">Chặn phát hành</span>}
+        {/* Every unreviewed item blocks; only say it where a decision was made and still does. */}
+        {blocking && target.latest_decision && (
+          <span className="badge tone-bad">Vẫn chặn phát hành</span>
+        )}
       </div>
       <dl className="fields compact">
         {kind?.fields.map((field) => {
+          // The title already says what to do; the template's full text is one click away below.
+          if (recommendation && field.name === "noi_dung" && overrides.noi_dung === undefined)
+            return null;
           const before = machine?.values[field.name];
           const isStatus = field.name === "status" || field.name === "finding";
           const shown =
             (isStatus ? machine?.displayStatus : machine?.displayValues?.[field.name]) ?? before;
           const after = overrides[field.name];
           return (
-            <div key={field.name}>
+            <div key={field.name} className={field.options ? undefined : "wide"}>
               <dt>{field.title}</dt>
               <dd>
                 <FieldValue field={field} value={shown} />
@@ -573,10 +777,9 @@ function TargetCard({
                 {after !== undefined && (
                   <>
                     {" → "}
-                    <ins>
-                      <FieldValue field={field} value={after} />
-                    </ins>{" "}
-                    <span className="muted small">(chuyên viên chỉnh)</span>
+                    {/* The lawyer's own words are shown exactly as written. */}
+                    <ins>{field.labels ? <FieldValue field={field} value={after} /> : String(after)}</ins>{" "}
+                    <span className="muted small">(luật sư chỉnh)</span>
                   </>
                 )}
               </dd>
@@ -587,38 +790,51 @@ function TargetCard({
       {target.doi_tuong_loai === "ket_qua_tieu_chi" && (
         <AiSuggestionNote reason={machine?.values.uncertainty_reason as string | null} />
       )}
-      {raw && raw !== readableReason(raw) && (
+      {recommendation && overrides.noi_dung === undefined && (
+        <Disclosure summary="Nội dung đầy đủ của khuyến nghị">
+          <p className="small">
+            {String(machine?.displayValues?.noi_dung ?? machine?.values.noi_dung ?? "")}
+          </p>
+          {machine?.displayValues?.noi_dung !== machine?.values.noi_dung && (
+            <details className="small muted">
+              <summary>Nội dung gốc máy đã lưu</summary>
+              {String(machine?.values.noi_dung ?? "")}
+            </details>
+          )}
+        </Disclosure>
+      )}
+      {raw && raw !== machineNotes(raw)[0] && (
         <Disclosure summary="Chi tiết kỹ thuật">
+          <NoteList notes={machineNotes(raw).slice(1)} />
           <p className="small muted">{raw}</p>
           <p className="small muted">
             Mã mục: <code>{target.doi_tuong_id}</code>
           </p>
         </Disclosure>
       )}
-      <p className="small muted" title={target.doi_tuong_id}>
-        {target.review_count > 0 ? `${target.review_count} lần rà soát · ` : ""}
+      <div className="review-foot small muted" title={target.doi_tuong_id}>
+        {!locked && can("reviewer") && !editing && (
+          <button type="button" className="button" onClick={() => setEditing(true)}>
+            Rà soát mục này
+          </button>
+        )}
         {machine && kind && (
           <button type="button" className="link" onClick={() => go(kind.tab, machine.focus)}>
             Xem trong báo cáo
           </button>
         )}
-      </p>
-      {!locked &&
-        can("reviewer") &&
-        (editing ? (
-          <ReviewForm
-            caId={caId}
-            runId={runId}
-            target={target}
-            kind={kind}
-            current={{ ...machine?.values, ...overrides }}
-            onDone={() => setEditing(false)}
-          />
-        ) : (
-          <button type="button" className="button" onClick={() => setEditing(true)}>
-            Rà soát mục này
-          </button>
-        ))}
+        {target.review_count > 0 && <span>{target.review_count} lần rà soát</span>}
+      </div>
+      {!locked && can("reviewer") && editing && (
+        <ReviewForm
+          caId={caId}
+          runId={runId}
+          target={target}
+          kind={kind}
+          current={{ ...machine?.values, ...overrides }}
+          onDone={() => setEditing(false)}
+        />
+      )}
     </article>
   );
 }
@@ -627,7 +843,7 @@ function FieldValue({ field, value }: { field: Field; value: unknown }) {
   if (value == null || value === "") return <span className="muted">—</span>;
   if (field.labels) return <>{label(field.labels, String(value)).text}</>;
   // Machine explanations are engine traces; show the plain reason (raw text is below).
-  if (field.name === "giai_thich") return <>{readableReason(String(value))}</>;
+  if (field.name === "giai_thich") return <>{machineNotes(String(value))[0] ?? "—"}</>;
   return <>{String(value)}</>;
 }
 

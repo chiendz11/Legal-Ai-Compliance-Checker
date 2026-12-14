@@ -15,7 +15,8 @@ from typing import Literal
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import Field
+from psycopg.errors import UniqueViolation
+from pydantic import Field, field_validator
 
 from legal_checker.api.auth import (
     SESSION_COOKIE,
@@ -46,6 +47,19 @@ class LoginRequest(Model):
     password: str = Field(min_length=1, max_length=200)
 
 
+class RegisterRequest(Model):
+    display_name: str = Field(min_length=1, max_length=200)
+    email: str = Field(max_length=254, pattern=r"^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$")
+    password: str = Field(min_length=8, max_length=200)
+
+    @field_validator("display_name")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("A name is required")
+        return value.strip()
+
+
 class SessionInfo(Model):
     actor_id: str
     tenant_id: str
@@ -62,6 +76,7 @@ class SessionInfo(Model):
 class AuthConfig(Model):
     auth_mode: Literal["on", "off"]
     google_oauth_enabled: bool
+    self_registration_enabled: bool = False
 
 
 def _settings(services: Services) -> Settings:
@@ -74,6 +89,10 @@ def _google_enabled(services: Services) -> bool:
         and services.google_oidc is not None
         and _settings(services).google_oauth_enabled
     )
+
+
+def _registration_enabled(services: Services) -> bool:
+    return services.sessions is not None and _settings(services).auth_self_registration
 
 
 def _session_info(services: Services, user: User) -> SessionInfo:
@@ -124,6 +143,7 @@ def auth_config(services: ServicesDependency):
     return AuthConfig(
         auth_mode="off" if services.sessions is None else "on",
         google_oauth_enabled=_google_enabled(services),
+        self_registration_enabled=_registration_enabled(services),
     )
 
 
@@ -131,14 +151,39 @@ def auth_config(services: ServicesDependency):
 def login(body: LoginRequest, request: Request, response: Response, services: ServicesDependency):
     if services.sessions is None:
         raise ApiProblem("CONFLICT", "Authentication is disabled on this server (AUTH_MODE=off)")
-    keys = (f"user:{body.user_id}", f"client:{request.client.host if request.client else '-'}")
+    # Case does not matter in an e-mail, so it must not buy extra attempts either.
+    keys = (
+        f"user:{body.user_id.strip().lower()}",
+        f"client:{request.client.host if request.client else '-'}",
+    )
     if any(_throttled(key) for key in keys):
         raise ApiProblem("FORBIDDEN", "Too many failed sign-in attempts; try again later")
     user = services.users.authenticate(body.user_id, body.password)
     if user is None:
         for key in keys:
             _record_failure(key)
-        raise ApiProblem("UNAUTHENTICATED", "Wrong user ID or password")
+        raise ApiProblem("UNAUTHENTICATED", "Wrong user ID, e-mail or password")
+    _set_session_cookie(response, request, services, user.user_id)
+    return _session_info(services, user)
+
+
+@router.post("/register", response_model=SessionInfo, status_code=201)
+def register(
+    body: RegisterRequest, request: Request, response: Response, services: ServicesDependency
+):
+    """Create a client account and sign it in. Lawyer roles are only granted by the office."""
+    if not _registration_enabled(services):
+        raise ApiProblem("CONFLICT", "Self-registration is disabled on this server")
+    key = f"register:{request.client.host if request.client else '-'}"
+    if _throttled(key):
+        raise ApiProblem("FORBIDDEN", "Too many sign-up attempts; try again later")
+    _record_failure(key)  # every attempt counts, so the form cannot be used to mass-create
+    try:
+        user = services.users.register_client(
+            _settings(services).google_tenant_id, body.display_name, body.email, body.password
+        )
+    except UniqueViolation:
+        raise ApiProblem("CONFLICT", "This e-mail already has an account") from None
     _set_session_cookie(response, request, services, user.user_id)
     return _session_info(services, user)
 

@@ -52,15 +52,16 @@ def paragraphs(document):
 
 def test_unpublished_and_replayed_reports_are_marked_on_every_export():
     text = " ".join(paragraphs(exporter.report_document(minimal_report())))
-    assert "DRAFT / review PENDING" in text
-    assert "REFERENCE_REPLAY" in text
+    assert "BẢN NHÁP – chưa rà soát" in text
+    assert "chưa được luật sư duyệt" in text
+    assert "kết quả mẫu được phát lại" in text
     clean = exporter.report_document(minimal_report("PUBLISHED", "MODULES"))
-    assert not any("DRAFT" in p or "REFERENCE" in p for p in paragraphs(clean))
+    assert not any("BẢN NHÁP" in p or "THAM CHIẾU" in p for p in paragraphs(clean))
 
 
 def test_unknown_values_stay_visible():
     rows = next(b for b in exporter.report_document(minimal_report()).blocks if b[0] == "table")[2]
-    assert ["Ngày đánh giá", "2026-10-12"] in rows
+    assert ["Ngày đánh giá", "12/10/2026"] in rows
     profile = [b for b in exporter.report_document(minimal_report()).blocks if b[0] == "table"][2]
     assert all(value == "chưa có" for _, value in profile[2])
 
@@ -132,7 +133,9 @@ def test_every_rendered_export_ends_with_the_verification_stamp():
     blocks = exporter.report_document(report, stamp(report)).blocks
     assert ("heading", 2, "Dấu xác thực") in blocks
     rows = blocks[-1][2]
-    assert ["SHA-256 báo cáo", "b" * 64] in rows and ["Review revision", "r1-abc"] in rows
+    assert ["SHA-256 báo cáo", "b" * 64] in rows and ["Mã bản rà soát", "r1-abc"] in rows
+    assert ["Rà soát", "Chưa rà soát"] in rows
+    assert ["Xuất lúc", "03/11/2026 00:00 (UTC)"] in rows
     assert ["Phát hành bởi", "chưa có"] in rows
 
 
@@ -151,4 +154,4 @@ def test_reviewer_overrides_are_listed_without_touching_machine_sections():
         "effective": {"ket_qua_tieu_chi": {"KQ_1": {"finding": "VIOLATED"}}}
     }
     tables = [b for b in exporter.report_document(report).blocks if b[0] == "table"]
-    assert ["ket_qua_tieu_chi", "KQ_1", "finding = VIOLATED"] in tables[-1][2]
+    assert ["Điểm kiểm tra", "KQ_1", "Kết quả: Vi phạm"] in tables[-2][2]

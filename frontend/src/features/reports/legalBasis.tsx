@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 
 import type { LegalBasisItem } from "../../shared/api/client";
+import { useLawDrawer } from "./LegalDrawer";
+import { legalSourceUrl, validityTag } from "./lawText";
 
 /** Legal-basis display records by ID; empty until loaded (chips then fall back to raw IDs). */
 export const LegalBasisContext = createContext<Map<string, LegalBasisItem>>(new Map());
@@ -35,25 +37,6 @@ function tooltip(item: LegalBasisItem): string {
     .join("\n");
 }
 
-/**
- * vbpl.vn moved to a new site. Old document pages (".../Pages/vbpq-thuoctinh.aspx?ItemID=N",
- * "vbpq-toanvan.aspx") open the same document at "/van-ban/chi-tiet/van-ban--N"; the API does
- * this for legal-basis items and this mirrors it for links read straight from the report.
- * Other retired vbpl.vn pages (e.g. "related documents", which names another document) have
- * no safe equivalent and become a search for the document number and name.
- */
-const OLD_VBPL_DOC =
-  /^https?:\/\/(?:www\.)?vbpl\.vn\/.+\/Pages\/vbpq-(?:thuoctinh|toanvan)\.aspx\?(?:.*&)?ItemID=(\d+)/i;
-const DEAD_SOURCE = /vbpl\.vn\/.+\/Pages\//i;
-
-export function legalSourceUrl(url: string | null | undefined, query: string): string | null {
-  const moved = url?.match(OLD_VBPL_DOC);
-  if (moved) return `https://vbpl.vn/van-ban/chi-tiet/van-ban--${moved[1]}`;
-  if (url && !DEAD_SOURCE.test(url)) return url;
-  const text = query.trim();
-  return text ? `https://www.google.com/search?q=${encodeURIComponent(text)}` : null;
-}
-
 function searchText(item: LegalBasisItem): string {
   const number = item.document?.so_hieu ?? item.number;
   const name = item.document?.ten_van_ban ?? (item.kind === "DOCUMENT" ? item.title : null);
@@ -64,31 +47,73 @@ function searchText(item: LegalBasisItem): string {
 const unverified = (item: LegalBasisItem) =>
   !!item.verification && /CHUA|PENDING|UNVERIFIED/.test(item.verification);
 
+type Chip = { id: string; item: LegalBasisItem; text: string; pending: boolean };
+
+/**
+ * The ids of one result often name the same law several times (its catalogue entry, the document
+ * and the article). Readers get it once: the article when known, else the document. A source still
+ * awaiting review keeps its mark on the chip that stands for it.
+ */
+function distinctBasis(items: [id: string, item: LegalBasisItem][]): Chip[] {
+  const lawOf = (item: LegalBasisItem) =>
+    item.document?.so_hieu ?? (item.kind === "DOCUMENT" ? item.number : null) ?? null;
+  const withArticle = new Set(
+    items.filter(([, item]) => item.kind === "ARTICLE").map(([, item]) => lawOf(item)),
+  );
+  const chips = new Map<string, Chip>();
+  const pendingLaws = new Set<string>();
+  for (const [id, item] of items) {
+    const law = lawOf(item);
+    if (law && item.kind !== "ARTICLE" && withArticle.has(law)) {
+      if (unverified(item)) pendingLaws.add(law);
+      continue;
+    }
+    const text = chipText(item);
+    const key = law && item.kind !== "ARTICLE" ? law : text;
+    const same = chips.get(key);
+    if (same) same.pending ||= unverified(item);
+    else chips.set(key, { id, item, text, pending: unverified(item) });
+  }
+  for (const chip of chips.values()) chip.pending ||= pendingLaws.has(lawOf(chip.item) ?? "");
+  return [...chips.values()];
+}
+
 export function LegalBasis({ ids, empty = "—" }: { ids: string[] | undefined; empty?: string }) {
   const known = useContext(LegalBasisContext);
+  const law = useLawDrawer();
   if (!ids?.length) return <span className="muted">{empty}</span>;
+  const found: [string, LegalBasisItem][] = [];
+  const unknown: string[] = [];
+  for (const id of new Set(ids)) {
+    const item = known.get(id);
+    if (item && item.kind !== "UNKNOWN") found.push([id, item]);
+    else unknown.push(id);
+  }
   return (
     <span className="ids">
-      {ids.map((id) => {
-        const item = known.get(id);
-        if (!item || item.kind === "UNKNOWN")
-          return (
-            <span key={id} className="basis muted" title={id}>
-              {known.size ? "văn bản chưa có trong kho tri thức" : "đang tải…"}
-            </span>
-          );
-        const text = chipText(item);
-        const href = legalSourceUrl(item.url, searchText(item));
+      {unknown.length > 0 && (
+        <span className="basis muted" title={unknown.join("\n")}>
+          {known.size ? "văn bản chưa có trong kho tri thức" : "đang tải…"}
+        </span>
+      )}
+      {distinctBasis(found).map(({ id, item, text, pending }) => {
+        const href = law ? null : legalSourceUrl(item.url, searchText(item));
+        const validity = validityTag(item);
         return (
           <span key={id} className="basis" title={tooltip(item)}>
-            {href ? (
+            {law ? (
+              <button type="button" className="link" onClick={() => law.open(id)}>
+                {text}
+              </button>
+            ) : href ? (
               <a href={href} target="_blank" rel="noreferrer">
                 {text}
               </a>
             ) : (
               text
             )}
-            {unverified(item) && <span className="tag">chưa duyệt</span>}
+            {validity && <span className="tag quiet">{validity}</span>}
+            {pending && <span className="tag">chưa duyệt</span>}
           </span>
         );
       })}

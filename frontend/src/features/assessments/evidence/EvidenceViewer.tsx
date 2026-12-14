@@ -4,6 +4,7 @@ import type { AssessmentCase } from "../../../shared/api/client";
 import { useRunResults } from "../../../shared/api/queries";
 import { Notice } from "../../../shared/components/ui";
 import { displayText } from "../../../shared/text";
+import { useLawDrawer } from "../../reports/LegalDrawer";
 
 export const contractSourceUrl = (hopDongId: string) =>
   `/api/v1/contracts/${encodeURIComponent(hopDongId)}/source`;
@@ -38,8 +39,10 @@ export function EvidenceProvider({
   const [target, setTarget] = useState<EvidenceTarget | null>(null);
   const [opened, setOpened] = useState(false);
   const results = useRunResults(caseInfo.ca_id, runId, opened);
+  const law = useLawDrawer();
 
   const open = (next: EvidenceTarget) => {
+    law?.close(); // both sit on the right; the one just asked for wins
     setOpened(true);
     setTarget(next);
   };

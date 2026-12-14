@@ -39,7 +39,7 @@ export const CAUSES: Record<Cause, { title: string; hint: string }> = {
   NOT_APPLICABLE: { title: "Không áp dụng cho hợp đồng này", hint: "" },
   PARTY: {
     title: "Chưa đủ thông tin về các bên và loại giao dịch",
-    hint: "Một số luật chỉ áp dụng khi hội đủ nhiều điều kiện cùng lúc (ví dụ bên bán là chủ đầu tư và căn hộ là nhà xây mới). Hợp đồng chưa ghi rõ hết các điều kiện đó. Cần bổ sung hồ sơ hoặc chuyên viên xác nhận.",
+    hint: "Một số luật chỉ áp dụng khi hội đủ nhiều điều kiện cùng lúc (ví dụ bên bán là chủ đầu tư và căn hộ là nhà xây mới). Hợp đồng chưa ghi rõ hết các điều kiện đó. Cần bổ sung hồ sơ hoặc luật sư xác nhận.",
   },
   MISSING_FACT: {
     title: "Hợp đồng thiếu thông tin cần thiết",
@@ -58,7 +58,7 @@ export const CAUSES: Record<Cause, { title: string; hint: string }> = {
     hint: "Lần chạy này không gọi AI (hoặc đã hết lượt gọi), nên các điểm kiểm tra còn “chưa xác định”. Bật AI rồi chạy lại.",
   },
   NEEDS_REVIEWER: {
-    title: "Cần chuyên viên xác minh dữ kiện",
+    title: "Cần luật sư xác minh dữ kiện",
     hint: "Các điểm kiểm tra này chỉ kết luận được khi có dữ kiện đã xác minh (điều kiện phát sinh, điều khoản bị cấm, việc thực hiện hợp đồng). AI không thể tự kết luận ở đây nên hệ thống không gọi AI, tránh tốn phí.",
   },
   OUTSIDE_SCOPE: {
@@ -70,8 +70,8 @@ export const CAUSES: Record<Cause, { title: string; hint: string }> = {
     hint: "Sau khi xét điều kiện riêng, không còn điểm kiểm tra bắt buộc nào áp dụng cho hợp đồng này.",
   },
   AI_PENDING: {
-    title: "AI đã đọc nhưng chưa đủ căn cứ kết luận",
-    hint: "AI đã đọc các đoạn hợp đồng liên quan nhưng chưa kết luận được, hoặc kết luận cần một dữ kiện chưa được xác minh. Lý do ghi ở từng quy định; chuyên viên có thể xác nhận ở mục Rà soát.",
+    title: "AI đã đọc nhưng chưa kết luận được",
+    hint: "AI đã đọc các đoạn hợp đồng liên quan nhưng chưa kết luận được, hoặc kết luận cần một dữ kiện chưa được xác minh. Lý do ghi ở từng quy định; luật sư có thể xác nhận ở mục Rà soát.",
   },
   NO_EVIDENCE: {
     title: "Không tìm thấy đoạn hợp đồng liên quan",
@@ -221,7 +221,7 @@ export function explainRequirement(
   if (read)
     return {
       cause: "AI_PENDING",
-      text: explainCriterion(read) ?? "AI đã đọc hợp đồng nhưng chưa đủ căn cứ để kết luận.",
+      text: explainCriterion(read) ?? "AI đã đọc hợp đồng nhưng chưa kết luận được.",
     };
   if (noted(criteria, /offline/i))
     return { cause: "NO_AI", text: "Chưa chạy AI để đọc và đánh giá nội dung hợp đồng." };
@@ -230,7 +230,7 @@ export function explainRequirement(
   if (noted(criteria, NOT_CONCLUDABLE))
     return {
       cause: "NEEDS_REVIEWER",
-      text: "Các điểm kiểm tra của quy định này cần chuyên viên xác minh dữ kiện trước khi kết luận.",
+      text: "Các điểm kiểm tra của quy định này cần luật sư xác minh dữ kiện trước khi kết luận.",
     };
   if (noted(criteria, /selected FINAL/i))
     return { cause: "NO_EVIDENCE", text: "Không tìm thấy đoạn hợp đồng liên quan để kiểm tra." };
@@ -288,7 +288,7 @@ export function readableReason(text: string | null | undefined): string | null {
   if (/offline|NO_LLM_CALL/i.test(raw)) return "Chưa chạy AI để đọc nội dung hợp đồng.";
   if (/giới hạn số criterion|CALL_LIMIT/i.test(raw)) return "Đã hết lượt gọi AI trong lần chạy này.";
   if (NOT_CONCLUDABLE.test(raw))
-    return "Điểm kiểm tra này cần dữ kiện được xác minh trước khi kết luận; chuyên viên xem xét ở mục Rà soát.";
+    return "Điểm kiểm tra này cần dữ kiện được xác minh trước khi kết luận; luật sư xem xét ở mục Rà soát.";
   if (/selected FINAL/i.test(raw)) return "Không tìm thấy đoạn hợp đồng liên quan để kiểm tra.";
   if (/QUOTA_EXHAUSTED/.test(raw))
     return "Không gọi được AI: tài khoản AI đã hết hạn mức. Cần nạp thêm rồi chạy lại.";
@@ -305,8 +305,8 @@ export function readableReason(text: string | null | undefined): string | null {
     return "AI còn nêu điều kiện chưa rõ nên chưa kết luận.";
   if (/case facts|local_applicability/i.test(raw))
     return "Điểm kiểm tra này chỉ áp dụng khi có điều kiện phát sinh cụ thể; điều kiện đó chưa được xác minh nên kết luận của AI chưa được chấp nhận.";
-  if (/^INSUFFICIENT/.test(raw)) return "Chưa đủ căn cứ: các điểm kiểm tra bắt buộc chưa có kết luận.";
-  return "Chưa đủ căn cứ để kết luận.";
+  if (/^INSUFFICIENT/.test(raw)) return "Chưa kết luận được: các điểm kiểm tra bắt buộc chưa có kết luận.";
+  return "Chưa kết luận được vì thiếu thông tin.";
 }
 
 export type AiSuggestion = { finding: string; text: string };
@@ -330,7 +330,7 @@ export function explainCriterion(c: CriterionResult): string | null {
   if (c.finding !== "UNKNOWN" || c.excluded) return null;
   const reason = c.uncertainty_reason ?? "";
   if (c.model_version === AI_NOT_CALLED && /offline/i.test(reason)) return "Chưa chạy AI.";
-  return readableReason(reason) ?? "Chưa đủ căn cứ để kết luận.";
+  return readableReason(reason) ?? "Chưa kết luận được vì thiếu thông tin.";
 }
 
 /** How many criteria actually went to the AI in this run. */
