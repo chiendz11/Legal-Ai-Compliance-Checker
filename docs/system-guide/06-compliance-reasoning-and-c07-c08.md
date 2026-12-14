@@ -143,6 +143,7 @@ Engine và `Gates` không đổi theo model, nhưng **số tiêu chí thực s�
 | `ASSESSMENT_LLM` = `offline` \| `openai` \| `groq` \| `ollama` | Chọn client cho `LLMObservationProvider` và `FullDocumentReviewer`. Mặc định `offline`. | `offline`: tiêu chí ngữ nghĩa giữ `UNKNOWN` (`OFFLINE_NO_CLIENT`); chỉ còn `C07_EXACT_CONTENT_V3` và `BACKEND_NUMERIC_V1`. |
 | `ASSESSMENT_LLM_MAX_CONTEXT_CHARS` (mặc định `80000`) | Trần kích thước gói JSON gửi cho **một** tiêu chí (tiêu chí + căn cứ luật + đoạn C06 + facts). | Gói vượt trần **không được gửi**: tiêu chí nhận `CONTEXT_LIMIT` (`model_version="NO_LLM_CALL"`). |
 | `ASSESSMENT_LLM_MAX_CALLS` | Ngân sách **số lượt phân tích tiêu chí** (không phải số HTTP request) cho cả lượt chạy. | Hết ngân sách: tiêu chí còn lại nhận `CALL_LIMIT`. |
+| `ASSESSMENT_LLM_VOTES` (số lẻ, mặc định `1`) | Số lần hỏi tối đa cho **một** tiêu chí, giữ kết luận được đa số nêu. | `1`: chỉ hỏi một lần, kết quả giữa các lượt chạy dao động nhiều hơn. Ngân sách lượt gọi không đủ cho đủ số lần hỏi thì cũng quay về `1`. |
 | `ASSESSMENT_LLM_BATCH_SIZE` | Số tiêu chí gộp trong một request. | Chỉ ảnh hưởng số request và độ dài prompt, không đổi cách tính ngân sách. |
 
 Hai điểm dễ bỏ sót, đều đã gặp khi chạy thử ngày 17/11/2026:
@@ -151,6 +152,26 @@ Hai điểm dễ bỏ sót, đều đã gặp khi chạy thử ngày 17/11/2026:
 2. **Kích thước lô rà toàn văn tách khỏi trần ngữ cảnh tiêu chí.** Lô rà toàn văn tối đa `48.000` ký tự với nhà cung cấp API và `8.000` ký tự với Ollama local (`fdr_batch_cap`), để model nhỏ không bị nhồi quá nhiều tiêu chí vào một prompt.
 
 > Cả `CONTEXT_LIMIT` lẫn `CALL_LIMIT` đều dẫn tới `UNKNOWN` **đúng nguyên tắc** (không có đề xuất thì không có kết luận), nhưng đó là `UNKNOWN` do cấu hình chứ không phải do hợp đồng thiếu dữ kiện. Cách nhận biết và số đo thực tế: [chương 10, §2.6](10-unknown-insufficient-and-diagnostics.md).
+
+---
+
+## 5c. Vì sao chạy lại cùng một hợp đồng có thể ra kết quả hơi khác?
+
+Model không cho cố định kết quả (không có `seed`), và hệ thống **không lưu, không dùng lại câu trả lời của AI**. Độ ổn định đến từ bốn việc:
+
+1. **Yêu cầu gửi đi giống hệt nhau** giữa các lượt chạy: không có `run_id` hay giá trị thay đổi theo lượt.
+2. **Một quy tắc phạm vi cho cả bốn kết luận** (`PHẠM VI TIÊU CHÍ` trong prompt `C07_SEMANTIC_V26`): vấn đề nằm ngoài mệnh đề của tiêu chí không làm đổi kết luận của tiêu chí đó.
+3. **Lấy theo đa số** khi `ASSESSMENT_LLM_VOTES=3`: hỏi hai lần, khác nhau mới hỏi lần ba. Mỗi câu trả lời đều qua đủ bước sửa lỗi và kiểm chứng trước khi được tính. Không có đa số thì giữ `UNKNOWN`.
+4. **Đoạn do bước quét rủi ro đánh dấu chỉ đưa vào quy định xét cả hợp đồng** (`needs_whole_contract` trong `document_risk_scan.py`). Trước đây chúng vào gần như mọi tiêu chí, và mỗi lượt chạy chọn một khác.
+
+Số đo ngày 15/12/2026 trên hai hợp đồng thử, mỗi hợp đồng chạy hai lượt với cùng phiên bản mã:
+
+| Hợp đồng | Phiên bản | Lỗi trùng nhau giữa hai lượt | Tiêu chí đổi kết luận | Lỗi cài sẵn tìm được |
+|---|---|---|---|---|
+| `loi-1` | có việc 1–3 | 88% | 14/208 | 6/6 ở cả hai lượt |
+| `loi-5` | có việc 1–4 | 91% | 15/202 | 6/6 ở cả hai lượt |
+
+Phần còn dao động chủ yếu là `SATISFIED` ↔ `UNKNOWN`, ở các tiêu chí mà câu chữ hợp đồng có thể hiểu hai cách. Đây là số đo trên hai hợp đồng, không phải cam kết cho mọi hợp đồng.
 
 ---
 
