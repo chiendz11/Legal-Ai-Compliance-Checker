@@ -2,7 +2,6 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
-
 from legal_checker.modules.reports.legal_basis import (
     _annex_parent,
     _document_detail,

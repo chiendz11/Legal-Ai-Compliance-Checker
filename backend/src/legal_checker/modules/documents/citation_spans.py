@@ -12,7 +12,7 @@ from collections import Counter
 _SO_HIEU = re.compile(
     r"\b\d{1,4}/\d{3,4}/"
     r"(?:QH\d{1,2}|UBTVQH\d{0,2}|(?:NĐ|ND|TTLT|TT|QĐ|QD|NQ|PL|CT)"
-    r"(?:-[ \t]*\n?[ \t]*[A-Za-zĐđ0-9]+)*)"
+    r"(?:-[ \t\u00a0]*\n?[ \t\u00a0]*[A-Za-zĐđ0-9]+)*)"
     r"(?![A-Za-zĐđ0-9])"
 )
 _SUFFIX_LOAI = (
@@ -57,14 +57,18 @@ _GENERIC_BEFORE = re.compile(r"pháp\s*$", re.IGNORECASE)
 _NOT_A_NAME = frozenset({"sư", "này", "đó", "trên", "nêu", "hiện"})
 _MAX_NAME_WORDS = 8
 # Tên có thể bị xuống dòng trong PDF ("Luật Kinh\nDoanh Bất Động Sản"): cho phép 1 lần "\n".
-_WORD = re.compile(r"(?:[ \t]+|[ \t]*\n[ \t]*)(?P<word>[^\s,.;:()\[\]\"“”‘’]+)")
+_WORD = re.compile(r"(?:[ \t\u00a0]+|[ \t\u00a0]*\n[ \t\u00a0]*)(?P<word>[^\s,.;:()\[\]\"“”‘’]+)")
 # Năm sau tên: "Luật Nhà ở 2014", "... năm 2014", "... ngày 25 tháng 11 năm 2014",
 # "... ngày 25/11/2014".
 _NAM_SAU_TEN = re.compile(
-    r"[ \t]+(?:năm[ \t]+|ngày[ \t]+\d{1,2}(?:[ \t]+tháng[ \t]+\d{1,2}[ \t]+năm[ \t]+|/\d{1,2}/))?"
+    r"[ \t\u00a0]+(?:năm[ \t\u00a0]+|ngày[ \t\u00a0]+\d{1,2}"
+    r"(?:[ \t\u00a0]+tháng[ \t\u00a0]+\d{1,2}[ \t\u00a0]+năm[ \t\u00a0]+|/\d{1,2}/))?"
     r"(?P<nam>(?:19|20)\d{2})(?!\d)"
 )
-_GAP_TO_SO_HIEU = re.compile(r"[ \t]*(?:số[ \t]*)?")
+_GAP_TO_SO_HIEU = re.compile(
+    r"(?:[ \t\u00a0]+|[ \t\u00a0]*\n[ \t\u00a0]*)?"
+    r"(?:số(?:[ \t\u00a0]+|[ \t\u00a0]*\n[ \t\u00a0]*))?"
+)
 _DYNAMIC_SUFFIX = re.compile(
     r"\s+(?:hiện\s+hành|(?:và\s+)?(?:các\s+)?(?:văn\s+bản\s+)?"
     r"(?:sửa\s+đổi|thay\s+thế)[^.;\n]{0,100}từng\s+thời\s+điểm)",
@@ -72,24 +76,36 @@ _DYNAMIC_SUFFIX = re.compile(
 )
 _LOAI_TRUOC_SO_HIEU = re.compile(
     r"(?P<loai>Bộ [Ll]uật|Luật|Nghị [Đđ]ịnh|Thông [Tt]ư liên tịch|Thông [Tt]ư|"
-    r"Nghị [Qq]uyết|Quyết [Đđ]ịnh|Pháp [Ll]ệnh)[ \t]+(?:số[ \t]+)?$"
+    r"Nghị [Qq]uyết|Quyết [Đđ]ịnh|Pháp [Ll]ệnh)"
+    r"(?:[ \t\u00a0]+|[ \t\u00a0]*\n[ \t\u00a0]*)"
+    r"(?:số(?:[ \t\u00a0]+|[ \t\u00a0]*\n[ \t\u00a0]*))?$"
 )
 _DIEU_TRUOC = re.compile(
-    r"(?:điểm[ \t]+(?P<diem>[a-zđ])[ \t,]+)?"
-    r"(?:khoản[ \t]+(?P<khoan>\d+)[ \t,]+)?"
-    r"Điều[ \t]+(?P<dieu>\d+[a-z]?)[ \t,]+(?:của[ \t]+)?$",
+    r"(?:điểm[ \t\u00a0]+(?P<diem>[a-zđ])[ \t\u00a0,]+)?"
+    r"(?:khoản[ \t\u00a0]+(?P<khoan>\d+)[ \t\u00a0,]+)?"
+    r"Điều[ \t\u00a0]+(?P<dieu>\d+[a-z]?)[ \t\u00a0,]+(?:của[ \t\u00a0]+)?$",
     re.IGNORECASE,
 )
+_SEP = r"(?:[ \t\u00a0]+|[ \t\u00a0]*\n[ \t\u00a0]*)"
 _LOWER_STATUTE_ALIASES = re.compile(
-    r"(?<![A-Za-zÀ-ỹ])(?P<loai>[Ll]uật)(?P<body_gap>[ \t]+|[ \t]*\n[ \t]*)"
-    r"(?P<tail>PCCC|phòng(?:[ \t]+|[ \t]*\n[ \t]*)cháy"
-    r"(?:(?:[ \t]+|[ \t]*\n[ \t]*)và)?(?:[ \t]+|[ \t]*\n[ \t]*)chữa"
-    r"(?:[ \t]+|[ \t]*\n[ \t]*)cháy)"
+    rf"(?<![A-Za-zÀ-ỹ])(?P<loai>[Ll]uật)(?P<body_gap>{_SEP})"
+    rf"(?P<tail>PCCC|phòng{_SEP}cháy(?:{_SEP}và)?{_SEP}chữa{_SEP}cháy)"
     r"(?![A-Za-zÀ-ỹ])"
 )
 _SHORT_DECISION = re.compile(
     r"(?<![A-Za-zÀ-ỹ])(?P<loai>Nghị\s+[Đđ]ịnh|Thông\s+[Tt]ư)"
     r"(?:\s+số)?\s+(?P<num>\d{1,4})/(?P<nam>(?:19|20)\d{2})(?![/\d])"
+)
+_REGULATION_ALIASES = re.compile(
+    rf"(?<![A-Za-zÀ-ỹ])[Qq]uy{_SEP}chế{_SEP}quản{_SEP}lý,?{_SEP}sử{_SEP}dụng"
+    rf"{_SEP}[Nn]hà{_SEP}[Cc]hung{_SEP}[Cc]ư"
+    rf"(?:{_SEP}do{_SEP}Bộ{_SEP}Xây{_SEP}dựng{_SEP}ban{_SEP}hành)?"
+    r"(?![A-Za-zÀ-ỹ])"
+)
+_TECHNICAL_STANDARD = re.compile(
+    r"(?<![A-Za-zÀ-ỹ])(?P<prefix>TCVN|QCVN)[ \t\u00a0]+"
+    r"(?P<code_num>\d+(?:[-.]\d+)*)[ \t\u00a0]*:[ \t\u00a0]*(?P<nam>(?:19|20)\d{2})"
+    r"(?P<issuer>/[A-Za-zĐđ0-9-]+)?(?![A-Za-zÀ-ỹ0-9])"
 )
 
 
@@ -140,7 +156,7 @@ def find_citation_spans(text: str) -> list[dict]:
     spans: list[dict] = []
     for m in _SO_HIEU.finditer(text):
         start = m.start()
-        before = text[max(0, start - 30) : start]
+        before = text[max(0, start - 40) : start]
         loai_m = _LOAI_TRUOC_SO_HIEU.search(before)
         if loai_m:
             start -= len(before) - loai_m.start()
@@ -253,8 +269,48 @@ def find_citation_spans(text: str) -> list[dict]:
                 "rule": "SHORTHAND_NUMBER",
             }
         )
+    for m in _REGULATION_ALIASES.finditer(text):
+        if any(not (m.end() <= s["start"] or m.start() >= s["end"]) for s in spans):
+            continue
+        before_reg = text[max(0, m.start() - 25) : m.start()]
+        if re.search(r"ban\s+hành\s*$", before_reg, re.I) and any(
+            s["loai"] == "Thông tư" and max(0, m.start() - 25) <= s["end"] <= m.start()
+            for s in spans
+        ):
+            continue
+        spans.append(
+            {
+                "start": m.start(),
+                "end": m.end(),
+                "so_hieu": None,
+                "loai": "Thông tư",
+                "ten": "Quy chế quản lý, sử dụng nhà chung cư",
+                "nam": None,
+                "status": "AMBIGUOUS",
+                "rule": "TEN_ONLY",
+            }
+        )
+    for m in _TECHNICAL_STANDARD.finditer(text):
+        if any(not (m.end() <= s["start"] or m.start() >= s["end"]) for s in spans):
+            continue
+        prefix = m.group("prefix")
+        code_num = m.group("code_num")
+        nam = int(m.group("nam"))
+        issuer = m.group("issuer") or ""
+        spans.append(
+            {
+                "start": m.start(),
+                "end": m.end(),
+                "so_hieu": f"{prefix} {code_num}:{nam}{issuer}",
+                "loai": prefix,
+                "ten": None,
+                "nam": nam,
+                "status": "EXTRACTED",
+                "rule": "TECHNICAL_STANDARD",
+            }
+        )
     for s in spans:
-        window = text[max(0, s["start"] - 60) : s["start"]]
+        window = text[max(0, s["start"] - 70) : s["start"]]
         dieu_m = _DIEU_TRUOC.search(window)
         s["dieu"] = s["khoan"] = s["diem"] = None
         if dieu_m:

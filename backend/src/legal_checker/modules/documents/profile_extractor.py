@@ -925,7 +925,7 @@ def extract_profile(
         set_field("la_nha_xay_moi", True, [future], DERIVED)
     elif new_bldg := _find(chunks, _NEW_BUILDING):
         set_field("la_nha_xay_moi", True, [new_bldg], DERIVED)
-    if social := _find(chunks, _SOCIAL_HOUSING_TITLE):
+    if "la_nha_o_xa_hoi" not in profile and (social := _find(chunks, _SOCIAL_HOUSING_TITLE)):
         set_field("la_nha_o_xa_hoi", True, [social], DERIVED)
 
     seller_block = _find_seller(chunks)

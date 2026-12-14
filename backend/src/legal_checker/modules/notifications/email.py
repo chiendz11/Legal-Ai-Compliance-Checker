@@ -62,16 +62,27 @@ báo cáo. Vui lòng đăng nhập Legal Checker để xem và tải bản chín
     return message
 
 
+def _is_transient_smtp_error(error: BaseException) -> bool:
+    if isinstance(error, (ConnectionError, TimeoutError, smtplib.SMTPServerDisconnected)):
+        return True
+    if isinstance(error, smtplib.SMTPResponseException):
+        return 400 <= error.smtp_code < 500
+    return False
+
+
 def deliver_notification_email(
     settings: Settings,
     notifications: NotificationRepository,
     notification_id: str,
     smtp_factory: Callable[..., smtplib.SMTP] = smtplib.SMTP,
+    *,
+    raise_transient: bool = False,
 ) -> str:
     """Send one PENDING notification e-mail and record SENT/FAILED; returns the final status.
 
     Already handled notifications (SENT, SKIPPED, FAILED) are left alone, so a redelivered
-    task never sends a second copy.
+    task never sends a second copy. When `raise_transient=True`, temporary network/4xx SMTP
+    errors are re-raised so Celery retries can run before marking FAILED.
     """
     job = notifications.email_job(notification_id)
     if job is None:
@@ -90,6 +101,13 @@ def deliver_notification_email(
                 smtp.login(settings.smtp_username, settings.smtp_password or "")
             smtp.send_message(message)
     except (OSError, smtplib.SMTPException) as error:
+        if raise_transient and _is_transient_smtp_error(error):
+            log.warning(
+                "Transient e-mail error for %s (%s); will retry",
+                notification_id,
+                type(error).__name__,
+            )
+            raise
         # The error text may name the server, never the password.
         notifications.set_email_status(notification_id, "FAILED", f"{type(error).__name__}")
         log.warning("Notification e-mail %s failed: %s", notification_id, type(error).__name__)

@@ -8,9 +8,6 @@ HttpOnly cookie, and the callback accepts only a matching `state` (CSRF protecti
 import hmac
 import logging
 import secrets
-import threading
-import time
-from collections import defaultdict, deque
 from typing import Literal
 
 from fastapi import APIRouter, Request, Response
@@ -27,6 +24,7 @@ from legal_checker.api.auth import (
 from legal_checker.api.dependencies import Services
 from legal_checker.api.errors import ApiProblem
 from legal_checker.core.config import Settings
+from legal_checker.core.rate_limit import LoginFailureStore, limit_for, limiter
 from legal_checker.modules.accounts.google_oidc import GoogleSignInError, new_pkce
 from legal_checker.modules.accounts.repository import AccountDisabled, User
 from legal_checker.shared.contracts.common import Model
@@ -35,8 +33,9 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 log = logging.getLogger(__name__)
 
 MAX_FAILURES, WINDOW_SECONDS = 10, 300
-_failures: dict[str, deque] = defaultdict(deque)
-_lock = threading.Lock()
+_default_failure_store = LoginFailureStore(max_failures=MAX_FAILURES, window_seconds=WINDOW_SECONDS)
+# Preserved alias for integration fixtures clearing in-memory throttle state between tests.
+_failures = _default_failure_store._failures
 OAUTH_COOKIE = "lc_oauth"
 OAUTH_COOKIE_PATH = "/api/v1/auth/google"
 OAUTH_TTL_SECONDS = 600
@@ -123,18 +122,16 @@ def _set_session_cookie(response: Response, request: Request, services: Services
     )
 
 
+def _failure_store(services) -> LoginFailureStore:
+    return getattr(services, "login_failures", None) or _default_failure_store
+
+
 def _throttled(key: str) -> bool:
-    now = time.monotonic()
-    with _lock:
-        attempts = _failures[key]
-        while attempts and now - attempts[0] > WINDOW_SECONDS:
-            attempts.popleft()
-        return len(attempts) >= MAX_FAILURES
+    return _default_failure_store.is_throttled(key)
 
 
 def _record_failure(key: str) -> None:
-    with _lock:
-        _failures[key].append(time.monotonic())
+    _default_failure_store.record_failure(key)
 
 
 @router.get("/config", response_model=AuthConfig)
@@ -148,36 +145,40 @@ def auth_config(services: ServicesDependency):
 
 
 @router.post("/login", response_model=SessionInfo)
+@limiter.limit(limit_for("login"))
 def login(body: LoginRequest, request: Request, response: Response, services: ServicesDependency):
     if services.sessions is None:
         raise ApiProblem("CONFLICT", "Authentication is disabled on this server (AUTH_MODE=off)")
+    store = _failure_store(services)
     # Case does not matter in an e-mail, so it must not buy extra attempts either.
     keys = (
         f"user:{body.user_id.strip().lower()}",
         f"client:{request.client.host if request.client else '-'}",
     )
-    if any(_throttled(key) for key in keys):
+    if any(store.is_throttled(key) for key in keys):
         raise ApiProblem("FORBIDDEN", "Too many failed sign-in attempts; try again later")
     user = services.users.authenticate(body.user_id, body.password)
     if user is None:
         for key in keys:
-            _record_failure(key)
+            store.record_failure(key)
         raise ApiProblem("UNAUTHENTICATED", "Wrong user ID, e-mail or password")
     _set_session_cookie(response, request, services, user.user_id)
     return _session_info(services, user)
 
 
 @router.post("/register", response_model=SessionInfo, status_code=201)
+@limiter.limit(limit_for("login"))
 def register(
     body: RegisterRequest, request: Request, response: Response, services: ServicesDependency
 ):
     """Create a client account and sign it in. Lawyer roles are only granted by the office."""
     if not _registration_enabled(services):
         raise ApiProblem("CONFLICT", "Self-registration is disabled on this server")
+    store = _failure_store(services)
     key = f"register:{request.client.host if request.client else '-'}"
-    if _throttled(key):
+    if store.is_throttled(key):
         raise ApiProblem("FORBIDDEN", "Too many sign-up attempts; try again later")
-    _record_failure(key)  # every attempt counts, so the form cannot be used to mass-create
+    store.record_failure(key)  # every attempt counts, so the form cannot be used to mass-create
     try:
         user = services.users.register_client(
             _settings(services).google_tenant_id, body.display_name, body.email, body.password
@@ -210,6 +211,7 @@ def me(actor: ActorDependency, services: ServicesDependency):
 
 
 @router.get("/google/start", status_code=302, response_class=RedirectResponse)
+@limiter.limit(limit_for("login"))
 def google_start(request: Request, services: ServicesDependency):
     """Redirect to Google's consent screen."""
     if not _google_enabled(services):
@@ -243,6 +245,7 @@ def _back_to_app(error: str | None = None) -> RedirectResponse:
 
 
 @router.get("/google/callback", status_code=302, response_class=RedirectResponse)
+@limiter.limit(limit_for("login"))
 def google_callback(
     request: Request,
     services: ServicesDependency,
@@ -279,6 +282,9 @@ def google_callback(
         )
     except AccountDisabled:
         return _back_to_app("disabled")
+    except ValueError as problem:
+        log.warning("Google account link rejected: %s", problem)
+        return _back_to_app("google")
     response = _back_to_app()
     _set_session_cookie(response, request, services, user.user_id)
     return response

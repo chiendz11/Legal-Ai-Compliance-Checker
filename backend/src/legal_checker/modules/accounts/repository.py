@@ -201,6 +201,9 @@ class UserRepository:
             if row is not None:
                 if row["disabled"]:
                     raise AccountDisabled(f"Account {row['user_id']} is disabled")
+                existing_sub = row.get("google_sub")
+                if existing_sub and existing_sub != google_sub:
+                    raise ValueError("Email already linked to another Google account")
                 row = connection.execute(
                     """UPDATE runtime.app_users
                        SET google_sub=%(sub)s, avatar_url=COALESCE(%(avatar)s, avatar_url),

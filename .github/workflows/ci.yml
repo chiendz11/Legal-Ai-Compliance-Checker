@@ -49,4 +49,5 @@ jobs:
           # Generated API types must match docs/openapi.design.json.
           npm run gen:api
           git diff --exit-code -- src/shared/api/schema.d.ts
+          npm test
           npm run build

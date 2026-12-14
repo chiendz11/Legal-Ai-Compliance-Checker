@@ -719,3 +719,92 @@ def test_full_document_review_isolates_single_stubborn_criterion_without_abortin
     by_tc = {v.tieu_chi_id: v for v in bundle.verifications}
     assert by_tc["CRITERION_1"].gates.absence_verified is True
     assert by_tc["CRITERION_2"].gates.absence_verified is False
+
+
+def test_transient_http_error_retries_once_and_recovers_cleanly(tmp_path, reasoning_case):
+    prepared = prepare(tmp_path, reasoning_case)
+
+    class _FlakyOnceClient(MatrixClient):
+        def __init__(self):
+            super().__init__("ABSENT")
+            self.failed_once = False
+
+        def complete(self, context, **kwargs):
+            if not self.failed_once:
+                self.failed_once = True
+                self.calls.append(kwargs)
+                raise LlmClientError("TEMPORARY_HTTP_ERROR")
+            return super().complete(context, **kwargs)
+
+    client = _FlakyOnceClient()
+    bundle = review(tmp_path, prepared, client)
+    assert bundle is not None
+    assert len(client.calls) == 2
+    assert bundle.diagnostic["degraded_tile_count"] == 0
+    assert bundle.verifications[0].gates.absence_verified is True
+
+
+@pytest.mark.parametrize("error_code", ["TEMPORARY_HTTP_ERROR", "TIMEOUT"])
+def test_persistent_transient_tile_error_isolates_only_failed_tile_to_uncertain(
+    tmp_path, reasoning_case, error_code
+):
+    prepared = prepare(tmp_path, reasoning_case)
+    _two_criterion_review(prepared)
+    knowledge, request, ctx, profile, coverage, records = prepared
+
+    class _SecondTileFailingClient(MatrixClient):
+        def complete(self, context, **kwargs):
+            aliases = [c["criterion_alias"] for c in kwargs["payload"]["criteria"]]
+            if "C2" in aliases:
+                self.calls.append(kwargs)
+                raise LlmClientError(error_code)
+            return super().complete(context, **kwargs)
+
+    client = _SecondTileFailingClient("ABSENT")
+    bundle = FullDocumentReviewer(client, tmp_path / "artifacts", max_criteria_per_call=1).review(
+        ctx,
+        profile,
+        request.payload.requirements,
+        request.payload.chunks,
+        knowledge,
+        records,
+        coverage,
+    )
+    assert bundle is not None
+    assert bundle.diagnostic["degraded_tile_count"] == 1
+    assert len(client.calls) == 3  # 1 ok for C1 + 2 attempts for C2
+    by_tc = {v.tieu_chi_id: v for v in bundle.verifications}
+    assert by_tc["CRITERION_1"].gates.absence_verified is True
+    assert by_tc["CRITERION_2"].gates.absence_verified is False
+    assert bundle.decisions["CRITERION_2"]["assessment"] == "UNCERTAIN"
+    assert error_code in bundle.decisions["CRITERION_2"]["explanation"]
+
+
+@pytest.mark.parametrize("error_code", ["TEMPORARY_HTTP_ERROR", "AUTH_ERROR"])
+def test_widespread_or_non_transient_provider_error_still_fails_closed(
+    tmp_path, reasoning_case, error_code
+):
+    prepared = prepare(tmp_path, reasoning_case)
+    _two_criterion_review(prepared)
+    knowledge, request, ctx, profile, coverage, records = prepared
+
+    class _AlwaysFailClient(MatrixClient):
+        def complete(self, context, **kwargs):
+            self.calls.append(kwargs)
+            raise LlmClientError(error_code)
+
+    before = set((tmp_path / "artifacts").rglob("*.json"))
+    client = _AlwaysFailClient("ABSENT")
+    with pytest.raises(LlmClientError, match=error_code):
+        FullDocumentReviewer(client, tmp_path / "artifacts", max_criteria_per_call=1).review(
+            ctx,
+            profile,
+            request.payload.requirements,
+            request.payload.chunks,
+            knowledge,
+            records,
+            coverage,
+        )
+    assert set((tmp_path / "artifacts").rglob("*.json")) == before
+    if error_code == "AUTH_ERROR":
+        assert len(client.calls) == 1  # Non-transient error fails immediately without retry.

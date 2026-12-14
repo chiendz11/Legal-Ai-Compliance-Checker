@@ -83,6 +83,7 @@ seed DB local mới của đợt 07/11. Đã được thay bởi [release PDF360
 * **[Báo cáo Tuần 11 — kế hoạch và thực tế](business/bao_cao_tien_do_tuan_11.md)** ([PPTX](business/slides/bao_cao_tien_do_tuan_11.pptx), [PDF](business/slides/bao_cao_tien_do_tuan_11.pdf)): Đối chiếu nhiệm vụ năm người, bằng chứng hiện có và các bước còn lại để nghiệm thu Inference STABLE.
 * **[Báo cáo tổng quan hệ thống & tiến độ 16/11/2026 (PPTX)](business/slides/Legal-AI-Compliance-Checker-bao-cao-he-thong-2026-11-16.pptx)** ([Bản cùng tên trong `business/`](business/Legal-AI-Compliance-Checker-bao-cao-he-thong-2026-11-16.pptx)): Tổng hợp toàn diện BA, C01–C13, Kiến trúc, Stack, Gold Master R12 (`220/360`), QA và lộ trình.
 * **[Mục lục và trạng thái các slide](business/slides/README.md)**: Phân biệt báo cáo tuần đã điều chỉnh với bản nháp lịch sử về tri thức/công nghệ/Gold có nhận định chưa nghiệm thu.
+* **[Quy ước Đánh giá 1-PDF, Hạn chế & Hướng Phát triển](business/scope_conventions_and_future_work.md)**: Quy ước Fail-Closed khi chỉ đính kèm 1 PDF duy nhất (`CONTRACT_AT_CONCLUSION`), các hạn chế hiện hữu và roadmap nâng cấp cho slide & backlog kỹ thuật.
 * **[Business Requirements Document (BRD v1.1)](business/BRD_v1.1.pdf)**: Đặc tả yêu cầu nghiệp vụ gốc, quy tắc thẩm định pháp lý và xử lý trường hợp bất định.
 
 ### 2. Kiến trúc & Thiết kế Kỹ thuật (`architecture/`)

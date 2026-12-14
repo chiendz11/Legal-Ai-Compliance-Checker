@@ -2,13 +2,15 @@
 no assessment. Reads are scoped to the caller's tenant and, with AUTH_MODE=on, to what the
 caller may see (a client's upload stays private until shared through a review request)."""
 
+import tempfile
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, Query, Response, UploadFile
+from fastapi import APIRouter, File, Form, Query, Request, Response, UploadFile
 
 from legal_checker.api.auth import ActorDependency, ServicesDependency, require_role, viewer_of
 from legal_checker.api.errors import ApiProblem
 from legal_checker.api.v1.schemas import ContractRecord, Page
+from legal_checker.core.rate_limit import limit_for, limiter
 from legal_checker.modules.assessments.contracts import ContractRow
 from legal_checker.shared.storage.http import (
     SourceFormatError,
@@ -31,7 +33,9 @@ def _record(row: ContractRow) -> ContractRecord:
 
 
 @router.post("/contracts", response_model=ContractRecord, status_code=201, tags=["contracts"])
+@limiter.limit(limit_for("upload"))
 async def upload_contract(
+    request: Request,
     services: ServicesDependency,
     actor: ActorDependency,
     file: Annotated[UploadFile, File()],
@@ -39,13 +43,27 @@ async def upload_contract(
 ):
     require_role(actor, "uploader", "Uploading contracts")
     limit = services.uploads.max_bytes
-    payload = await file.read(limit + 1)
+    chunk_size = 1024 * 1024
+    spool = tempfile.SpooledTemporaryFile(max_size=2 * 1024 * 1024)
+    total = 0
     try:
-        stored = services.uploads.save(payload)
-    except SourceTooLargeError as error:
-        raise ApiProblem("FILE_TOO_LARGE", str(error)) from error
-    except SourceFormatError as error:
-        raise ApiProblem("UNSUPPORTED_MEDIA_TYPE", str(error)) from error
+        while True:
+            chunk = await file.read(chunk_size)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise ApiProblem("FILE_TOO_LARGE", f"File exceeds {limit} bytes")
+            spool.write(chunk)
+        spool.seek(0)
+        try:
+            stored = services.uploads.save_stream(spool)
+        except SourceTooLargeError as error:
+            raise ApiProblem("FILE_TOO_LARGE", str(error)) from error
+        except SourceFormatError as error:
+            raise ApiProblem("UNSUPPORTED_MEDIA_TYPE", str(error)) from error
+    finally:
+        spool.close()
     title = (ten_tai_lieu or file.filename or stored.sha256[:12]).strip()
     viewer = viewer_of(services, actor)
     private = viewer is not None and not viewer.lawyer  # a client's upload is theirs alone

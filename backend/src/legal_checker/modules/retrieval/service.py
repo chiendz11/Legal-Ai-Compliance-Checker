@@ -93,8 +93,7 @@ _ADVERSE_OPERATIONAL_CUES: tuple[tuple[str, str], ...] = (
         ),
     ),
     (
-        r"don phuong thay doi|thay doi gia|dieu chinh gia|quy dinh ban hang|"
-        r"dieu kien giao dich chung",
+        r"don phuong thay doi|thay doi gia|dieu chinh gia|quy dinh ban hang",
         (
             "thỏa thuận thay đổi nội dung hợp đồng bằng văn bản sớm hơn hoặc muộn hơn "
             "giá bán diện tích tạm tính chênh lệch vật liệu trang thiết bị"
@@ -128,10 +127,18 @@ _ADVERSE_OPERATIONAL_CUES: tuple[tuple[str, str], ...] = (
         "giải thích từ ngữ căn hộ nhà chung cư các thông tin về căn hộ mua bán đặc điểm căn hộ",
     ),
     (
-        r"ngay ca khi ben ban khong hoan thanh|tuan thu nghia vu",
+        r"ngay ca khi ben ban khong hoan thanh|tuan thu nghia vu|"
+        r"thuc hien trach nhiem khi.*chua hoan thanh",
         (
             "phí quản lý đóng trước bàn giao điều kiện bàn giao thanh toán 100% "
             "tự nguyện làm giấy chứng nhận hồ sơ cấp giấy chứng nhận cắt điện nước"
+        ),
+    ),
+    (
+        r"chuyen giao (?:quyen,\s*nghia vu|trach nhiem).*ben thu ba",
+        (
+            "chuyển giao quyền nghĩa vụ trách nhiệm cho bên thứ ba chuyển nhượng hợp đồng "
+            "ủy quyền bảo lãnh đơn vị quản lý vận hành"
         ),
     ),
     (
@@ -240,6 +247,17 @@ def adverse_facet_query(
     return q or None
 
 
+_EFFECTIVE_DATE_PREAMBLE_RE = re.compile(r"^(?:ke\s+)?tu\s+(?:ngay\s+)?\d{1,2}/\d{1,2}/")
+
+
+def _is_concise_topic(topic: str) -> bool:
+    """Short thematic topic labels help scope queries; long decree preambles add noise."""
+    cleaned = topic.strip()
+    if not cleaned or len(cleaned) > 135:
+        return False
+    return not _EFFECTIVE_DATE_PREAMBLE_RE.match(fold(cleaned))
+
+
 def facet_queries(
     criterion: dict[str, Any], knowledge: KnowledgeSnapshot | None = None
 ) -> list[str]:
@@ -247,16 +265,14 @@ def facet_queries(
     primary = search_query(criterion)
     folded = fold(primary)
     topic = parent_topic(criterion, knowledge)
-    cue_haystack = fold(f"{topic} {primary}") if topic else folded
+    concise_topic = topic if _is_concise_topic(topic) else ""
+    cue_haystack = fold(f"{concise_topic} {primary}") if concise_topic else folded
     cues: list[str] = []
-    if topic and fold(topic) not in folded:
-        cues.append(topic)
+    if concise_topic and fold(concise_topic) not in folded:
+        cues.append(concise_topic)
     for pattern, expansion in _ADVERSE_OPERATIONAL_CUES:
         if re.search(pattern, cue_haystack):
             cues.append(expansion)
-    can_cu = str(criterion.get("can_cu_cu_the") or "").strip()
-    if can_cu and fold(can_cu) not in folded:
-        cues.append(can_cu[:120])
     if pred_cue := _extract_violated_predicate_cue(criterion, knowledge):
         cues.append(pred_cue)
     if not cues:
@@ -266,6 +282,8 @@ def facet_queries(
 
 
 _STRUCTURAL_PART = re.compile(r"^(hợp đồng|đoạn|mở đầu|khoản\s+\S+|điểm\s+\S+|mục\s+\S+)$", re.I)
+_HEADING_PREFIX_RE = re.compile(r"^(?:điều|phụ\s+lục|chương|phần)\b", re.I)
+_HEADING_CLAUSE_CUT_RE = re.compile(r"(?:\n|\s+1\.\s|\s+a\)\s|\s+trong\s+hợp\s+đồng\s+này\b)", re.I)
 
 
 def path_context(section_path: str | None) -> str:
@@ -273,6 +291,47 @@ def path_context(section_path: str | None) -> str:
     often lack the words of their article title, which carries the topic."""
     parts = [p.strip() for p in (section_path or "").split("/")]
     return " / ".join(p for p in parts if p and not _STRUCTURAL_PART.match(p))
+
+
+def _extract_article_heading(text: str) -> str:
+    """Extract leading 'Điều N. <Title>' or 'PHỤ LỤC ...' heading from an article's first chunk."""
+    stripped = text.lstrip()
+    if not _HEADING_PREFIX_RE.match(stripped):
+        return ""
+    cut = _HEADING_CLAUSE_CUT_RE.search(stripped)
+    heading = stripped[: cut.start()] if cut else stripped[:120]
+    heading = " ".join(heading.split()).strip(" .:-")
+    if len(heading) > 120:
+        heading = heading[:120].rsplit(" ", 1)[0].strip(" .:-")
+    return heading if len(heading.split()) >= 3 else ""
+
+
+def _contextual_titles(chunks: list[Chunk], paths: Mapping[str, str]) -> dict[str, str]:
+    """Propagate each article's real title from chunk 0 onto continuation chunks."""
+    titles: dict[str, str] = {}
+    run_path: str | None = None
+    run_heading: str = ""
+    for chunk in chunks:
+        sp = paths.get(chunk.doan_id)
+        base_title = path_context(sp)
+        if not sp or sp != run_path:
+            run_path = sp
+            run_heading = _extract_article_heading(chunk.noi_dung) if sp else ""
+            if base_title:
+                titles[chunk.doan_id] = base_title
+            continue
+        # Continuation chunk inside the same section_path: enrich bare 'Điều N' with its full title.
+        if (
+            run_heading
+            and not _HEADING_PREFIX_RE.match(chunk.noi_dung.lstrip())
+            and fold(run_heading) not in fold(base_title)
+        ):
+            parts = [p.strip() for p in re.split(r"\s*(?:>|/)\s*", sp) if p.strip()]
+            parent = " / ".join(parts[:-1]) if len(parts) > 1 else ""
+            titles[chunk.doan_id] = f"{parent} / {run_heading}" if parent else run_heading
+        elif base_title:
+            titles[chunk.doan_id] = base_title
+    return titles
 
 
 def term_coverage(query: str, text: str) -> float:
@@ -406,13 +465,18 @@ class HybridRetrievalService:
             reranked = self.reranker.rank(
                 rerank_query or query, [chunk_by_id[d] for d in head], index_version
             )
-            for hit in reranked:
+            rerank_rank: dict[str, int] = {}
+            for r_idx, hit in enumerate(reranked, start=1):
                 scores[hit.doan_id]["rerank"] = round(hit.score, 6)
+                rerank_rank[hit.doan_id] = r_idx
             if getattr(self.reranker, "is_neural", False):
-                max_rrf = max(((scores[d].get("rrf") or 0.0) for d in head), default=1.0) or 1.0
+                pre_rank = {d: idx for idx, d in enumerate(head, start=1)}
+                fallback_rank = len(head) + 1
                 for d in head:
-                    blended = 0.65 * (scores[d].get("rerank") or 0.0) + 0.35 * (
-                        (scores[d].get("rrf") or 0.0) / max_rrf
+                    pre_norm = 16.0 / (15.0 + pre_rank[d])
+                    rr_norm = 16.0 / (15.0 + rerank_rank.get(d, fallback_rank))
+                    blended = (
+                        0.40 * (scores[d].get("rerank") or 0.0) + 0.35 * pre_norm + 0.25 * rr_norm
                     )
                     scores[d]["blended"] = round(blended, 6)
                 order = (
@@ -520,10 +584,11 @@ class HybridRetrievalService:
         paths = {}
         if self.section_paths is not None:
             paths = self.section_paths(hop_dong_id)
+            titles = _contextual_titles(chunks, paths)
             # Searched text only: rows still point at the original chunk by doan_id.
             chunks = [
                 c.model_copy(update={"noi_dung": f"{title}\n{c.noi_dung}"})
-                if (title := path_context(paths.get(c.doan_id)))
+                if (title := titles.get(c.doan_id))
                 else c
                 for c in chunks
             ]
@@ -616,7 +681,7 @@ class HybridRetrievalService:
                             term_coverage(query, chunk_by_id[doan_id].noi_dung), 4
                         )
                     best = next((s for _, s in rows if not s.get("fact")), {})
-                    primary_ids = [d for d, _ in rows[: self.select_k]]
+                    primary_ids = [d for d, _ in rows[: min(self.select_k, 5)]]
                     expanded = context_chunks(
                         source_chunks,
                         paths,
@@ -631,14 +696,14 @@ class HybridRetrievalService:
                             for d, sc in expanded.items()
                             if sc.get("internal_reference_context")
                         ]
-                        top4_ids = {d for d, _ in rows[:4]}
-                        new_refs = [r for r in ref_items if r[0] not in top4_ids][:2]
+                        top5_ids = {d for d, _ in rows[:5]}
+                        new_refs = [r for r in ref_items if r[0] not in top5_ids][:2]
                         if new_refs:
                             new_ref_ids = {r[0] for r in new_refs}
                             rows = (
-                                rows[:4]
+                                rows[:5]
                                 + new_refs
-                                + [r for r in rows[4:] if r[0] not in new_ref_ids]
+                                + [r for r in rows[5:] if r[0] not in new_ref_ids]
                             )[:effective_top_k]
                         parent_items = [
                             (d, {**smap.get(d, {}), **sc})

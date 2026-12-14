@@ -18,6 +18,12 @@ TITLE_ALIASES = {
     "luat bao ve nguoi tieu dung": "luat bao ve quyen loi nguoi tieu dung",
     "luat phong chay chua chay": "luat phong chay va chua chay",
     "luat pccc": "luat phong chay va chua chay",
+    "quy che quan ly, su dung nha chung cu": (
+        "thong tu ban hanh quy che quan ly, su dung nha chung cu"
+    ),
+    "quy che quan ly su dung nha chung cu": (
+        "thong tu ban hanh quy che quan ly, su dung nha chung cu"
+    ),
 }
 IdentityStatus = Literal["MATCHED", "MISMATCH", "UNKNOWN"]
 

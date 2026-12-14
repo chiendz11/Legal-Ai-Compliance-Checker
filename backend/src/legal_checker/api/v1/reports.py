@@ -31,6 +31,7 @@ from legal_checker.modules.reports.legal_basis import (
 )
 from legal_checker.modules.reports.repository import report_digest
 from legal_checker.modules.reports.summary import Cover
+from legal_checker.shared.storage.s3 import LocalReportExportStorage
 
 router = APIRouter(prefix="/api/v1")
 
@@ -121,40 +122,51 @@ def export(
     detail: Annotated[Literal["full", "summary"], Query()] = "full",
 ):
     stored = _stored(services, actor, bao_cao_id)
-    stamp = verification_stamp(
-        stored.report,
-        run_id=stored.run_id,
-        review_revision=stored.review_revision,
-        report_sha256=report_digest(stored.report),
-        exported_at=datetime.now(timezone.utc).isoformat(),
-        exported_by=actor.actor_id,
-    )
-    try:
-        _, knowledge = _pinned_knowledge(services, stored.report)
-        names = report_names(stored.report, knowledge)
-    except ApiProblem:  # no such snapshot any more: the file falls back to stored text and codes
-        names = None
+    digest = report_digest(stored.report)
     short = detail == "summary" and format != "json"  # JSON is always the exact stored report
-    cover = _cover(services, actor, stored.report) if short else None
-    try:
-        content = export_report(stored.report, format, stamp, names, summary=cover)
-    except ExportUnavailable as error:
-        raise ApiProblem("INTERNAL_ERROR", str(error)) from error
-    # Keep a copy under the export dir and record it, so the file is traceable to the version.
-    directory = services.settings.report_export_dir
-    directory.mkdir(parents=True, exist_ok=True)
     suffix = "-rut-gon" if short else ""
-    path = directory / f"{bao_cao_id}{suffix}.{format}"
-    path.write_bytes(content)
-    services.reports.record_export(
-        bao_cao_id, f"{format}{suffix}", path.as_uri(), hashlib.sha256(content).hexdigest()
+    cover = _cover(services, actor, stored.report) if short else None
+    export_store = services.report_exports or LocalReportExportStorage(
+        services.settings.report_export_dir
     )
+    revision = stored.review_revision
+    if cover:  # the file name and the lawyer's note can change without a new revision
+        revision += f"{suffix}-{hashlib.sha256(repr(cover).encode()).hexdigest()[:12]}"
+    cached = export_store.get(bao_cao_id, revision, format)
+    cache_status = "HIT"
+    if cached is None:
+        cache_status = "MISS"
+        stamp = verification_stamp(
+            stored.report,
+            run_id=stored.run_id,
+            review_revision=stored.review_revision,
+            report_sha256=digest,
+            exported_at=datetime.now(timezone.utc).isoformat(),
+            exported_by=actor.actor_id,
+        )
+        try:
+            _, knowledge = _pinned_knowledge(services, stored.report)
+            names = report_names(stored.report, knowledge)
+        except ApiProblem:  # no such snapshot now: the file falls back to stored text and codes
+            names = None
+            revision += "-codes"  # never served as the cached file once the names are back
+        try:
+            content = export_report(stored.report, format, stamp, names, summary=cover)
+        except ExportUnavailable as error:
+            raise ApiProblem("INTERNAL_ERROR", str(error)) from error
+        uri = export_store.put(bao_cao_id, revision, format, content, MEDIA_TYPES[format])
+        services.reports.record_export(
+            bao_cao_id, f"{format}{suffix}", uri, hashlib.sha256(content).hexdigest()
+        )
+    else:
+        content = cached
     filename = f"{bao_cao_id}_{stored.report.phien_ban_bao_cao}{suffix}.{format}"
     return Response(
         content,
         media_type=MEDIA_TYPES[format],
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
-            "X-Report-SHA256": stamp["report_sha256"],
+            "X-Report-SHA256": digest,
+            "X-Export-Cache": cache_status,
         },
     )

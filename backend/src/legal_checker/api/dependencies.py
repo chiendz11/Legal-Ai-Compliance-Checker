@@ -7,6 +7,7 @@ from functools import lru_cache
 from fastapi import Request
 
 from legal_checker.core.config import Settings
+from legal_checker.core.rate_limit import LoginFailureStore
 from legal_checker.modules.accounts.google_oidc import GoogleOidcClient
 from legal_checker.modules.accounts.repository import UserRepository
 from legal_checker.modules.accounts.security import SessionSigner
@@ -33,8 +34,18 @@ from legal_checker.modules.review_requests.service import ReviewRequestService
 from legal_checker.modules.reviews.repository import ReviewRepository
 from legal_checker.shared.llm.audit import LlmAuditSink, PostgresLlmAuditSink
 from legal_checker.shared.storage.http import CachedHttpSourceStorage
+from legal_checker.shared.storage.s3 import (
+    LocalReportExportStorage,
+    ReportExportStorage,
+    S3ReportExportStorage,
+    S3UploadStorage,
+)
 from legal_checker.shared.storage.source import SourceStorage
-from legal_checker.shared.storage.uploads import LocalUploadStorage, RoutingSourceStorage
+from legal_checker.shared.storage.uploads import (
+    LocalUploadStorage,
+    RoutingSourceStorage,
+    UploadStorage,
+)
 from legal_checker.workflows.runner import (
     AssessmentRunner,
     ModuleSource,
@@ -57,12 +68,14 @@ class Services:
     runner: AssessmentRunner | None = None
     assessment_service: AssessmentService | None = None
     contracts: ContractRepository | None = None
-    uploads: LocalUploadStorage | None = None
+    uploads: UploadStorage | None = None
+    report_exports: ReportExportStorage | None = None
     # Reads uploaded (upload://) and HTTP(S) sources; source_storage stays HTTP-only.
     document_sources: SourceStorage | None = None
     deployments: DeploymentCatalog | None = None
     users: UserRepository | None = None
     sessions: SessionSigner | None = None  # None when AUTH_MODE=off
+    login_failures: LoginFailureStore | None = None
     # B2B2C portal: Google sign-in, client review requests, notifications and their e-mail.
     google_oidc: GoogleOidcClient | None = None
     review_requests: ReviewRequestService | None = None
@@ -71,6 +84,13 @@ class Services:
 
 
 def session_signer(settings: Settings) -> SessionSigner | None:
+    if settings.app_env == "production":
+        if settings.auth_mode != "on":
+            raise ValueError("APP_ENV=production requires AUTH_MODE=on")
+        if not settings.auth_secret or len(settings.auth_secret) < 32:
+            raise ValueError(
+                "APP_ENV=production requires AUTH_SECRET (at least 32 random characters)"
+            )
     if settings.auth_mode == "off":
         return None
     if settings.auth_mode != "on":
@@ -176,6 +196,17 @@ def escalation_llm_client_factory(settings: Settings):
 
         esc_settings = HybridCloudFallbackSettings.from_env(escalation=True)
         return lambda: FallbackModelLlmClient.from_hybrid_settings(
+            esc_settings,
+            PostgresLlmAuditSink(settings.database_url),
+        )
+    if settings.assessment_llm == "openai":
+        from legal_checker.shared.llm.client import OpenAIResponsesClient
+        from legal_checker.shared.llm.config import OpenAISettings
+
+        esc_settings = OpenAISettings.from_escalation_env()
+        if esc_settings is None:
+            return None
+        return lambda: OpenAIResponsesClient(
             esc_settings,
             PostgresLlmAuditSink(settings.database_url),
         )
@@ -394,7 +425,27 @@ def build_services(
         timeout_seconds=settings.source_download_timeout_seconds,
         max_bytes=settings.source_max_bytes,
     )
-    uploads = LocalUploadStorage(settings.upload_dir, max_bytes=settings.source_max_bytes)
+    if settings.storage_backend == "s3":
+        if not settings.s3_bucket:
+            raise ValueError("STORAGE_BACKEND=s3 requires S3_BUCKET")
+        uploads: UploadStorage = S3UploadStorage(
+            settings.s3_bucket,
+            max_bytes=settings.source_max_bytes,
+            prefix=settings.s3_prefix,
+            region_name=settings.s3_region,
+            endpoint_url=settings.s3_endpoint_url,
+        )
+        report_exports: ReportExportStorage = S3ReportExportStorage(
+            settings.s3_bucket,
+            prefix=settings.s3_prefix,
+            region_name=settings.s3_region,
+            endpoint_url=settings.s3_endpoint_url,
+        )
+    elif settings.storage_backend == "local":
+        uploads = LocalUploadStorage(settings.upload_dir, max_bytes=settings.source_max_bytes)
+        report_exports = LocalReportExportStorage(settings.report_export_dir)
+    else:
+        raise ValueError(f"Unknown STORAGE_BACKEND={settings.storage_backend!r}")
     document_sources = RoutingSourceStorage(uploads, remote_sources)
     source = module_source(
         settings,
@@ -444,6 +495,7 @@ def build_services(
         ),
         contracts=ContractRepository(settings.database_url),
         uploads=uploads,
+        report_exports=report_exports,
         document_sources=document_sources,
         deployments=DeploymentCatalog(
             settings.database_url,
@@ -452,6 +504,14 @@ def build_services(
         ),
         users=UserRepository(settings.database_url),
         sessions=session_signer(settings),
+        login_failures=LoginFailureStore(
+            redis_url=(
+                settings.rate_limit_storage_url
+                if settings.rate_limit_storage_url
+                and settings.rate_limit_storage_url.startswith(("redis://", "rediss://"))
+                else None
+            )
+        ),
         google_oidc=google_oidc_client(settings),
         review_requests=ReviewRequestService(
             settings.database_url, email_enabled=settings.email_enabled

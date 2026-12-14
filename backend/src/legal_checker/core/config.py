@@ -100,6 +100,22 @@ class Settings:
     auth_session_hours: int = 8
     # Anyone may create a client account with an e-mail and password (the e-mail is not verified).
     auth_self_registration: bool = False
+    app_env: str = "development"
+    storage_backend: str = "local"
+    s3_bucket: str | None = None
+    s3_region: str | None = None
+    s3_endpoint_url: str | None = None
+    s3_prefix: str = ""
+    db_pool_enabled: bool = True
+    db_pool_min_size: int = 0
+    db_pool_max_size: int = 10
+    db_pool_timeout_seconds: float = 10.0
+    rate_limit_enabled: bool = False
+    rate_limit_storage_url: str | None = None
+    rate_limit_login: str = "20/minute"
+    rate_limit_upload: str = "30/minute"
+    rate_limit_runs: str = "30/minute"
+    metrics_llm_cache_ttl_seconds: float = 30.0
     # Google sign-in (OIDC). Enabled only when AUTH_MODE=on and all three values are set.
     google_client_id: str | None = None
     google_client_secret: str | None = None
@@ -145,6 +161,20 @@ class Settings:
         if policy and profile_name != policy.deployment:
             raise ValueError("LLM_DEPLOYMENT_PROFILE does not match the orchestration policy")
         profile = DEPLOYMENTS.get(profile_name)
+        app_env = os.getenv("APP_ENV", "development").strip().lower() or "development"
+        assessment_queue = os.getenv("ASSESSMENT_QUEUE", "inline")
+        redis_url = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0")
+        rate_limit_raw = os.getenv("RATE_LIMIT_ENABLED")
+        rate_limit_enabled = (
+            app_env == "production"
+            if rate_limit_raw is None or not rate_limit_raw.strip()
+            else rate_limit_raw.strip().lower() in {"1", "true", "yes", "on"}
+        )
+        rate_limit_storage_url = os.getenv("RATE_LIMIT_STORAGE_URL") or (
+            redis_url
+            if rate_limit_enabled and (assessment_queue == "celery" or app_env == "production")
+            else "memory://"
+        )
         return cls(
             database_url=os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL),
             llm_orchestration=policy,
@@ -239,8 +269,8 @@ class Settings:
             assessment_llm_agreement=int(os.getenv("ASSESSMENT_LLM_AGREEMENT", "1")),
             assessment_llm_hints=os.getenv("ASSESSMENT_LLM_HINTS", "off").strip().lower()
             in {"1", "true", "yes", "on"},
-            assessment_queue=os.getenv("ASSESSMENT_QUEUE", "inline"),
-            redis_url=os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0"),
+            assessment_queue=assessment_queue,
+            redis_url=redis_url,
             run_lease_seconds=int(os.getenv("RUN_LEASE_SECONDS", "600")),
             run_requeue_after_seconds=int(os.getenv("RUN_REQUEUE_AFTER_SECONDS", "120")),
             report_export_dir=_project_path(
@@ -264,6 +294,23 @@ class Settings:
             auth_session_hours=int(os.getenv("AUTH_SESSION_HOURS", "8")),
             auth_self_registration=os.getenv("AUTH_SELF_REGISTRATION", "off").strip().lower()
             in {"1", "on", "true", "yes"},
+            app_env=app_env,
+            storage_backend=os.getenv("STORAGE_BACKEND", "local").strip().lower() or "local",
+            s3_bucket=os.getenv("S3_BUCKET") or None,
+            s3_region=os.getenv("S3_REGION") or os.getenv("AWS_REGION") or None,
+            s3_endpoint_url=os.getenv("S3_ENDPOINT_URL") or None,
+            s3_prefix=os.getenv("S3_PREFIX", ""),
+            db_pool_enabled=os.getenv("DB_POOL_ENABLED", "on").strip().lower()
+            in {"1", "true", "yes", "on"},
+            db_pool_min_size=int(os.getenv("DB_POOL_MIN_SIZE", "0")),
+            db_pool_max_size=int(os.getenv("DB_POOL_MAX_SIZE", "10")),
+            db_pool_timeout_seconds=float(os.getenv("DB_POOL_TIMEOUT_SECONDS", "10")),
+            rate_limit_enabled=rate_limit_enabled,
+            rate_limit_storage_url=rate_limit_storage_url,
+            rate_limit_login=os.getenv("RATE_LIMIT_LOGIN", "20/minute"),
+            rate_limit_upload=os.getenv("RATE_LIMIT_UPLOAD", "30/minute"),
+            rate_limit_runs=os.getenv("RATE_LIMIT_RUNS", "30/minute"),
+            metrics_llm_cache_ttl_seconds=float(os.getenv("METRICS_LLM_CACHE_TTL_SECONDS", "30")),
             google_client_id=os.getenv("GOOGLE_CLIENT_ID") or None,
             google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET") or None,
             google_redirect_uri=os.getenv("GOOGLE_REDIRECT_URI") or None,

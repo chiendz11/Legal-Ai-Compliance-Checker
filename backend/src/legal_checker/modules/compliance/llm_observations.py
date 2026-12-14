@@ -48,9 +48,10 @@ from legal_checker.shared.llm.types import LlmClient, LlmClientError
 
 PROMPT_VERSION = "C07_SEMANTIC_V23"
 SCHEMA_VERSION = "C07_PROPOSAL_V2"
-# An unfilled template blank ("là: [...] m2", "…", "....", "___") is not contract
-# content: a decisive finding never rests on a quote that contains one.
-PLACEHOLDER = re.compile(r"\[\s*(?:…|\.{3}|•|điền[^\]]{0,20})\s*\]|…|\.{4,}|_{3,}")
+# An unfilled template blank ("là: [...] m2", "……", "….", "....", "___") is not contract
+# content: a decisive finding never rests on a quote that contains one. A standalone 3-dot
+# ellipsis ("..." or "…") used for Vietnamese enumeration is not treated as a blank field.
+PLACEHOLDER = re.compile(r"\[\s*(?:…|\.{3}|•|điền[^\]]{0,20})\s*\]|…{2,}|…\.+|\.+…|\.{4,}|_{3,}")
 _SINGLE_REPAIRABLE_ERRORS = frozenset(
     {
         "FOREIGN_QUOTE_ID",
@@ -575,7 +576,7 @@ def _package(
             related.append(deepcopy(article))
 
     payload = {
-        "interpretation_notes": interpretation_notes(criterion_id),
+        "interpretation_notes": interpretation_notes(criterion_id, knowledge=knowledge),
         "related_legal_articles": related,
         "context": _context(request).model_dump(mode="json"),
         "contract_id": request.payload.hop_dong_id,
@@ -1411,7 +1412,6 @@ class LLMObservationProvider:
                 or pkg.get("cross_clause_consistency_signals")
                 or pkg.get("document_risk_signals")
                 or dss.get("unattached_referenced_documents")
-                or dss.get("unfilled_placeholders_in_selected_chunks")
             )
 
         tier_packages: dict[str, dict[str, Any]] = {}

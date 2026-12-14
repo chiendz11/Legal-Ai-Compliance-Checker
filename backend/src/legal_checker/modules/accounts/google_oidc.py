@@ -119,6 +119,7 @@ class GoogleOidcClient:
         from google.auth import exceptions as google_exceptions
         from google.auth import jwt
 
+        had_cached = bool(self._certs)
         try:
             return jwt.decode(
                 id_token,
@@ -127,19 +128,38 @@ class GoogleOidcClient:
                 clock_skew_in_seconds=30,
             )
         except (ValueError, google_exceptions.GoogleAuthError) as error:
-            raise GoogleSignInError(f"ID token signature or claims invalid: {error}") from error
+            if not had_cached:
+                raise GoogleSignInError(f"ID token signature or claims invalid: {error}") from error
+            try:
+                return jwt.decode(
+                    id_token,
+                    certs=self._google_certs(force_refresh=True),
+                    audience=self.client_id,
+                    clock_skew_in_seconds=30,
+                )
+            except (ValueError, google_exceptions.GoogleAuthError) as retry_error:
+                raise GoogleSignInError(
+                    f"ID token signature or claims invalid: {retry_error}"
+                ) from retry_error
 
-    def _google_certs(self) -> dict[str, str]:
+    def _google_certs(self, force_refresh: bool = False) -> dict[str, str]:
+        import re
+
         import httpx
 
         with self._lock:
-            if self._certs and time.time() < self._certs_expire:
+            if not force_refresh and self._certs and time.time() < self._certs_expire:
                 return self._certs
             try:
                 response = httpx.get(CERTS_URL, timeout=self.timeout)
                 response.raise_for_status()
             except httpx.HTTPError as error:
                 raise GoogleSignInError(f"Google signing keys unavailable: {error}") from error
+            ttl = 3600
+            cache_control = response.headers.get("cache-control", "")
+            match = re.search(r"max-age=(\d+)", cache_control)
+            if match:
+                ttl = max(60, min(86400, int(match.group(1))))
             self._certs = response.json()
-            self._certs_expire = time.time() + 3600
+            self._certs_expire = time.time() + ttl
             return self._certs

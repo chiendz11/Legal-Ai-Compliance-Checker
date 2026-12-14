@@ -43,6 +43,17 @@ def classify(
 
     UNKNOWN is never upgraded by later checks; only proven facts yield INVALID/STALE.
     """
+    if (
+        identity.status == "UNKNOWN"
+        and identity.reason_code == "NUMBER_NOT_IN_CATALOG"
+        and temporal is not None
+        and temporal.status == "NOT_YET_IN_FORCE"
+    ):
+        return Classification(
+            "INVALID",
+            temporal.reason_code,
+            f"{_LY_DO[temporal.reason_code]} ({temporal.detail})",
+        )
     if identity.status == "UNKNOWN":
         code = identity.reason_code
         return Classification("UNKNOWN", code, _LY_DO[code])

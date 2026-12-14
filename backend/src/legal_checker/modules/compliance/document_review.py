@@ -176,6 +176,7 @@ class FullDocumentReviewer:
         self.calls = 0
         self.cost = 0
         self.adaptive_splits = 0
+        self.degraded_tiles = 0
         self.request_chars = 0
 
     def review(
@@ -212,11 +213,11 @@ class FullDocumentReviewer:
         }
         records = {v.tieu_chi_id: v for v in verifications}
         local_conditions = {
-            key: condition_spec(key)
+            key: condition_spec(key, knowledge=knowledge)
             for key, record in records.items()
             if record.facts.get("assessment_mode") == "DRAFT_REVIEW"
             and record.facts.get("local_condition_policy") == "DRAFT_LOCAL_CONDITIONS_V1"
-            and condition_spec(key) is not None
+            and condition_spec(key, knowledge=knowledge) is not None
         }
         targets = {}
         for key, owner in owners.items():
@@ -293,9 +294,13 @@ class FullDocumentReviewer:
                         "tuân thủ. Không lấy một hệ quả được luật cho phép làm bằng chứng "
                         "rằng điều kiện phát sinh. Chỉ PRESENT khi nguồn chứng minh đủ "
                         "các yếu tố nêu trong câu hỏi; chưa rõ thì UNCERTAIN."
-                        + (f" {extra_note}" if (extra_note := condition_review_notes(key)) else "")
+                        + (
+                            f" {extra_note}"
+                            if (extra_note := condition_review_notes(key, knowledge=knowledge))
+                            else ""
+                        )
                         if condition
-                        else interpretation_notes(key)
+                        else interpretation_notes(key, knowledge=knowledge)
                     ),
                     "search_finding": "LOCAL_CONDITION_ONLY" if condition else search_finding,
                     "predicate": condition["question"] if condition else conditions["predicate"],
@@ -369,6 +374,7 @@ class FullDocumentReviewer:
             )
             tiles = len(groups) * len(criterion_batches)
             cells = len(groups) * len(criteria)
+            max_degraded_tiles = max(2, tiles // 5)
             orchestration.plan("full_review", eligible=cells, work_units=cells, batches=tiles)
             for index, group in enumerate(groups, 1):
                 chunk_aliases = {f"D{i}": c for i, c in enumerate(group, 1)}
@@ -376,6 +382,10 @@ class FullDocumentReviewer:
                 split_aliases = set()
                 isolated_uncertain = 0
                 max_isolated_uncertain = max(2, len(all_criteria) // 10)
+                max_group_degraded = min(
+                    len(all_criteria) - 1,
+                    max(2, self.max_criteria_per_call, len(all_criteria) // 5),
+                )
                 # Bound output size without omitting a single criterion/chunk cell.
                 # Every subset reads the same source group; the final artifact retains
                 # one complete criterion matrix per source group.
@@ -430,6 +440,7 @@ class FullDocumentReviewer:
                         {"article_ref": ref, "text": text} for text, ref in article_refs.items()
                     ]
                     part = None
+                    response = None
                     for attempt in range(2):
                         # The shared budget counts criterion analyses, including batch repairs.
                         if (
@@ -463,11 +474,16 @@ class FullDocumentReviewer:
                                     schema_version="DOCUMENT_REVIEW_V2",
                                 )
                         except LlmClientError as error:
+                            response = None
+                            transient_retryable = {"TEMPORARY_HTTP_ERROR", "RATE_LIMIT"}
                             if (
-                                orchestration.workload_enabled()
-                                and error.code == "PROVIDER_ERROR"
-                                and attempt == 0
-                            ):
+                                error.code in transient_retryable
+                                or (error.code == "TIMEOUT" and len(criteria) == 1)
+                                or (
+                                    orchestration.workload_enabled()
+                                    and error.code == "PROVIDER_ERROR"
+                                )
+                            ) and attempt == 0:
                                 continue
                             recoverable = {"INCOMPLETE_RESPONSE", "TIMEOUT", "OUTPUT_TRUNCATED"}
                             if orchestration.workload_enabled():
@@ -485,6 +501,35 @@ class FullDocumentReviewer:
                                 split_aliases.update(aliases)
                                 self.adaptive_splits += 1
                                 part = None
+                                break
+                            isolatable = transient_retryable | recoverable
+                            if (
+                                error.code in isolatable
+                                and len(all_criteria) > 1
+                                and len(aliases) < len(all_criteria)
+                                and isolated_uncertain + len(aliases) <= max_group_degraded
+                                and self.degraded_tiles < max_degraded_tiles
+                            ):
+                                # Isolate transient tile failure to UNCERTAIN (never proves
+                                # absence) instead of discarding all completed tiles in the PDF.
+                                isolated_uncertain += len(aliases)
+                                self.degraded_tiles += 1
+                                part = DocumentReviewPart(
+                                    batch_id=f"B{index}",
+                                    read_chunk_ids=[c.doan_id for c in group],
+                                    checks=[
+                                        DocumentReviewCheck(
+                                            tieu_chi_id=tc_id,
+                                            assessment="UNCERTAIN",
+                                            explanation=(
+                                                f"DOCUMENT_REVIEW_TILE_UNCERTAIN: {error.code}"
+                                            ),
+                                            candidate_chunk_ids=[],
+                                        )
+                                        for tc_id in aliases.values()
+                                    ],
+                                )
+                                orchestration.outcome("full_review", degraded_tiles=1)
                                 break
                             raise
                         try:
@@ -626,7 +671,8 @@ class FullDocumentReviewer:
                                 raise LlmClientError("DOCUMENT_REVIEW_INVALID_MATRIX") from None
                     if part is None:
                         continue
-                    models.add(response.model_version)
+                    if response is not None:
+                        models.add(response.model_version)
                     combined_checks.extend(part.checks)
                     orchestration.outcome(
                         "full_review", completed_tiles=1, completed_work_units=len(part.checks)
@@ -645,7 +691,7 @@ class FullDocumentReviewer:
                         checks=combined_checks,
                     )
                 )
-            if orchestration.workload_enabled():
+            if orchestration.workload_enabled() and self.degraded_tiles == 0:
                 self.artifact_dir.mkdir(parents=True, exist_ok=True)
                 tmp_cache = cache_path.with_suffix(".tmp")
                 tmp_cache.write_text(
@@ -721,7 +767,7 @@ class FullDocumentReviewer:
                 ),
             }
             if local_conditions.get(key):
-                local, exclusion = condition_result(key, status)
+                local, exclusion = condition_result(key, status, knowledge=knowledge)
                 record.local_applicability = local
                 record.facts["condition_review_sha256"] = stored.sha256
                 record.facts["condition_review_assessment"] = status
@@ -780,6 +826,7 @@ class FullDocumentReviewer:
                 "criterion_count": len(targets),
                 "batch_count": len(parts),
                 "adaptive_split_count": self.adaptive_splits,
+                "degraded_tile_count": self.degraded_tiles,
                 "http_requests": self.calls,
                 "serialized_payload_chars": self.request_chars,
                 "max_criteria_per_call": self.max_criteria_per_call,
