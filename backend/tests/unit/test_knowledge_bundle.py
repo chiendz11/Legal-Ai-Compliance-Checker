@@ -8,8 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from psycopg.types.json import Jsonb
-
 from legal_checker.modules.legal_knowledge.bundle import (
     BUNDLE_FORMAT,
     METADATA_TABLE_KEYS,
@@ -23,6 +21,7 @@ from legal_checker.modules.legal_knowledge.bundle import (
     sha256_file,
 )
 from legal_checker.modules.legal_knowledge.repository import TABLE_KEYS, canonical
+from psycopg.types.json import Jsonb
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REAL_BUNDLE = REPO_ROOT / "data/private/knowledge/knowledge_r15_v750_20261126.json.gz"

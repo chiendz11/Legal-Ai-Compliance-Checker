@@ -74,9 +74,7 @@ def read_manifest(path: Path) -> dict[str, Any]:
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest.get("manifest_version") != 1:
         raise KnowledgeBundleError("Unsupported knowledge manifest version")
-    _validate_sha256(
-        manifest.get("knowledge_snapshot_sha256", ""), "knowledge_snapshot_sha256"
-    )
+    _validate_sha256(manifest.get("knowledge_snapshot_sha256", ""), "knowledge_snapshot_sha256")
     bundle = manifest.get("bundle")
     if not isinstance(bundle, dict) or not bundle.get("filename"):
         raise KnowledgeBundleError("Manifest missing bundle specification")
@@ -515,9 +513,7 @@ def _upsert_rows(connection, table_name: str, primary_key: str, rows: list[dict[
             assignments,
         )
     else:
-        statement = sql.SQL(
-            "INSERT INTO {} ({}) VALUES ({}) ON CONFLICT ({}) DO NOTHING"
-        ).format(
+        statement = sql.SQL("INSERT INTO {} ({}) VALUES ({}) ON CONFLICT ({}) DO NOTHING").format(
             target,
             sql.SQL(", ").join(col_idents),
             sql.SQL(", ").join(placeholders),
@@ -525,8 +521,7 @@ def _upsert_rows(connection, table_name: str, primary_key: str, rows: list[dict[
         )
 
     params = [
-        tuple(_wrap_column_value(table_name, col, row.get(col)) for col in columns)
-        for row in rows
+        tuple(_wrap_column_value(table_name, col, row.get(col)) for col in columns) for row in rows
     ]
     with connection.cursor() as cursor:
         cursor.executemany(statement, params)
@@ -698,9 +693,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "export":
             if args.workbook is not None:
-                result = export_from_workbook(
-                    args.workbook, args.output, apply_r15=not args.no_r15
-                )
+                result = export_from_workbook(args.workbook, args.output, apply_r15=not args.no_r15)
             else:
                 result = export_from_database(
                     args.database_url, args.output, snapshot_sha256=args.snapshot_sha256
