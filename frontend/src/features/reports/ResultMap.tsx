@@ -13,6 +13,7 @@ import {
 } from "./buckets";
 import { checksWholeContract } from "./explain";
 import { focusDomId, useFramed, useReportNav } from "./nav";
+import { useLawyerEdit } from "./reviewed";
 import {
   requirementIdOf,
   requirementText,
@@ -190,6 +191,7 @@ export function TopicMap({
     groupOf(requirementIdOf(index, row.requirement.yeu_cau_ca_id)) ?? OTHER_TOPIC;
 
   const framed = useFramed();
+  const editOf = useLawyerEdit();
   // A point to review has its own card above the map, so it opens nothing here.
   const focusGroups = all
     .filter((r) => r.bucket !== "attention" && framed(r.requirement.yeu_cau_ca_id))
@@ -291,6 +293,8 @@ export function TopicMap({
                       <span>
                         {row.bucket === "ok" ? `Đạt.${whole ? " Đã kiểm tra trên toàn bộ hợp đồng." : ""}` : `${BUCKET_TEXT[row.bucket]}. `}
                         {row.bucket !== "ok" && row.bucket !== "attention" && row.reason}
+                        {editOf("ket_qua_tuan_thu", row.requirement.tuan_thu_id)?.status &&
+                          " Luật sư đã chỉnh sửa."}
                       </span>
                     </div>
                     {evidence && openEvidence && (

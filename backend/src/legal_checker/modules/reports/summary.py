@@ -22,6 +22,7 @@ from legal_checker.modules.reports.document import (
 )
 from legal_checker.modules.reports.legal_basis import ReportNames
 from legal_checker.modules.reports.presentation import build_presentation
+from legal_checker.modules.reports.reviewed import edits_of, reviewed_content
 from legal_checker.modules.reports.wording import label, vi_date
 from legal_checker.shared.contracts.report import FinalReport
 
@@ -62,9 +63,9 @@ class Point:
 class _Edits:
     """Values a lawyer changed, by target; `take` marks one as written in the file."""
 
-    def __init__(self, review: dict[str, Any] | None):
-        effective = (review or {}).get("effective", {})
-        self.rows = {(k, i): v for k, targets in effective.items() for i, v in targets.items()}
+    def __init__(self, edits: dict[str, dict[str, dict[str, Any]]]):
+        self.all = {(k, i): v for k, targets in edits.items() for i, v in targets.items()}
+        self.rows = dict(self.all)
         self.total = len(self.rows)
 
     def take(self, kind: str, target_id: str) -> dict[str, Any]:
@@ -112,9 +113,9 @@ def summary_document(
 class _Summary:
     def __init__(self, report: FinalReport, names: ReportNames, cover: Cover):
         self.report, self.names, self.cover = report, names, cover
-        self.content = content = report.report_json
+        self.content = content = reviewed_content(report.report_json)
         self.views = build_presentation(content)
-        self.edits = _Edits(content.audit.get("review"))
+        self.edits = _Edits(edits_of(content))
         self.applicable = {r.yeu_cau_ca_id: r for r in content.applicable_legal_scope}
         self.citations = {c.vien_dan_id: c for c in content.citation_validation.citations}
         self.results = content.compliance.requirement_results
@@ -224,8 +225,8 @@ class _Summary:
             )
         if self.edits.total:
             self.doc.paragraph(
-                f"Số liệu trên là kết quả máy. Luật sư đã chỉnh sửa {self.edits.total} nội dung, "
-                "ghi ở từng mục bên dưới và có giá trị thay cho kết quả máy."
+                f"Luật sư đã chỉnh sửa {self.edits.total} nội dung. Kết quả trong bản này là kết "
+                "quả sau chỉnh sửa."
             )
 
     def _points(self) -> None:
@@ -271,12 +272,14 @@ class _Summary:
         if asks and asks.strip() != title.strip():  # often the requirement has its check's name
             doc.fact("Quy định yêu cầu", asks)
         view = self.views.criteria.get(criterion.ket_qua_id)
+        written = self.edits.all.get(("ket_qua_tieu_chi", criterion.ket_qua_id), {})
         explanation = (view.explanation if view else None) or criterion.giai_thich
         missing = "Hợp đồng thiếu nội dung mà quy định yêu cầu."
         status = f"{wording.criterion_status(criterion)}."
         doc.fact(
             "Trong hợp đồng",
-            wording.first_note(explanation)
+            written.get("giai_thich")
+            or wording.first_note(explanation)
             or (missing if criterion.finding == "MISSING" else status),
         )
         for quote, caption in quotes(criterion.evidence)[:2]:

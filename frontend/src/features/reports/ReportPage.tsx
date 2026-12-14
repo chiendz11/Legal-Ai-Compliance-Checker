@@ -21,6 +21,7 @@ import { viDate } from "./explain";
 import { LegalBasisContext } from "./legalBasis";
 import { LegalDrawerProvider } from "./LegalDrawer";
 import { focusDomId, PickedContext, TABS, type TabId, useReportNav } from "./nav";
+import { editsOf, LawyerEditsContext, reviewedContent, reviewedPresentation } from "./reviewed";
 import { OverviewSection } from "./OverviewSection";
 import {
   buildIndex,
@@ -45,7 +46,14 @@ export function ReportPage() {
 
 function ReportView({ record }: { record: ReportRecord }) {
   const report = record.report;
-  const content = report.report_json;
+  // What people read has the lawyer's edits in it; review and engineering views keep both apart.
+  const edits = editsOf(report.report_json);
+  const content = useMemo(() => reviewedContent(report.report_json), [report]);
+  const shown = useMemo(() => ({ ...report, report_json: content }), [report, content]);
+  const presentation = useMemo(
+    () => reviewedPresentation(record.presentation ?? null, editsOf(report.report_json)),
+    [record, report],
+  );
   const index = useMemo(() => buildIndex(content), [content]);
   const legalBasis = useLegalBasis(report.bao_cao_id);
   const basisById = useMemo(
@@ -77,7 +85,7 @@ function ReportView({ record }: { record: ReportRecord }) {
     if (chosen || !simple || !readable || mockEnabled) return;
     if (window.innerWidth >= 1280 && localStorage.getItem(SPLIT_KEY) !== "off") setSplit(true);
   }, [chosen, simple, readable, setSplit]);
-  const marks = useContractMarks(content, record.run_id, split && readable, record.presentation);
+  const marks = useContractMarks(content, record.run_id, split && readable, presentation);
   // The passage on screen, however the reader got there: a click, the arrows or the report.
   const current = useMemo(
     () =>
@@ -139,7 +147,8 @@ function ReportView({ record }: { record: ReportRecord }) {
   }, [tab, focus, namesById, basisById]);
 
   return (
-    <ReportPresentationContext.Provider value={record.presentation ?? null}>
+    <ReportPresentationContext.Provider value={presentation}>
+    <LawyerEditsContext.Provider value={edits}>
     <PickedContext.Provider value={picked}>
     <ReportIndexContext.Provider value={index}>
       <RequirementNamesContext.Provider value={namesById}>
@@ -166,7 +175,7 @@ function ReportView({ record }: { record: ReportRecord }) {
                 />
               )}
               <div className={split ? "split-report" : undefined}>
-                <ReportBody record={record} />
+                <ReportBody record={record} report={shown} />
               </div>
             </div>
           </EvidenceProvider>
@@ -175,6 +184,7 @@ function ReportView({ record }: { record: ReportRecord }) {
       </RequirementNamesContext.Provider>
     </ReportIndexContext.Provider>
     </PickedContext.Provider>
+    </LawyerEditsContext.Provider>
     </ReportPresentationContext.Provider>
   );
 }
@@ -429,8 +439,8 @@ function SourcePane({
   );
 }
 
-function ReportBody({ record }: { record: ReportRecord }) {
-  const report = record.report;
+/** `report` is the one to read, with the lawyer's edits; `record` is as stored. */
+function ReportBody({ record, report }: { record: ReportRecord; report: ReportRecord["report"] }) {
   const content = report.report_json;
   const { tab } = useReportNav();
   const client = useWorkspaceMode() === "client";
@@ -455,7 +465,7 @@ function ReportBody({ record }: { record: ReportRecord }) {
         </div>
       ) : (
       <div className="report-layout">
-        <SectionNav record={record} />
+        <SectionNav content={content} />
         <div className="report-content">
           {tab === "overview" && <OverviewSection report={report} />}
           {tab === "topics" && <TopicsSection content={content} />}
@@ -573,9 +583,8 @@ function SplitToggle() {
 }
 
 /** Left table of contents: four reading steps, then engineering detail apart. */
-function SectionNav({ record }: { record: ReportRecord }) {
+function SectionNav({ content }: { content: ReportRecord["report"]["report_json"] }) {
   const { tab, go } = useReportNav();
-  const content = record.report.report_json;
   const { attention, assessed } = useConclusion(content);
   const counts: Partial<Record<TabId, number>> = { topics: assessed };
   const steps = TABS.filter((t) => t.id !== "technical");

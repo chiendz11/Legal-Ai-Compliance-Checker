@@ -8,6 +8,7 @@ import pytest
 from legal_checker.modules.reports import wording
 from legal_checker.modules.reports.exporter import export_report
 from legal_checker.modules.reports.legal_basis import ReportNames
+from legal_checker.modules.reports.reviewed import reviewed_content
 from legal_checker.modules.reports.summary import Cover, summary_document
 from legal_checker.shared.contracts.aggregation import RequirementResult
 from legal_checker.shared.contracts.reasoning import CriterionResult
@@ -148,23 +149,37 @@ def test_the_short_file_says_what_is_wrong_and_what_to_do():
     assert report.model_dump(mode="json") == before
 
 
-def test_a_lawyers_edit_is_written_beside_the_machine_result():
+def test_a_lawyers_edit_replaces_the_machine_result():
     review = {
-        "ket_qua_tuan_thu": {"R_A": {"status": "COMPLIANT"}, "R_C": {"status": "COMPLIANT"}},
-        "khuyen_nghi_danh_gia": {"K": {"noi_dung": "Giữ nguyên điều khoản."}},
+        "ket_qua_tuan_thu": {"R_A": {"status": "PARTIAL"}, "R_C": {"status": "COMPLIANT"}},
+        "ket_qua_tieu_chi": {"C": {"giai_thich": "Mức phạt cần giảm."}},
+        "khuyen_nghi_danh_gia": {"K": {"noi_dung": "Giảm còn 8%."}},
     }
     report = report_with_a_violation(review)
+    before = report.model_dump(mode="json")
     rows = facts(report)
-    assert ("Luật sư chỉnh sửa", "Trạng thái: Đạt") in rows
-    assert ("Nên làm", "Giữ nguyên điều khoản. (luật sư chỉnh sửa)") in rows
+    assert ("Luật sư chỉnh sửa", "Trạng thái: Đạt một phần") in rows
+    assert ("Trong hợp đồng", "Mức phạt cần giảm.") in rows
+    assert ("Nên làm", "Giảm còn 8%. (luật sư chỉnh sửa)") in rows
     found = blocks(report)
-    assert "Luật sư đã chỉnh sửa 3 nội dung" in str(found)
+    assert "Luật sư đã chỉnh sửa 4 nội dung" in str(found)
+    assert ("table", ["Cần xem lại", "Đạt", "Chưa kết luận được"], [["1", "2", "0"]]) in found
+    assert report.model_dump(mode="json") == before  # the machine result stays in the report
     # An edit on a result the file does not list is still shown, by its name.
     assert (
         "table",
         ["Nội dung", "Sau chỉnh sửa"],
         [["Kết luận quy định: Quy định C", "Trạng thái: Đạt"]],
     ) in found
+
+
+def test_a_point_the_lawyer_found_compliant_is_no_longer_a_point():
+    """Its machine risk goes with it; overturning the failed check alone keeps the rule open."""
+    found = blocks(report_with_a_violation({"ket_qua_tuan_thu": {"R_A": {"status": "COMPLIANT"}}}))
+    assert ("table", ["Cần xem lại", "Đạt", "Chưa kết luận được"], [["0", "2", "1"]]) in found
+    report = report_with_a_violation({"ket_qua_tieu_chi": {"C": {"finding": "SATISFIED"}}})
+    assert reviewed_content(report.report_json).risks.compliance == []
+    assert ("heading", 2, "Hợp đồng có 1 điểm cần xem lại") in blocks(report)
 
 
 def test_the_lawyers_note_is_shown_only_when_given():

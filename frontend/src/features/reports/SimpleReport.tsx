@@ -30,6 +30,7 @@ import {
   useReportIndex,
   useRequirementName,
 } from "./reportIndex";
+import { countEdits, editsOf, useLawyerEdit } from "./reviewed";
 
 const CITATION_ORDER = ["INVALID", "STALE", "UNKNOWN"];
 const CITATION_WORDS: Record<string, string> = {
@@ -61,6 +62,8 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
   };
   const nameOf = useRequirementName();
   const framed = useFramed();
+  const edited = countEdits(editsOf(content));
+  const editOf = useLawyerEdit();
   // The two branches stay apart (BRD 8.8, AC-11): compliance issues come from the applicable
   // law, citation issues from the legal documents the contract itself names.
   const { points, looseRisks } = attention;
@@ -101,6 +104,11 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
           <p>{head.text}</p>
         </div>
         <ResultBar content={content} onPick={pick} />
+        {edited > 0 && (
+          <p className="lawyer-edits">
+            Luật sư đã chỉnh sửa {edited} nội dung. Kết quả ở đây là kết quả sau chỉnh sửa.
+          </p>
+        )}
       </section>
 
       {status}
@@ -118,6 +126,10 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
                   bad={
                     issue.requirement?.status === "NON_COMPLIANT" ||
                     issue.criteria.some((c) => c.finding === "VIOLATED")
+                  }
+                  edited={
+                    !!editOf("ket_qua_tuan_thu", issue.requirement?.tuan_thu_id) ||
+                    issue.criteria.some((c) => editOf("ket_qua_tieu_chi", c.ket_qua_id))
                   }
                 />
                 {issue.criteria.length === 0 && (
@@ -176,10 +188,12 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
                     <li key={f.finding_id} className={`issue${framed(f.finding_id) ? " focused" : ""}`} id={focusDomId(f.finding_id)}>
                       <header className="issue-head">
                         <h4>{index.citationById.get(f.vien_dan_id)?.raw_text ?? "Viện dẫn trong hợp đồng"}</h4>
+                        {editOf("phat_hien_vien_dan", f.finding_id) && <LawyerMark />}
                         <StatusBadge kind="citation" code={f.status} />
                       </header>
                       <p className="issue-reason">
-                        {reason.text !== f.reason_code ? `${reason.text}.` : plain(f.ly_do)}
+                        {editOf("phat_hien_vien_dan", f.finding_id)?.ly_do ??
+                          (reason.text !== f.reason_code ? `${reason.text}.` : plain(f.ly_do))}
                         {f.status === "UNKNOWN" && " Cần luật sư xác minh; đây chưa phải là kết luận viện dẫn sai."}
                       </p>
                       <WhatToDo
@@ -243,16 +257,23 @@ function ContractFacts({ content }: { content: ReportContent }) {
   );
 }
 
+/** This result is the lawyer's, not the machine's. */
+export function LawyerMark() {
+  return <span className="badge tone-good">Luật sư đã chỉnh sửa</span>;
+}
+
 function IssueHead({
   number,
   topic,
   title,
   bad,
+  edited = false,
 }: {
   number: number;
   topic: string | null;
   title: string;
   bad: boolean;
+  edited?: boolean;
 }) {
   return (
     <header className="issue-head">
@@ -261,6 +282,7 @@ function IssueHead({
         {topic && <span className="issue-topic">{topic}</span>}
         {title}
       </h4>
+      {edited && <LawyerMark />}
       {/* A machine finding is a sign to check, not a legal ruling (BRD 4.2). */}
       <span className={`badge tone-${bad ? "bad" : "warn"}`}>
         {bad ? "Có dấu hiệu trái quy định" : "Thiếu nội dung"}
@@ -277,7 +299,9 @@ function CriterionIssue({ criterion, title }: { criterion: CriterionResult; titl
   const view = useReportPresentation()?.criteria[criterion.ket_qua_id];
   const risks = index.risksByCriterion.get(criterion.ket_qua_id) ?? [];
   const found = risks.filter((r) => r.risk_type !== "VERIFICATION");
-  const explanation = plain(readingNotes(view?.explanation ?? criterion.giai_thich)[0]);
+  const edit = useLawyerEdit()("ket_qua_tieu_chi", criterion.ket_qua_id);
+  const explanation =
+    edit?.giai_thich ?? plain(readingNotes(view?.explanation ?? criterion.giai_thich)[0]);
   const why = found.map(consequence).find(Boolean);
   const severity = found.map((r) => r.severity).find((code) => code && code !== "REVIEW_REQUIRED");
   const priority = severity ? label("severity", severity).text : null;
@@ -352,11 +376,14 @@ function CriterionIssue({ criterion, title }: { criterion: CriterionResult; titl
 function WhatToDo({ risks }: { risks: RiskResult[] }) {
   const index = useReportIndex();
   const presentation = useReportPresentation();
+  const editOf = useLawyerEdit();
   const actions = [
     ...new Set(
       risks
         .flatMap((r) => index.recommendationsByRisk.get(r.ket_qua_rui_ro_id) ?? [])
         .map((k) => {
+          const written = editOf("khuyen_nghi_danh_gia", k.khuyen_nghi_ca_id)?.noi_dung;
+          if (written) return written;
           const text = presentation?.recommendations[k.khuyen_nghi_ca_id]?.text ?? k.noi_dung;
           return recommendedAction(k.loai_hanh_dong, text);
         }),

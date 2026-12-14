@@ -123,33 +123,55 @@ class CaseFilter:
 # What the reader must look at in a report, from stored rows only (nothing is re-assessed). One
 # point is one requirement: not met, or carrying a compliance risk through one of its criteria.
 # Risks without a known criterion and citation risks count one each. The report page counts the
-# same way (frontend/src/features/reports/attention.ts); keep the two in step.
+# same way (frontend/src/features/reports/attention.ts), after the lawyer's edits of a published
+# report are applied (modules/reports/reviewed.py); keep them in step.
 _ATTENTION_QUERY = """
 WITH report AS MATERIALIZED (  -- unpack each stored report (about 2 MB) once
-    SELECT v.bao_cao_id, v.report_json -> 'report_json' AS body
+    SELECT v.bao_cao_id, v.report_json -> 'report_json' AS body,
+           v.report_json #> '{report_json,audit,review,effective}' AS edits
     FROM runtime.report_versions v WHERE v.bao_cao_id = ANY(%(ids)s)
 ), part AS MATERIALIZED (
-    SELECT bao_cao_id,
+    SELECT bao_cao_id, edits,
            jsonb_path_query_array(body, '$.compliance.requirement_results[*]
                ? (@.status == "NON_COMPLIANT" || @.status == "PARTIAL").yeu_cau_ca_id') AS unmet,
+           CASE WHEN edits ? 'ket_qua_tuan_thu'
+                THEN body #> '{compliance,requirement_results}' ELSE '[]'::jsonb END AS results,
            body #> '{risks,compliance}' AS risks,
-           jsonb_array_length(body #> '{risks,citation}') AS citation_risks,
+           (SELECT count(*) FROM jsonb_array_elements(body #> '{risks,citation}') AS k(row)
+            WHERE coalesce(edits #>> ARRAY['phat_hien_vien_dan',
+                                           k.row #>> '{source,citation_finding_id}', 'status'],
+                           'INVALID') IN ('INVALID', 'STALE')) AS citation_risks,
            CASE WHEN jsonb_array_length(body #> '{risks,compliance}') > 0
                 THEN body #> '{compliance,criterion_results}' ELSE '[]'::jsonb END AS criteria
     FROM report
+), concluded AS (  -- requirements whose status a lawyer set
+    SELECT p.bao_cao_id, r.row ->> 'yeu_cau_ca_id' AS requirement,
+           p.edits #>> ARRAY['ket_qua_tuan_thu', r.row ->> 'tuan_thu_id', 'status']
+               IN ('NON_COMPLIANT', 'PARTIAL') AS unmet
+    FROM part p CROSS JOIN LATERAL jsonb_array_elements(p.results) AS r(row)
+    WHERE p.edits #>> ARRAY['ket_qua_tuan_thu', r.row ->> 'tuan_thu_id', 'status'] IS NOT NULL
 ), risk AS (
     SELECT p.bao_cao_id, c.row ->> 'yeu_cau_ca_id' AS requirement
     FROM part p
     CROSS JOIN LATERAL jsonb_array_elements(p.risks) AS k(row)
     LEFT JOIN LATERAL jsonb_array_elements(p.criteria) AS c(row)
         ON c.row ->> 'ket_qua_id' = k.row #>> '{source,ket_qua_tieu_chi_id}'
+    WHERE coalesce(p.edits #>> ARRAY['ket_qua_tieu_chi',
+                                     k.row #>> '{source,ket_qua_tieu_chi_id}', 'finding'],
+                   'VIOLATED') IN ('VIOLATED', 'MISSING')
 )
 SELECT p.bao_cao_id,
        (SELECT count(*) FROM (
-            SELECT jsonb_array_elements_text(p.unmet)
+            SELECT jsonb_array_elements_text(p.unmet) AS requirement
             UNION
             SELECT requirement FROM risk r
-            WHERE r.bao_cao_id = p.bao_cao_id AND requirement IS NOT NULL) points)
+            WHERE r.bao_cao_id = p.bao_cao_id AND requirement IS NOT NULL
+            UNION
+            SELECT requirement FROM concluded d WHERE d.bao_cao_id = p.bao_cao_id AND d.unmet
+        ) points
+        WHERE NOT EXISTS (SELECT 1 FROM concluded d
+                          WHERE d.bao_cao_id = p.bao_cao_id AND NOT d.unmet
+                            AND d.requirement = points.requirement))
        + (SELECT count(*) FROM risk r
           WHERE r.bao_cao_id = p.bao_cao_id AND requirement IS NULL)
        + p.citation_risks AS attention_count

@@ -204,7 +204,11 @@ export function useContractMarks(
         title: criterionText(c),
         // A met check of a rule still open: say why the rule is open, as the report does.
         note:
-          c.finding === "SATISFIED" && row.bucket !== "ok" ? row.reason : noteOf(c, presentation),
+          c.finding === "SATISFIED" && row.bucket !== "ok"
+            ? row.reason
+            : c.finding !== "SATISFIED" && row.bucket === "ok"
+              ? "Luật sư đã xem và kết luận quy định này đạt."
+              : noteOf(c, presentation),
         requirement: c.yeu_cau_ca_id,
         criterion: c.ket_qua_id,
       };

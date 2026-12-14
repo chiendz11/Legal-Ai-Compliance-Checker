@@ -5400,6 +5400,12 @@ a.recent-card:hover {
   cursor: pointer;
 }
 /* Pointing at a passage frames all of it; a click keeps the frame, as in the report beside it. */
+.lawyer-edits {
+  grid-column: 1 / -1;
+  margin: 12px 0 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
 .passage-frame {
   position: absolute;
   border: 2px solid var(--ink);
