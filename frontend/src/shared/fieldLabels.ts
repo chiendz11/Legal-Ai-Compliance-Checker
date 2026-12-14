@@ -15,6 +15,7 @@ export const FIELD_LABELS: Record<string, string> = {
   quan_he_chu_the: "Quan hệ giữa các bên",
   ben_ban_co_von_nuoc_ngoai: "Bên bán có vốn nước ngoài",
   ben_ban_la_chu_dau_tu: "Bên bán là chủ đầu tư",
+  "transition.future_sale_eligible_before_20240801": "Dự án đủ điều kiện bán trước 01/08/2024",
   ben_ban_la_ca_nhan: "Bên bán là cá nhân",
   ben_mua_la_ca_nhan: "Bên mua là cá nhân",
   gia_tri_hop_dong: "Giá bán",

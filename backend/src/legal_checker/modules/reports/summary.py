@@ -24,6 +24,7 @@ from legal_checker.modules.reports.legal_basis import ReportNames
 from legal_checker.modules.reports.presentation import build_presentation
 from legal_checker.modules.reports.reviewed import edits_of, reviewed_content
 from legal_checker.modules.reports.wording import label, vi_date
+from legal_checker.shared.contracts.document_intelligence import SALE_ELIGIBILITY_FACT
 from legal_checker.shared.contracts.report import FinalReport
 
 _UNMET = ("NON_COMPLIANT", "PARTIAL")
@@ -465,6 +466,16 @@ def _values(kind: str, values: dict[str, Any]) -> str:
     return "; ".join(wording.review_value(kind, k, v) for k, v in values.items())
 
 
+def sale_notice(profile: Any) -> str | None:
+    """Which law applies rests on this date, so the report names the notice (web saleNotice)."""
+    fact = next((f for f in profile.facts if f.ten_truong == SALE_ELIGIBILITY_FACT), None)
+    if fact is None:
+        return None
+    if not isinstance(fact.gia_tri_chuan_json, bool):
+        return "Chưa rõ, ngày của các văn bản trong hợp đồng không khớp nhau"
+    return f"{'Đã' if fact.gia_tri_chuan_json else 'Chưa'}, theo {fact.gia_tri_raw}"
+
+
 def _facts(content: Any) -> list[list[str]]:
     profile = content.contract_profile.profile.model_dump(mode="json")
     rows = [
@@ -478,7 +489,9 @@ def _facts(content: Any) -> list[list[str]]:
             continue
         # The amount is written with its unit; the unit itself gives no row.
         [[_, text]] = wording.profile_rows({name: value, "don_vi_tien": profile.get("don_vi_tien")})
-        rows.append([title, text if text != wording.NO_DATA else "chưa đọc được"])
+        rows.append([title, text if text != wording.NO_DATA else "Chưa đọc được"])
+    if notice := sale_notice(content.contract_profile):
+        rows.append([wording.field_label(SALE_ELIGIBILITY_FACT), notice])
     # What the uploader declared, where the contract itself does not say.
     declared = content.case.assessment_context.declared_facts.model_dump(exclude_none=True)
     for name, value in declared.items():

@@ -31,7 +31,7 @@ def test_labels_are_the_ones_the_web_shows(kind):
 
 def test_field_and_value_names_are_the_ones_the_web_shows():
     fields = (WEB / "fieldLabels.ts").read_text(encoding="utf-8")
-    assert dict(re.findall(r'^  (\w+): "([^"]+)"', fields, re.M)) == wording.FIELD_LABELS
+    assert dict(re.findall(r'^  "?([\w.]+)"?: "([^"]+)"', fields, re.M)) == wording.FIELD_LABELS
     values = (WEB / "profileValues.ts").read_text(encoding="utf-8")
     table = values[values.index("VALUE_LABELS") : values.index("const DATE_FIELDS")]
     web = dict(re.findall(r'\b([A-Z][A-Z_]+): "([^"]+)"', table))

@@ -9,7 +9,7 @@ from legal_checker.modules.reports import wording
 from legal_checker.modules.reports.exporter import export_report
 from legal_checker.modules.reports.legal_basis import ReportNames
 from legal_checker.modules.reports.reviewed import reviewed_content
-from legal_checker.modules.reports.summary import Cover, summary_document
+from legal_checker.modules.reports.summary import Cover, sale_notice, summary_document
 from legal_checker.shared.contracts.aggregation import RequirementResult
 from legal_checker.shared.contracts.reasoning import CriterionResult
 from legal_checker.shared.contracts.recommendation import Recommendation
@@ -271,6 +271,14 @@ def check(reason, model="NO_LLM_CALL"):
             [],
             (wording.CONTRACT, ["future_sale_eligible_before_20240801"]),
         ),
+        (
+            scope(
+                version_status="UNKNOWN",
+                reason={"version": "Article 83(5) eligible stock: separate case review required"},
+            ),
+            [],
+            (wording.REVIEWER, []),
+        ),
         (None, [check("", "gpt")], (wording.REVIEWER, [])),
         (None, [check("No selected FINAL evidence")], (wording.CONTRACT, [])),
         (None, [check("Đã đạt giới hạn số criterion")], (wording.SYSTEM, [])),
@@ -295,3 +303,24 @@ def test_who_can_settle_what_is_left_open(applicable, criteria, expected):
 )
 def test_advice_is_one_line(kind, text, expected):
     assert wording.recommended_action(kind, text) == expected
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (False, "Chưa, theo Văn bản số 1/SXD ngày 01/03/2026"),
+        (True, "Đã, theo Văn bản số 1/SXD ngày 01/03/2026"),
+        (
+            ["2023-01-01", "2026-03-01"],
+            "Chưa rõ, ngày của các văn bản trong hợp đồng không khớp nhau",
+        ),
+    ],
+)
+def test_the_report_names_the_sale_notice_that_decides_the_law(value, expected):
+    name = "transition.future_sale_eligible_before_20240801"
+    fact = SimpleNamespace(
+        ten_truong=name, gia_tri_chuan_json=value, gia_tri_raw="Văn bản số 1/SXD ngày 01/03/2026"
+    )
+    assert sale_notice(SimpleNamespace(facts=[fact])) == expected
+    assert sale_notice(SimpleNamespace(facts=[])) is None
+    assert wording.field_label(name) == "Dự án đủ điều kiện bán trước 01/08/2024"

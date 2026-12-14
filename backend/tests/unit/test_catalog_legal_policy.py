@@ -155,6 +155,21 @@ def test_unsupported_transition_proof_never_becomes_false(defect):
     assert run().version_status == "UNKNOWN"
 
 
+@pytest.mark.parametrize("value,expected", [(False, "NEW"), (True, "OLD"), (None, None)])
+def test_the_sale_notice_quoted_from_the_contract_needs_no_reviewer(value, expected):
+    run, profile, _ = resolve(date(2024, 8, 1), eligibility=value)
+    read = {"phuong_phap": "SALE_NOTICE_DATE", "human_verified": False}
+    status = "CONFLICT" if value is None else "DERIVED_REVIEW_PENDING"
+    profile.facts = [profile.facts[0].model_copy(update={**read, "trang_thai": status})]
+    result = run()
+    assert (result.requirement_version_id if result.confirmed else None) == expected
+    # Another reader (a rule or the AI) still needs a reviewer, and evidence is always needed.
+    profile.facts = [profile.facts[0].model_copy(update={"phuong_phap": "LLM"})]
+    assert run().version_status == "UNKNOWN"
+    profile.facts = [profile.facts[0].model_copy(update={**read, "evidence_ids": []})]
+    assert run().version_status == "UNKNOWN"
+
+
 def test_article_6_disclosure_is_not_grandfathered():
     run, _, _ = resolve(date(2024, 8, 1), article="ART_VBPL005_6")
     assert run().requirement_version_id == "NEW"

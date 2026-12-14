@@ -144,6 +144,7 @@ FIELD_LABELS = {
     "quan_he_chu_the": "Quan hệ giữa các bên",
     "ben_ban_co_von_nuoc_ngoai": "Bên bán có vốn nước ngoài",
     "ben_ban_la_chu_dau_tu": "Bên bán là chủ đầu tư",
+    "transition.future_sale_eligible_before_20240801": "Dự án đủ điều kiện bán trước 01/08/2024",
     "ben_ban_la_ca_nhan": "Bên bán là cá nhân",
     "ben_mua_la_ca_nhan": "Bên mua là cá nhân",
     "gia_tri_hop_dong": "Giá bán",
@@ -493,6 +494,7 @@ def _lacking_fields(scope: str) -> tuple[bool, list[str]]:
 
 # catalog_policy.py: an older project may stay under the laws replaced on 01/08/2024.
 _TRANSITION_FACT = re.compile(r"transition fact required: transition\.(\w+)")
+_OLDER_PROJECT = "eligible stock: separate case review"
 
 
 def applicability_reason(row: Any) -> str:
@@ -513,6 +515,11 @@ def applicability_reason(row: Any) -> str:
             return "Chưa xác định được quy định này tính theo mốc thời gian nào."
         if transition := _TRANSITION_FACT.search(version):
             return f"Còn thiếu thông tin: {open_question(transition.group(1))}."
+        if _OLDER_PROJECT in version:
+            return (
+                "Dự án đủ điều kiện bán trước 01/08/2024 nên luật sư cần xác định "
+                "theo luật cũ hay luật mới."
+            )
         if unknown := re.search(r"\b([A-Z_]+) date unknown", version):
             marker = label("markerType", unknown.group(1)).lower()
             return f"Hợp đồng không ghi rõ ngày {marker} nên chưa chọn được điều luật."
@@ -587,6 +594,8 @@ def who_can_settle(applicable: Any, criteria: list[Any]) -> tuple[str, list[str]
                 return SYSTEM, []
             if transition := _TRANSITION_FACT.search(version):
                 return CONTRACT, [transition.group(1)]
+            if _OLDER_PROJECT in version:
+                return REVIEWER, []
             if re.search(r"\b[A-Z_]+ date unknown", version):
                 return CONTRACT, []
     if not criteria:

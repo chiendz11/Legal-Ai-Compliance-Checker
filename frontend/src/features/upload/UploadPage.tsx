@@ -53,8 +53,6 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
   const [runNow, setRunNow] = useState(true);
   const [reviewMode, setReviewMode] = useState<"DRAFT_REVIEW" | "FULL_ASSESSMENT">("DRAFT_REVIEW");
   const [documentSetComplete, setDocumentSetComplete] = useState(true);
-  const [purpose, setPurpose] = useState("");
-  const [developer, setDeveloper] = useState("");
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -94,10 +92,6 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
       loai_moc_ap_dung: markerType || null,
       review_mode: reviewMode,
       document_set_complete: documentSetComplete,
-      declared_facts: {
-        muc_dich_giao_dich: (purpose || null) as "TIEU_DUNG_KHONG_THUONG_MAI" | "KINH_DOANH" | null,
-        ben_ban_la_chu_dau_tu: developer ? developer === "CO" : null,
-      },
       phien_ban_id: null, // backend selects the allowed deployment release
     };
     const caseKey = JSON.stringify(caseBody);
@@ -187,28 +181,6 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
     </label>
   );
 
-  // Contracts often leave these out, and rules that depend on them then get no conclusion.
-  const questions = file && !tooLarge && (
-    <div className="field-row upload-questions">
-      <label className="field">
-        <span>Mua căn hộ để làm gì?</span>
-        <select value={purpose} disabled={busy} onChange={(e) => setPurpose(e.target.value)}>
-          <option value="">Không rõ</option>
-          <option value="TIEU_DUNG_KHONG_THUONG_MAI">Để ở</option>
-          <option value="KINH_DOANH">Để kinh doanh</option>
-        </select>
-      </label>
-      <label className="field">
-        <span>Bên bán có phải chủ đầu tư không?</span>
-        <select value={developer} disabled={busy} onChange={(e) => setDeveloper(e.target.value)}>
-          <option value="">Không rõ</option>
-          <option value="CO">Có</option>
-          <option value="KHONG">Không, mua lại từ người khác</option>
-        </select>
-      </label>
-    </div>
-  );
-
   const options = (
     <details className={hero ? "hero-options" : "more-filters"}>
       <summary>
@@ -284,7 +256,6 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
           <form className="composer" onSubmit={submit}>
             {dropzone}
             {tooLarge && <small className="uncertain">Tệp vượt quá {MAX_MB} MB.</small>}
-            {questions}
             {error && <Notice tone="bad">{error}</Notice>}
             <div className="composer-bar">
               {options}
@@ -314,7 +285,6 @@ export function UploadPage({ variant = "office" }: { variant?: "hero" | "office"
           {tooLarge && <small className="uncertain">Tệp vượt quá {MAX_MB} MB.</small>}
         </div>
         {titleField}
-        {questions}
         {/* Simple mode keeps the defaults: draft review, automatic dates, analyse at once. */}
         {!simple && options}
         {error && <Notice tone="bad">{error}</Notice>}

@@ -144,7 +144,7 @@ export function LegalBasis({ ids, empty = "—" }: { ids: string[] | undefined; 
     <span className="ids">
       {unknown.length > 0 && (
         <span className="basis muted" title={unknown.join("\n")}>
-          {known.size ? "văn bản chưa có trong kho tri thức" : "đang tải…"}
+          {known.size ? "Văn bản chưa có trong kho tri thức" : "Đang tải…"}
         </span>
       )}
       {distinctBasis(found).map(({ id, item, text, pending }) => {

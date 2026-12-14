@@ -10,7 +10,7 @@ import type {
 import { StatusBadge } from "../../shared/components/ui";
 import { label } from "../../shared/labels";
 import { fieldLabel } from "../../shared/fieldLabels";
-import { profileValue, roleLabel } from "../../shared/profileValues";
+import { profileValue, roleLabel, SALE_ELIGIBILITY_FACT, saleNotice } from "../../shared/profileValues";
 import { displayText } from "../../shared/text";
 import { useWorkspaceMode } from "../../shared/auth";
 import { useOpenEvidence } from "../assessments/evidence/EvidenceViewer";
@@ -219,6 +219,8 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
 
 /** What the system read, so the reader can see at once it is their contract and read right. */
 function ContractFacts({ content }: { content: ReportContent }) {
+  const openEvidence = useOpenEvidence();
+  const index = useReportIndex();
   const profile = content.contract_profile.profile as Record<string, unknown>;
   const value = (field: string) => profileValue(field, profile[field], profile);
   const rows: [string, string | null][] = [
@@ -230,6 +232,8 @@ function ContractFacts({ content }: { content: ReportContent }) {
   ];
   const handover = value("ngay_ban_giao_du_kien");
   if (handover) rows.push(["Bàn giao dự kiến", handover]);
+  const sale = content.contract_profile.facts?.find((f) => f.ten_truong === SALE_ELIGIBILITY_FACT);
+  const passage = index.profileEvidenceById.get(sale?.evidence_ids?.[0] ?? "");
   // What the uploader declared, where the contract itself does not say.
   for (const [field, declared] of Object.entries(content.case.assessment_context.declared_facts ?? {}))
     if (declared != null && profile[field] == null)
@@ -249,9 +253,33 @@ function ContractFacts({ content }: { content: ReportContent }) {
         {rows.map(([name, text]) => (
           <div key={name}>
             <dt>{name}</dt>
-            <dd>{text ?? <span className="null">chưa đọc được</span>}</dd>
+            <dd>{text ?? <span className="null">Chưa đọc được</span>}</dd>
           </div>
         ))}
+        {sale && (
+          <div>
+            <dt>{fieldLabel(sale.ten_truong)}</dt>
+            <dd>
+              {saleNotice(sale)}{" "}
+              {passage && openEvidence && (
+                <button
+                  type="button"
+                  className="link small"
+                  onClick={() =>
+                    openEvidence({
+                      doanId: passage.doan_id,
+                      start: passage.ky_tu_bat_dau,
+                      end: passage.ky_tu_ket_thuc,
+                      quote: passage.trich_dan,
+                    })
+                  }
+                >
+                  Xem trong hợp đồng
+                </button>
+              )}
+            </dd>
+          </div>
+        )}
       </dl>
     </details>
   );
@@ -318,10 +346,7 @@ function IssueBody({ criteria, title }: { criteria: CriterionResult[]; title: st
               <dd>
                 {why.join(" ")}
                 {severity && (
-                  <span className="muted">
-                    {" "}
-                    Ưu tiên xử lý: {label("severity", severity).text.toLowerCase()}.
-                  </span>
+                  <div className="muted">Ưu tiên xử lý: {label("severity", severity).text}</div>
                 )}
               </dd>
             </div>

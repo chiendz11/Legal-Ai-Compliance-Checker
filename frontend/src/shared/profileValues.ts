@@ -88,6 +88,15 @@ export function profileValue(
   return JSON.stringify(value);
 }
 
+/** The sale notice the contract cites; its date decides which law applies (PDF: sale_notice). */
+export const SALE_ELIGIBILITY_FACT = "transition.future_sale_eligible_before_20240801";
+
+export function saleNotice(fact: { gia_tri_chuan_json?: unknown; gia_tri_raw?: string | null }): string {
+  if (typeof fact.gia_tri_chuan_json !== "boolean")
+    return "Chưa rõ, ngày của các văn bản trong hợp đồng không khớp nhau";
+  return `${fact.gia_tri_chuan_json ? "Đã" : "Chưa"}, theo ${fact.gia_tri_raw}`;
+}
+
 export function roleLabel(code: string | null | undefined): string {
   return code ? (ROLE_LABELS[code] ?? humanise(code)) : "Không rõ vai trò";
 }

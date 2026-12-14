@@ -22,6 +22,8 @@ from decimal import Decimal
 from legal_checker.modules.documents.chunker import ChunkRecord
 from legal_checker.modules.documents.parser import DocumentTypography
 from legal_checker.shared.contracts.document_intelligence import (
+    SALE_ELIGIBILITY_FACT,
+    SALE_NOTICE_DATE,
     ContractProfile,
     ExtractedFact,
     ProfileEvidence,
@@ -30,7 +32,7 @@ from legal_checker.shared.contracts.document_intelligence import (
     ProfileTimeMarker,
 )
 
-PROFILE_EXTRACTOR_VERSION = "rules-v12"
+PROFILE_EXTRACTOR_VERSION = "rules-v13"
 LITERAL = "LABEL_REGEX"
 PHRASE = "PHRASE_REGEX"  # giá trị ghi nguyên văn trong câu (không có nhãn "X:")
 DERIVED = "RULE_DERIVED"
@@ -688,6 +690,58 @@ def _find_named_investor(chunks: Sequence[ChunkRecord], seller_name: str) -> Spa
 # ---------------------------------------------------------------- main
 
 
+# Văn bản của Sở Xây dựng thông báo nhà hình thành trong tương lai đủ điều kiện được bán:
+# "Văn bản số 8678/SXD-PTĐT ngày 18 tháng 03 năm 2026 của Sở Xây dựng ... về việc thông báo
+# điều kiện bán ...". Ngày phải là ngày của chính văn bản đó: giữa hai phần không có ngày khác,
+# không sang mục khác (dấu ";") và không phải câu phủ định.
+_SAME_NOTICE = r"(?:(?!ngày\s*\d|(?:chưa|không)\s+đủ)[^;])"
+_SALE_NOTICE = re.compile(
+    r"(?P<van_ban>(?:văn\s+bản(?!\s+sau)|thông\s+báo|công\s+văn)" + _SAME_NOTICE + r"{0,120}?"
+    r"ngày\s*(?P<d>\d{1,2})\s*(?:[/.-]|tháng)\s*(?P<m>\d{1,2})\s*(?:[/.-]|năm)\s*(?P<y>20\d\d))"
+    + _SAME_NOTICE
+    + r"{0,250}?điều\s+kiện\s+(?:(?:được|để|đưa)\s+)*(?:bán|vào\s+kinh\s+doanh)(?!\w)",
+    re.I,
+)
+_CONSTRUCTION_DEPARTMENT = re.compile(r"SXD|Sở\s+Xây\s+dựng", re.I)
+_NEW_LAW_FROM = date(2024, 8, 1)
+
+
+def _sale_notices(chunks: Sequence[ChunkRecord]) -> list[tuple[date, str, Span]]:
+    """Ngày, phần nêu văn bản và đoạn trích của từng thông báo, sớm nhất trước."""
+    found = []
+    for chunk in chunks:
+        for m in _SALE_NOTICE.finditer(chunk.noi_dung):
+            if not _CONSTRUCTION_DEPARTMENT.search(m.group()):
+                continue
+            try:
+                day = date(int(m["y"]), int(m["m"]), int(m["d"]))
+            except ValueError:
+                continue
+            found.append((day, " ".join(m["van_ban"].split()), Span(chunk, m.start(), m.end())))
+    return sorted(found, key=lambda row: row[0])
+
+
+def _sale_eligibility(b: _Builder, chunks: Sequence[ChunkRecord], signing: date | None) -> None:
+    """Dự án đã đủ điều kiện bán trước 01/08/2024 chưa, đọc từ ngày của thông báo.
+
+    Không có thông báo thì không có fact. Thông báo ở cả hai phía của mốc, hoặc ký sau ngày
+    hợp đồng, là mâu thuẫn chứ không chọn hộ.
+    """
+    notices = _sale_notices(chunks)
+    if not notices:
+        return
+    before = {day < _NEW_LAW_FROM for day, _, _ in notices}
+    clear = len(before) == 1 and (signing is None or notices[-1][0] <= signing)
+    b.fact(
+        SALE_ELIGIBILITY_FACT,
+        before.pop() if clear else [day for day, _, _ in notices],
+        [span for _, _, span in notices],
+        status=REVIEW_PENDING if clear else CONFLICT,
+        method=SALE_NOTICE_DATE,
+        raw=notices[0][1],
+    )
+
+
 def extract_profile(
     chunks: Sequence[ChunkRecord],
     *,
@@ -923,6 +977,8 @@ def extract_profile(
     if future := _find(chunks, _FUTURE):
         set_field("tinh_trang_tai_san", "HINH_THANH_TRONG_TUONG_LAI", [future], DERIVED)
         set_field("la_nha_xay_moi", True, [future], DERIVED)
+        if signing is None or signing >= _NEW_LAW_FROM:  # ký trước đó thì luôn theo luật cũ
+            _sale_eligibility(b, chunks, signing)
     elif new_bldg := _find(chunks, _NEW_BUILDING):
         set_field("la_nha_xay_moi", True, [new_bldg], DERIVED)
     if "la_nha_o_xa_hoi" not in profile and (social := _find(chunks, _SOCIAL_HOUSING_TITLE)):

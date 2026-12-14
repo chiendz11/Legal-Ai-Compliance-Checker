@@ -71,7 +71,7 @@ function currentStatus(code: string | null | undefined): string | null {
   if (!code) return null;
   if (CURRENT_STATUS[code]) return CURRENT_STATUS[code];
   const known = label("docStatus", code).text;
-  return known !== code ? `Hiện trạng văn bản: ${known.toLowerCase()}.` : null;
+  return known !== code ? `Hiện trạng văn bản: ${known}.` : null;
 }
 
 function CitationCard({

@@ -571,3 +571,73 @@ def test_social_housing_label_and_title_do_not_emit_duplicate_fact_ids():
     assert len(social_facts) == 1
     assert len({f.trich_xuat_id for f in result.facts}) == len(result.facts)
     _validate(chunks, result)
+
+
+ELIGIBLE = "transition.future_sale_eligible_before_20240801"
+
+
+def _sale(notice, signed="15/10/2026", asset="nhà ở hình thành trong tương lai"):
+    chunks, result = _profile(
+        f"HỢP ĐỒNG MUA BÁN CĂN HỘ\nNgày giao kết: {signed}\nCăn hộ là {asset}.\n{notice}"
+    )
+    _validate(chunks, result)
+    return _facts(result).get(ELIGIBLE)
+
+
+@pytest.mark.parametrize(
+    "notice,eligible,raw",
+    [
+        (
+            "- Căn cứ Giấy phép xây dựng số 10/GPXD ngày 30 tháng 6 năm 2025 của Sở Xây dựng;\n"
+            "- Các văn bản sau: Văn bản số 8678/SXD-PTĐT ngày 18 tháng 03 năm 2026 của Sở "
+            "Xây\n   dựng về việc thông báo điều kiện bán, cho thuê mua nhà ở hình thành trong "
+            "tương lai;",
+            False,
+            "Văn bản số 8678/SXD-PTĐT ngày 18 tháng 03 năm 2026",
+        ),
+        (
+            "Công văn số 6627/SXD-QLN ngày 29/07/2020 về việc đủ điều kiện bán nhà ở;",
+            True,
+            "Công văn số 6627/SXD-QLN ngày 29/07/2020",
+        ),
+        (
+            "Thông báo của Sở xây dựng ngày 31/07/2024 về việc nhà ở đủ điều kiện được đưa vào "
+            "kinh doanh.",
+            True,
+            "Thông báo của Sở xây dựng ngày 31/07/2024",
+        ),
+        ("Văn bản số 1/SXD ngày 01/08/2024 về việc đủ điều kiện để bán.", False, None),
+    ],
+)
+def test_sale_notice_date_tells_whether_the_project_could_be_sold_before_the_new_law(
+    notice, eligible, raw
+):
+    fact = _sale(notice)
+    assert fact.gia_tri_chuan_json is eligible
+    assert (fact.trang_thai, fact.phuong_phap) == ("DERIVED_REVIEW_PENDING", "SALE_NOTICE_DATE")
+    assert fact.evidence_ids and not fact.human_verified
+    assert raw is None or fact.gia_tri_raw == raw
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "Căn hộ đủ điều kiện được bán theo quy định của pháp luật.",  # no document, no date
+        "Căn cứ Thông báo số [*] ngày [*] của Sở Xây dựng về việc đủ điều kiện được bán.",
+        "Văn bản số 5/SXD ngày 02/03/2026 về việc nhà ở chưa đủ điều kiện bán.",
+        "Văn bản số 5/SXD ngày 02/03/2026 về quy hoạch; nhà ở đủ điều kiện bán.",
+        "Văn bản số 5/UBND ngày 02/03/2026 về việc nhà ở đủ điều kiện bán.",
+        "Văn bản số 5/SXD ngày 31/02/2026 về việc nhà ở đủ điều kiện bán.",
+    ],
+)
+def test_no_sale_notice_means_no_answer(notice):
+    assert _sale(notice) is None
+
+
+def test_sale_notices_that_disagree_are_a_conflict_and_old_contracts_need_none():
+    old = "Văn bản số 1/SXD ngày 01/03/2023 về việc đủ điều kiện bán;"
+    new = "Văn bản số 2/SXD ngày 01/03/2026 về việc đủ điều kiện bán;"
+    assert _sale(f"{old}\n{new}").trang_thai == "CONFLICT"
+    assert _sale(new, signed="01/02/2026").trang_thai == "CONFLICT"  # dated after signing
+    assert _sale(old, signed="24/02/2024") is None
+    assert _sale(new, asset="nhà ở có sẵn") is None

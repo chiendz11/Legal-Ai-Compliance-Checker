@@ -196,6 +196,11 @@ export function explainApplicable(a: ApplicableRequirement): Explanation {
     const transition = version.match(/transition fact required: transition\.(\w+)/)?.[1];
     if (transition)
       return { cause: "MISSING_FACT", text: notStated([transition]), fields: [transition] };
+    if (version.includes("eligible stock: separate case review"))
+      return {
+        cause: "NEEDS_REVIEWER",
+        text: "Dự án đủ điều kiện bán trước 01/08/2024 nên luật sư cần xác định theo luật cũ hay luật mới.",
+      };
     const date = version.match(/\b([A-Z_]+) date unknown/);
     if (date)
       return {

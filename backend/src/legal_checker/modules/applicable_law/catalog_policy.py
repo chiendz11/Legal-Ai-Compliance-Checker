@@ -11,11 +11,16 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from legal_checker.shared.contracts.common import Model
-from legal_checker.shared.contracts.document_intelligence import ContractProfile
+from legal_checker.shared.contracts.document_intelligence import (
+    SALE_ELIGIBILITY_FACT,
+    SALE_NOTICE_DATE,
+    ContractProfile,
+    ExtractedFact,
+)
 
 POLICY_ID = "LEGAL_VERSION_POLICY_V1"
 MARKERS = frozenset({"SIGNING", "TEMPLATE_USE", "DEPOSIT_AGREEMENT", "COLLECTION"})
-ELIGIBILITY_FACT = "transition.future_sale_eligible_before_20240801"
+ELIGIBILITY_FACT = SALE_ELIGIBILITY_FACT
 SOCIAL_TRANSITION_FACT = "transition.housing_social_process_before_20240801"
 CUTOFF = date(2024, 8, 1)
 
@@ -46,16 +51,30 @@ def read_policy(version: dict) -> LegalVersionPolicy | None:
     return LegalVersionPolicy.model_validate(parsed)
 
 
+def _read_from_sale_notice(fact: ExtractedFact) -> bool:
+    return (
+        fact.ten_truong == ELIGIBILITY_FACT
+        and fact.phuong_phap == SALE_NOTICE_DATE
+        and fact.trang_thai == "DERIVED_REVIEW_PENDING"
+    )
+
+
 def verified_boolean(profile: ContractProfile, name: str) -> bool | None:
-    """Accept one evidenced, reviewed C02 fact; conflict/unknown never becomes False."""
+    """Accept one evidenced, reviewed C02 fact; conflict/unknown never becomes False.
+
+    The dated sale notice quoted from the contract is accepted without a reviewer: its value
+    is only a date comparison and the report shows the passage it was read from.
+    """
     facts = [f for f in profile.facts if f.ten_truong == name]
     evidence_ids = {e.bang_chung_id for e in profile.evidence}
     if not facts or any(
         type(f.gia_tri_chuan_json) is not bool
-        or not f.human_verified
+        or not (f.human_verified or _read_from_sale_notice(f))
         or not f.evidence_ids
         or not set(f.evidence_ids) <= evidence_ids
-        or f.trang_thai not in {"EXTRACTED", "VERIFIED", "HUMAN_VERIFIED"}
+        or not (
+            f.trang_thai in {"EXTRACTED", "VERIFIED", "HUMAN_VERIFIED"} or _read_from_sale_notice(f)
+        )
         for f in facts
     ):
         return None
