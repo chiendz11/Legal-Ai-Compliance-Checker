@@ -59,12 +59,25 @@ Muốn demo phân quyền: đặt `AUTH_MODE=on`, `AUTH_SECRET=<≥32 ký tự n
 khoản (mật khẩu nhập ẩn):
 
 ```bash
-python -m scripts.users add reviewer1 --tenant LOCAL_SOURCE_PDF360 --name "Chuyên viên A" --roles viewer,reviewer
+python -m scripts.users add luatsu.a --kind lawyer --name "Luật sư A" --email a@example.com
 ```
 
 ```bash
-python -m scripts.users add lead1 --tenant LOCAL_SOURCE_PDF360 --name "Trưởng nhóm" --roles viewer,uploader,reviewer,publisher
+python -m scripts.users add khach.b --kind client --name "Khách B" --email b@example.com
 ```
+
+Cho khách tự đăng ký bằng email và mật khẩu: đặt `AUTH_SELF_REGISTRATION=on`. Tài khoản tự đăng ký
+luôn là khách và email chưa được xác minh. Cấp quyền luật sư cho một tài khoản đã có:
+
+```bash
+python -m scripts.users kind a@example.com lawyer
+```
+
+Đăng nhập bằng Google: tạo OAuth client loại "Web application" trong Google Cloud Console, thêm
+redirect URI `http://localhost:5173/api/v1/auth/google/callback`, rồi điền `GOOGLE_CLIENT_ID`,
+`GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` trong `.env` và khởi động lại API. Khách đăng nhập
+Google lần đầu tự có tài khoản khách. Email đã gắn với tài khoản luật sư thì giữ quyền luật sư.
+Mở app bằng `localhost`, không dùng `127.0.0.1`, vì cookie đăng nhập theo tên máy trong redirect URI.
 
 Để `AUTH_MODE=off` thì mọi request chạy bằng tài khoản dev đủ quyền.
 

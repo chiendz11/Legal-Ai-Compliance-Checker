@@ -195,6 +195,18 @@ def _type_issues(criterion_type, proposal, observation, gates, request, conditio
         gates.evidence_validated = False
         issues.append("Contract-content criterion requires attributable contract evidence")
     target = observation.facts.get("evaluation_target")
+    # A clause can already agree to the breach, so it needs no receipt; compliance still does.
+    # See review_scope.PERFORMANCE_WORDING.
+    wording_only = (
+        proposal == "VIOLATED"
+        and observation.facts_verified
+        and target == "CONTRACT_CONTENT"
+        and observation.facts.get("assessment_mode") == "DRAFT_REVIEW"
+        and observation.facts.get("performance_wording_reviewed") is True
+    )
+    if wording_only and not observation.evidence:
+        gates.evidence_validated = False
+        issues.append("Contract wording requires attributable contract evidence")
     needs_target = (
         criterion_type in SCOPED_TYPES or conditions.get("conclusion_scope_required") is True
     )
@@ -222,7 +234,7 @@ def _type_issues(criterion_type, proposal, observation, gates, request, conditio
     ):
         issues.append("A contract promise cannot establish performance SATISFIED")
     needs_external = (
-        criterion_type == "PERFORMANCE_WITH_DOCUMENTS"
+        (criterion_type == "PERFORMANCE_WITH_DOCUMENTS" and not wording_only)
         or (needs_target and target == "PERFORMANCE")
         or (
             conditions.get("performance_requires_receipt_evidence") is True
@@ -291,7 +303,9 @@ def _evaluate(
         knowledge,
         contract_id=request.payload.hop_dong_id,
     )
-    excluded_by_review = outside_reason(receipt, criterion_id)
+    excluded_by_review = outside_reason(
+        receipt, criterion_id, observation.proposed_finding if observation else None
+    )
     if excluded_by_review:
         snapshot = deepcopy(criterion)
         snapshot.update(

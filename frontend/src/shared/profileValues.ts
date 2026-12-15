@@ -14,6 +14,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
   he_phap_luat: { VIET_NAM: "Pháp luật Việt Nam" },
   muc_dich_giao_dich: {
     TIEU_DUNG_KHONG_THUONG_MAI: "Mua để sử dụng (tiêu dùng, không kinh doanh)",
+    KINH_DOANH: "Mua để kinh doanh",
   },
   quan_he_chu_the: {
     DOANH_NGHIEP_VA_CA_NHAN: "Doanh nghiệp bán cho cá nhân",
@@ -85,6 +86,15 @@ export function profileValue(
   }
   if (typeof value === "number") return money.format(value);
   return JSON.stringify(value);
+}
+
+/** The sale notice the contract cites; its date decides which law applies (PDF: sale_notice). */
+export const SALE_ELIGIBILITY_FACT = "transition.future_sale_eligible_before_20240801";
+
+export function saleNotice(fact: { gia_tri_chuan_json?: unknown; gia_tri_raw?: string | null }): string {
+  if (typeof fact.gia_tri_chuan_json !== "boolean")
+    return "Chưa rõ, ngày của các văn bản trong hợp đồng không khớp nhau";
+  return `${fact.gia_tri_chuan_json ? "Đã" : "Chưa"}, theo ${fact.gia_tri_raw}`;
 }
 
 export function roleLabel(code: string | null | undefined): string {

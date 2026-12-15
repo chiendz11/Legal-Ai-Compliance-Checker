@@ -90,6 +90,7 @@ def portal(env):  # noqa: F811
     settings = replace(
         env.app.state.services.settings,
         auth_mode="on",
+        auth_self_registration=False,
         google_client_id="client-id",
         google_client_secret="client-secret",
         google_redirect_uri="http://testserver/api/v1/auth/google/callback",
@@ -434,6 +435,7 @@ def test_auth_config_is_public(portal):
     assert anonymous.get("/api/v1/auth/config").json() == {
         "auth_mode": "on",
         "google_oauth_enabled": True,
+        "self_registration_enabled": False,
     }
 
 
@@ -489,6 +491,7 @@ def test_google_endpoints_are_off_without_configuration(env):  # noqa: F811
     assert env.client.get("/api/v1/auth/config").json() == {
         "auth_mode": "off",
         "google_oauth_enabled": False,
+        "self_registration_enabled": False,
     }
     assert env.client.get("/api/v1/auth/google/start").status_code == 409
     me = env.client.get("/api/v1/auth/me").json()

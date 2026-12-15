@@ -67,6 +67,10 @@ def main() -> None:
         "align-content-defaults", help="Create source-checked Civil Code default-rule revision"
     )
     defaults.add_argument("--parent-sha256", required=True)
+    clean = commands.add_parser(
+        "apply-clean-text", help="Create a revision with published law text in place of scans"
+    )
+    clean.add_argument("--parent-sha256", required=True)
     args = parser.parse_args()
     manifest = json.loads(
         (Path(__file__).resolve().parents[1] / "configs/dataset_dev_validation.json").read_text()
@@ -93,6 +97,13 @@ def main() -> None:
         )
 
         print(json.dumps(apply_revision(args.database_url), indent=2))
+        return
+    if args.command == "apply-clean-text":
+        from legal_checker.modules.legal_knowledge.clean_text_revision import (
+            apply_revision,
+        )
+
+        print(json.dumps(apply_revision(args.database_url, args.parent_sha256), indent=2))
         return
     if args.command == "align-content-defaults":
         from legal_checker.modules.legal_knowledge.content_defaults_revision import (

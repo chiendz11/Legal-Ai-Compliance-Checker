@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from "react";
 
-import { ApiError, apiErrorMessage } from "../../shared/api/client";
+import { apiErrorMessage } from "../../shared/api/client";
 import { useAuthConfig, useLogin } from "../../shared/api/queries";
-import { Icon } from "../../shared/components/icons";
 import { Notice } from "../../shared/components/ui";
 
 const GOOGLE_START = "/api/v1/auth/google/start";
@@ -42,95 +41,114 @@ function GoogleLogo() {
 export function LoginPage() {
   const config = useAuthConfig();
   const google = config.data?.google_oauth_enabled ?? false;
+  const canRegister = config.data?.self_registration_enabled ?? false;
   const login = useLogin();
-  const [userId, setUserId] = useState("");
+  const [registering, setRegistering] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  // Local accounts are folded away when Google sign-in exists (most clients use Google).
-  const [showLocal, setShowLocal] = useState<boolean | null>(null);
-  const localOpen = showLocal ?? !google;
   const authError = new URLSearchParams(window.location.search).get("auth_error");
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    login.mutate({ user_id: userId.trim(), password });
+    login.mutate({
+      email: email.trim(),
+      password,
+      displayName: registering ? name.trim() : undefined,
+    });
   }
 
-  const error = login.error;
+  function switchMode() {
+    login.reset();
+    setPassword("");
+    setRegistering(!registering);
+  }
+
+  const action = registering ? "Đăng ký" : "Đăng nhập";
   return (
     <div className="login-page">
       <div className="login-card">
-        <div className="login-brand">
-          <span className="login-mark">
-            <Icon name="scale" />
+        <header className="login-intro">
+          <b>Kiểm tra hợp đồng mua bán căn hộ</b>
+          <span>
+            Tải hợp đồng lên, AI chỉ ra điều khoản chưa đúng quy định pháp luật. Bạn có thể gửi
+            luật sư thẩm định kết quả.
           </span>
-          <div>
-            <h1>Kiểm tra hợp đồng</h1>
-            <p className="muted small">Trợ lý pháp lý AI cho hợp đồng mua bán căn hộ</p>
-          </div>
-        </div>
-        <p className="login-lead">
-          Đăng nhập để tải hợp đồng lên, xem phân tích rủi ro và gửi luật sư thẩm định khi cần.
-        </p>
-
-        {authError && <Notice tone="bad">{AUTH_ERRORS[authError] ?? "Không đăng nhập được. Thử lại."}</Notice>}
-
-        {google && (
-          <a className="button google-btn" href={GOOGLE_START}>
-            <GoogleLogo />
-            Tiếp tục với Google
-          </a>
+        </header>
+        <h1>{action}</h1>
+        {authError && (
+          <Notice tone="bad">{AUTH_ERRORS[authError] ?? "Không đăng nhập được. Thử lại."}</Notice>
         )}
-
         {google && (
-          <button
-            type="button"
-            className="link login-toggle"
-            aria-expanded={localOpen}
-            onClick={() => setShowLocal(!localOpen)}
-          >
-            {localOpen ? "Ẩn đăng nhập bằng tài khoản văn phòng" : "Đăng nhập bằng tài khoản văn phòng"}
+          <>
+            <a className="button google-btn" href={GOOGLE_START}>
+              <GoogleLogo />
+              Tiếp tục với Google
+            </a>
+            <div className="login-divider">
+              <span>hoặc</span>
+            </div>
+          </>
+        )}
+        <form className="form login-form" onSubmit={submit}>
+          {registering && (
+            <label className="field">
+              <span>Họ tên</span>
+              <input
+                autoComplete="name"
+                required
+                maxLength={200}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+          )}
+          <label className="field">
+            <span>Email</span>
+            {/* Signing in also accepts an office user ID, so only sign-up insists on an e-mail. */}
+            <input
+              type={registering ? "email" : "text"}
+              inputMode="email"
+              autoComplete={registering ? "email" : "username"}
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>{registering ? "Mật khẩu (ít nhất 8 ký tự)" : "Mật khẩu"}</span>
+            <input
+              type="password"
+              autoComplete={registering ? "new-password" : "current-password"}
+              required
+              minLength={registering ? 8 : undefined}
+              maxLength={200}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          {login.error && (
+            <Notice tone="bad">
+              {apiErrorMessage(login.error) ?? `${action} không thành công. Thử lại sau.`}
+            </Notice>
+          )}
+          <button type="submit" className="button primary block" disabled={login.isPending}>
+            {login.isPending ? "Đang xử lý…" : action}
           </button>
+        </form>
+        {!registering && (
+          <p className="login-note">Quên mật khẩu? Liên hệ văn phòng để được cấp lại.</p>
         )}
-
-        {localOpen && (
-          <form className="form login-form" onSubmit={submit}>
-            {google && <div className="login-divider"><span>hoặc</span></div>}
-            <label className="field">
-              <span>Mã người dùng</span>
-              <input
-                autoComplete="username"
-                required
-                value={userId}
-                onChange={(e) => setUserId(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span>Mật khẩu</span>
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            {error && (
-              <Notice tone="bad">
-                {error instanceof ApiError && error.status === 401
-                  ? "Sai mã người dùng hoặc mật khẩu."
-                  : (apiErrorMessage(error) ?? "Không đăng nhập được. Kiểm tra backend.")}
-              </Notice>
-            )}
-            <button type="submit" className="button primary block" disabled={login.isPending}>
-              {login.isPending ? "Đang đăng nhập…" : "Đăng nhập"}
+        {canRegister && (
+          <p className="login-switch">
+            {registering ? "Đã có tài khoản?" : "Chưa có tài khoản?"}{" "}
+            <button type="button" className="link" onClick={switchMode}>
+              {registering ? "Đăng nhập" : "Đăng ký"}
             </button>
-            <p className="small muted">Tài khoản văn phòng do quản trị tạo bằng scripts.users.</p>
-          </form>
+          </p>
         )}
-
-        <p className="login-foot small muted">
-          <Icon name="shield" /> Hợp đồng của bạn chỉ mình bạn xem được cho đến khi bạn chủ động gửi luật
-          sư.
+        <p className="login-note">
+          Kết quả do AI phân tích, chỉ để tham khảo; không thay thế ý kiến của luật sư.
         </p>
       </div>
     </div>

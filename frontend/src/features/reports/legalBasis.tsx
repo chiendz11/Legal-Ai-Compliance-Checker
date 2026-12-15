@@ -1,11 +1,16 @@
-import { createContext, useContext } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import type { LegalBasisItem } from "../../shared/api/client";
+import { viDate } from "./explain";
+import { useLawDrawer } from "./LegalDrawer";
+import { legalSourceUrl, validityTag } from "./lawText";
 
 /** Legal-basis display records by ID; empty until loaded (chips then fall back to raw IDs). */
 export const LegalBasisContext = createContext<Map<string, LegalBasisItem>>(new Map());
 
 function chipText(item: LegalBasisItem): string {
+  if (item.label) return item.label; // named for a reader by the server (legal_basis.py)
   const number = item.document?.so_hieu;
   switch (item.kind) {
     case "DOCUMENT":
@@ -22,36 +27,69 @@ function chipText(item: LegalBasisItem): string {
   }
 }
 
-function tooltip(item: LegalBasisItem): string {
-  return [
-    item.id,
-    item.kind === "REQUIREMENT_VERSION" || item.kind === "ARTICLE" ? item.title : null,
-    item.document?.ten_van_ban,
-    item.effective_from && `Hiệu lực từ ${item.effective_from}${item.effective_to ? ` đến ${item.effective_to}` : ""}`,
-    item.excerpt,
-    item.verification && `Xác minh: ${item.verification}`,
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
+const CARD_WIDTH = 360;
 
-/**
- * vbpl.vn moved to a new site. Old document pages (".../Pages/vbpq-thuoctinh.aspx?ItemID=N",
- * "vbpq-toanvan.aspx") open the same document at "/van-ban/chi-tiet/van-ban--N"; the API does
- * this for legal-basis items and this mirrors it for links read straight from the report.
- * Other retired vbpl.vn pages (e.g. "related documents", which names another document) have
- * no safe equivalent and become a search for the document number and name.
- */
-const OLD_VBPL_DOC =
-  /^https?:\/\/(?:www\.)?vbpl\.vn\/.+\/Pages\/vbpq-(?:thuoctinh|toanvan)\.aspx\?(?:.*&)?ItemID=(\d+)/i;
-const DEAD_SOURCE = /vbpl\.vn\/.+\/Pages\//i;
-
-export function legalSourceUrl(url: string | null | undefined, query: string): string | null {
-  const moved = url?.match(OLD_VBPL_DOC);
-  if (moved) return `https://vbpl.vn/van-ban/chi-tiet/van-ban--${moved[1]}`;
-  if (url && !DEAD_SOURCE.test(url)) return url;
-  const text = query.trim();
-  return text ? `https://www.google.com/search?q=${encodeURIComponent(text)}` : null;
+/** Pointing at a law, or reaching it with Tab, shows what it is before opening it. */
+function WithPreview({
+  item,
+  hint,
+  children,
+}: {
+  item: LegalBasisItem;
+  hint: string | null;
+  children: ReactNode;
+}) {
+  const [at, setAt] = useState<DOMRect | null>(null);
+  const hide = () => setAt(null);
+  useEffect(() => {
+    if (!at) return;
+    // The card does not follow the page; scrolling puts it away.
+    window.addEventListener("scroll", hide, true);
+    return () => window.removeEventListener("scroll", hide, true);
+  }, [at]);
+  const law = item.kind === "DOCUMENT" ? null : item.document?.ten_van_ban;
+  const below = !!at && at.top < 240;
+  return (
+    <span
+      className={`basis${hint ? " opens" : ""}`}
+      onMouseEnter={(event) => setAt(event.currentTarget.getBoundingClientRect())}
+      onMouseLeave={hide}
+      onFocus={(event) =>
+        event.target.matches(":focus-visible") &&
+        setAt(event.currentTarget.getBoundingClientRect())
+      }
+      onBlur={hide}
+      onClick={hide}
+    >
+      {children}
+      {at &&
+        createPortal(
+          <span
+            className="law-card"
+            role="tooltip"
+            style={{
+              left: Math.max(12, Math.min(at.left, window.innerWidth - CARD_WIDTH - 12)),
+              ...(below ? { top: at.bottom + 6 } : { bottom: window.innerHeight - at.top + 6 }),
+            }}
+          >
+            <b>{item.title}</b>
+            {law && <span>{law}</span>}
+            {(item.document?.so_hieu ?? item.number) && (
+              <span>Số hiệu: {item.document?.so_hieu ?? item.number}</span>
+            )}
+            {item.effective_from && (
+              <span>
+                Hiệu lực từ {viDate(item.effective_from)}
+                {item.effective_to && ` đến ${viDate(item.effective_to)}`}
+              </span>
+            )}
+            {item.excerpt && <span className="law-card-text">{item.excerpt}</span>}
+            {hint && <span className="law-card-hint">{hint}</span>}
+          </span>,
+          document.body,
+        )}
+    </span>
+  );
 }
 
 function searchText(item: LegalBasisItem): string {
@@ -64,32 +102,78 @@ function searchText(item: LegalBasisItem): string {
 const unverified = (item: LegalBasisItem) =>
   !!item.verification && /CHUA|PENDING|UNVERIFIED/.test(item.verification);
 
+type Chip = { id: string; item: LegalBasisItem; text: string; pending: boolean };
+
+/**
+ * The ids of one result often name the same law several times (its catalogue entry, the document
+ * and the article). Readers get it once: the article when known, else the document. A source still
+ * awaiting review keeps its mark on the chip that stands for it.
+ */
+function distinctBasis(items: [id: string, item: LegalBasisItem][]): Chip[] {
+  const lawOf = (item: LegalBasisItem) =>
+    item.document?.so_hieu ?? (item.kind === "DOCUMENT" ? item.number : null) ?? null;
+  const withArticle = new Set(
+    items.filter(([, item]) => item.kind === "ARTICLE").map(([, item]) => lawOf(item)),
+  );
+  const chips = new Map<string, Chip>();
+  const pendingLaws = new Set<string>();
+  for (const [id, item] of items) {
+    const law = lawOf(item);
+    if (law && item.kind !== "ARTICLE" && withArticle.has(law)) {
+      if (unverified(item)) pendingLaws.add(law);
+      continue;
+    }
+    const text = chipText(item);
+    const key = law && item.kind !== "ARTICLE" ? law : text;
+    const same = chips.get(key);
+    if (same) same.pending ||= unverified(item);
+    else chips.set(key, { id, item, text, pending: unverified(item) });
+  }
+  for (const chip of chips.values()) chip.pending ||= pendingLaws.has(lawOf(chip.item) ?? "");
+  return [...chips.values()];
+}
+
 export function LegalBasis({ ids, empty = "—" }: { ids: string[] | undefined; empty?: string }) {
   const known = useContext(LegalBasisContext);
+  const law = useLawDrawer();
   if (!ids?.length) return <span className="muted">{empty}</span>;
+  const found: [string, LegalBasisItem][] = [];
+  const unknown: string[] = [];
+  for (const id of new Set(ids)) {
+    const item = known.get(id);
+    if (item && item.kind !== "UNKNOWN") found.push([id, item]);
+    else unknown.push(id);
+  }
   return (
     <span className="ids">
-      {ids.map((id) => {
-        const item = known.get(id);
-        if (!item || item.kind === "UNKNOWN")
-          return (
-            <span key={id} className="basis muted" title={id}>
-              {known.size ? "văn bản chưa có trong kho tri thức" : "đang tải…"}
-            </span>
-          );
-        const text = chipText(item);
-        const href = legalSourceUrl(item.url, searchText(item));
+      {unknown.length > 0 && (
+        <span className="basis muted" title={unknown.join("\n")}>
+          {known.size ? "Văn bản chưa có trong kho tri thức" : "Đang tải…"}
+        </span>
+      )}
+      {distinctBasis(found).map(({ id, item, text, pending }) => {
+        const href = law ? null : legalSourceUrl(item.url, searchText(item));
+        const validity = validityTag(item);
         return (
-          <span key={id} className="basis" title={tooltip(item)}>
-            {href ? (
+          <WithPreview
+            key={id}
+            item={item}
+            hint={law ? "Bấm để đọc toàn văn" : href ? "Bấm để mở văn bản" : null}
+          >
+            {law ? (
+              <button type="button" className="link" onClick={() => law.open(id)}>
+                {text}
+              </button>
+            ) : href ? (
               <a href={href} target="_blank" rel="noreferrer">
                 {text}
               </a>
             ) : (
               text
             )}
-            {unverified(item) && <span className="tag">chưa duyệt</span>}
-          </span>
+            {validity && <span className="tag quiet">{validity}</span>}
+            {pending && <span className="tag">chưa duyệt</span>}
+          </WithPreview>
         );
       })}
     </span>

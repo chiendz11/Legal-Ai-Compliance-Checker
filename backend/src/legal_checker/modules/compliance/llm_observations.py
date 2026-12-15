@@ -11,14 +11,17 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import date
+from functools import partial
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from legal_checker.modules.compliance import state_form
 from legal_checker.modules.compliance.decision_rules import (
     load_decision_rule,
     parse_json_object,
@@ -34,11 +37,13 @@ from legal_checker.modules.compliance.numeric_rules import (
     NumericInputError,
     evaluate_numeric_for_criterion,
 )
+from legal_checker.modules.compliance.review_scope import WORDED_BREACHES
 from legal_checker.modules.compliance.reviewed_observations import (
     BackendReview,
     build_verified_observation,
 )
 from legal_checker.modules.compliance.verification import CriterionVerification
+from legal_checker.modules.documents.payment_schedule import lawful_certificate_spans
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
 from legal_checker.shared.contracts.common import Context
 from legal_checker.shared.contracts.document_intelligence import ContractProfile, Evidence
@@ -46,8 +51,10 @@ from legal_checker.shared.contracts.reasoning import Observation, ReasoningReque
 from legal_checker.shared.llm import orchestration
 from legal_checker.shared.llm.types import LlmClient, LlmClientError
 
-PROMPT_VERSION = "C07_SEMANTIC_V23"
+PROMPT_VERSION = "C07_SEMANTIC_V26"
 SCHEMA_VERSION = "C07_PROPOSAL_V2"
+# Starts the part of an unresolved answer that the report shows (reports/wording.py, explain.ts).
+OPEN_POINTS = "Cần làm rõ:"
 # An unfilled template blank ("là: [...] m2", "……", "….", "....", "___") is not contract
 # content: a decisive finding never rests on a quote that contains one. A standalone 3-dot
 # ellipsis ("..." or "…") used for Vietnamese enumeration is not treated as a blank field.
@@ -66,6 +73,7 @@ _SINGLE_REPAIRABLE_ERRORS = frozenset(
         "QUOTE_OFFSET_MISMATCH",
         "MISSING_SUPPORTING_EVIDENCE",
         "ADVERSE_EVIDENCE_NOT_SUPPORTED",
+        "TEMPLATE_PLACEHOLDER",
         "INVALID_SCHEMA",
         "INVALID_JSON",
         "OUTPUT_TRUNCATED",
@@ -95,8 +103,22 @@ QUY TẮC TRÍCH DẪN & ID:
 - Không đòi biên bản/chữ ký thực hiện nghĩa vụ ngoài; áp dụng ưu tiên interpretation_notes.
 - Source ORDERED_QUOTE_LINES_V1 nằm trong [quote_id, text] của quote_catalog.
 
-PHÂN LOẠI 4 NHÃN (ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
-1. VIOLATED (missing_conditions=[]): trái điều cấm/nghĩa vụ bắt buộc: (a) ngừng
+PHẠM VI TIÊU CHÍ (quyết định TRƯỚC khi phân loại, áp dụng cho cả 4 nhãn):
+- Câu hỏi duy nhất: các đoạn được cấp có làm đúng mệnh đề noi_dung của criterion (đọc cùng
+  interpretation_notes) không. Vấn đề ngoài mệnh đề đó không đổi nhãn, dù có thật và trái luật:
+  tiêu chí khác sẽ xét.
+- Mệnh đề HẸP (đòi một nội dung, một mức hay một thủ tục cụ thể): chỉ xét đúng nội dung đó. Hợp
+  đồng đã ghi đạt thì SATISFIED, kể cả khi cùng đoạn hoặc tín hiệu rủi ro nêu vi phạm khác.
+- Mệnh đề RỘNG (cấm loại trừ trách nhiệm, chế tài bất lợi, mất cân bằng quyền và nghĩa vụ, đơn
+  phương thay đổi; nội dung quyền, nghĩa vụ theo Mẫu 01; tính hợp pháp chung): điều khoản ở bất
+  kỳ mục nào có đúng hành vi mệnh đề nêu đều thuộc phạm vi.
+- document_risk_signals là gợi ý do máy quét, có thể sai hoặc thuộc tiêu chí khác: chỉ dùng để
+  tìm đoạn cần đọc. Tín hiệu không có đoạn tương ứng trong trích dẫn thì bỏ qua, không phải lý
+  do để trả UNKNOWN.
+
+PHÂN LOẠI 4 NHÃN (trong phạm vi trên; ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
+1. VIOLATED (missing_conditions=[]): đoạn trích trái chính mệnh đề. Các dạng thường gặp, chỉ
+   tính cho tiêu chí mà dạng đó thuộc phạm vi: (a) ngừng
    điện/nước/tiện ích khi chậm tiền/vi phạm nội quy (lưu ý: nếu chỉ chép nguyên văn quyền
    yêu cầu ngừng dịch vụ theo đúng Điều 5.1(d) Mẫu 01 NĐ 02/2022 ở hợp đồng thuộc phạm vi
    NĐ 02/2022 thì không tự kết luận VIOLATED riêng vì câu chữ mẫu đó), hoặc ép đóng trước
@@ -114,7 +136,8 @@ PHÂN LOẠI 4 NHÃN (ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
    trích liên quan chứa điều khoản trái luật bắt buộc (như thu 100%/5% cuối trước GCN khi
    tự làm thủ tục, bảo hành dưới 60 tháng, miễn trừ lỗi Bên Bán) thì PHẢI trả VIOLATED.
 2. MISSING (điền missing_conditions): toàn bộ điều khoản bắt buộc bị thiếu ở cả thân lẫn
-   phụ lục và rule MISSING + xác nhận absence/coverage bật.
+   phụ lục và rule MISSING + xác nhận absence/coverage bật. Hợp đồng đã quy định cho một số
+   trường hợp thì không phải MISSING: trả UNKNOWN và nêu trường hợp còn thiếu.
 3. UNKNOWN (điền missing_conditions): PHẢI trả UNKNOWN (không đánh SATISFIED) nếu:
    (a) Thông số lõi của chính tiêu chí (ngày hiệu lực, kỳ hạn quỹ bảo trì, tiến độ xây dựng,
        % phạt/chênh diện tích, ngày chậm giao/gia hạn, ngân hàng lãi suất, diện tích riêng)
@@ -122,18 +145,33 @@ PHÂN LOẠI 4 NHÃN (ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
        Lưu ý: unfilled_placeholders_in_selected_chunks chỉ là gợi ý tham khảo — nếu ô trống
        nằm ở khoản/ý khác trong cùng đoạn không phải thông số lõi của tiêu chí đang xét thì
        KHÔNG hạ SATISFIED thành UNKNOWN;
-   (b) Tài liệu/Phụ lục/Bản vẽ/Bản mô tả vật liệu được dẫn chiếu bị unattached/trống;
+   (b) Tiêu chí đòi phải kèm theo, hoặc xét chính nội dung của, Tài liệu/Phụ lục/Bản vẽ/Bản mô
+       tả vật liệu/bản sao giấy tờ mà tài liệu đó bị unattached hoặc chỉ có tiêu đề: câu "kèm
+       theo hợp đồng này" chưa chứng minh tài liệu đã được kèm;
    (c) conflicting_c02_facts hoặc cross_clause_consistency_signals có mâu thuẫn dữ kiện
        chưa xử lý trong phạm vi tiêu chí (2 giá bán, hoàn thành sau bàn giao, 2 tỉnh/dự án);
    (d) Nội dung câu chữ thực sự mập mờ, chưa đủ căn cứ khẳng định có hay không có ngoại lệ
        hợp pháp sau khi đã đọc toàn bộ đoạn liên quan (không dùng UNKNOWN thay cho VIOLATED
        khi điều khoản đã thể hiện rõ miễn trừ rộng, chế tài bất cân xứng hay thu 100% trước GCN).
+   KHÔNG phải lý do để trả UNKNOWN:
+   - Hợp đồng chưa ký, chưa nghiệm thu, chưa bàn giao, chưa thu tiền, chưa phát sinh khiếm khuyết
+     hay tranh chấp, hoặc chưa kiểm chứng được giấy tờ, hồ sơ, tài khoản ngoài thực tế: đây là
+     bản dự thảo, chỉ xét hợp đồng có ghi/cam kết đúng mệnh đề của tiêu chí hay không. Câu chung
+     của decision_rules nhắc tới chữ ký, chứng từ, biên bản là để kiểm tra việc thực hiện; chỉ
+     đòi khi chính noi_dung của criterion nêu yếu tố đó.
+   - Ô trống, tín hiệu rủi ro hay mâu thuẫn thuộc điều khoản/tiêu chí khác: chỉ tính khi nó trái
+     hoặc làm trống chính mệnh đề đang xét; nếu không liên quan thì bỏ qua và không nhắc tới.
+   - Thiếu chi tiết mà tiêu chí không đòi: chỉ xét đúng điều noi_dung của criterion yêu cầu.
+   - "Chưa chắc đã đọc hết hợp đồng": khi backend_verification.whole_contract_read=true thì toàn
+     văn đã được rà; tiêu chí điều cấm có prohibited_clause_found=false mà các đoạn trích cũng
+     không chứa điều cấm thì trả SATISFIED.
+   Khi trả UNKNOWN, missing_conditions là câu ngắn cho người đọc: nói thẳng phần nào của hợp
+   đồng còn trống, thiếu hoặc mâu thuẫn, không dùng tên trường dữ liệu.
 4. SATISFIED (missing_conditions=[]): điều khoản đã có, đủ thông số, nhất quán và hợp pháp.
    KHÔNG được vội đánh SATISFIED chỉ vì hợp đồng có tiêu đề quyền/nghĩa vụ, có câu dẫn
-   chiếu luật chung hoặc có điều khoản hợp pháp ở đoạn khác nếu document_risk_signals,
-   cross_clause_consistency_signals (như PAYMENT_SCHEDULE_CAP_EXCEEDED,
-   PAYMENT_GCN_CONFLICT, PRE_GCN_FULL_PAYMENT_CONDITION) hay văn bản chứa điều khoản vi
-   phạm/miễn trừ rộng/bất cân xứng nêu ở mục 1.
+   chiếu luật chung hoặc có điều khoản hợp pháp ở đoạn khác nếu cross_clause_consistency_signals
+   (như PAYMENT_SCHEDULE_CAP_EXCEEDED, PAYMENT_GCN_CONFLICT, PRE_GCN_FULL_PAYMENT_CONDITION) hay
+   đoạn trích cho thấy điều khoản trái chính mệnh đề của tiêu chí.
    Với DRAFT_REVIEW (CONTRACT_CONTENT), chỉ đánh giá nội dung điều khoản đang xét: dấu dự
    thảo, thiếu chữ ký/con dấu hay ô trống ở trường điền khác KHÔNG hạ thành UNKNOWN/MISSING.
    Với tiêu chí quy tắc mặc định (DOI_CHIEU_CO_DIEU_KIEN, không phải NOI_DUNG_BAT_BUOC):
@@ -141,7 +179,15 @@ PHÂN LOẠI 4 NHÃN (ƯU TIÊN VIOLATED > MISSING > UNKNOWN > SATISFIED):
    miễn trừ trách nhiệm hay chế tài bất lợi trái luật; nếu hợp đồng không tước quyền/không
    trái luật mặc định và không bỏ trống/mâu thuẫn thông số lõi liên quan thì trả SATISFIED.
    Khi document_fact_sheet đã có chỉ số trích xuất xác định từ PDF (như cỡ chữ, độ tương
-   phản chữ/nền), hãy đối chiếu trực tiếp các chỉ số đó thay vì coi là thiếu thông tin hình thức.
+   phản chữ/nền), hãy đối chiếu trực tiếp các chỉ số đó thay vì coi là thiếu thông tin hình thức,
+   và trích một dòng bất kỳ không có ô trống của hợp đồng làm mẫu.
+
+GỢI Ý SỬA (chỉ khi proposed_finding là VIOLATED): kết thúc giai_thich bằng đúng MỘT câu bắt đầu
+bằng "Gợi ý sửa:" (tối đa 220 ký tự, không tính vào giới hạn 320 ký tự ở trên), viết cho người
+không chuyên luật: nêu sửa ở điều/khoản nào của hợp đồng (theo đoạn đã trích) và sửa thành nội
+dung gì để hết trái quy định. Chỉ dựa trên criterion, rule và đoạn trích được cấp; không thêm
+con số, ngưỡng, tên văn bản hay căn cứ pháp lý không có trong dữ liệu; không dùng mã tín hiệu,
+tên trường dữ liệu hay quote_id. Không viết câu này khi SATISFIED, UNKNOWN hoặc MISSING.
 """
 
 
@@ -442,6 +488,7 @@ def _compact_source_view(payload, selected):
         compact["backend_verification"] = {
             k: v
             for k, v in {
+                **_read_result(bv, compact.get("criterion")),
                 "local_applicability": bv.get("local_applicability"),
                 "facts_verified": bv.get("facts_verified"),
                 "facts": {
@@ -479,6 +526,19 @@ def _compact_source_view(payload, selected):
     compact["quote_catalog"] = groups
     compact["source_text_representation"] = "ORDERED_QUOTE_LINES_V1"
     return compact
+
+
+def _read_result(verification: dict[str, Any], criterion: Any) -> dict[str, bool]:
+    """What the full reading of the contract found, so the model does not doubt the coverage."""
+    gates = verification.get("gates") or {}
+    if not gates.get("coverage_complete"):
+        return {}
+    found = {"whole_contract_read": True}
+    if (criterion or {}).get("loai_kiem_tra") == "PROHIBITED_CLAUSE" and gates.get(
+        "absence_verified"
+    ):
+        found["prohibited_clause_found"] = False
+    return found
 
 
 def _package(
@@ -805,6 +865,12 @@ def _repair_instructions(error_code: str, package: dict[str, Any]) -> str:
             " đoạn; nếu có ngoại lệ hợp pháp hoặc chưa đủ căn cứ vi phạm thì đổi"
             " proposed_finding sang SATISFIED hoặc UNKNOWN."
         )
+    if error_code == "TEMPLATE_PLACEHOLDER":
+        adverse_hint = (
+            " Với TEMPLATE_PLACEHOLDER: SATISFIED đã trích một dòng còn ô trống. Nếu ô trống đó"
+            " không phải thông số của tiêu chí thì trích dòng khác đã điền đủ (kể cả ở phụ lục);"
+            " nếu chính thông số của tiêu chí còn trống ở cả thân lẫn phụ lục thì trả UNKNOWN."
+        )
     return (
         INSTRUCTIONS
         + f"\nBackend từ chối response trước với mã lỗi: {error_code}. "
@@ -815,6 +881,42 @@ def _repair_instructions(error_code: str, package: dict[str, Any]) -> str:
         "hoặc đặt quote_id=null kèm trich_dan nguyên văn. "
         "SATISFIED/VIOLATED phải có bằng chứng hỗ trợ, nếu không trả UNKNOWN."
     )
+
+
+# Place of the error code in the tuple _evaluate_single_attempt returns.
+_ATTEMPT_ERROR = 5
+
+
+def _round_finding(done) -> str | None:
+    """What one checked answer concludes; None when no readable answer came back."""
+    last = done[1] or done[0]
+    if last[0] is None:
+        return None
+    return "UNKNOWN" if last[_ATTEMPT_ERROR] else last[0].proposed_finding
+
+
+def _leading(rounds):
+    """The first round with the most frequent finding, and how many rounds share it."""
+    findings = [_round_finding(done) for _, done in rounds]
+    counts = Counter(f for f in findings if f)
+    if not counts:
+        return rounds[0], 0
+    finding, count = counts.most_common(1)[0]
+    return rounds[findings.index(finding)], count
+
+
+def _settled(rounds):
+    """The round to keep when no finding reached a majority."""
+    findings = [_round_finding(done) for _, done in rounds]
+    given = [f for f in findings if f]
+    if len(set(given)) < 2:
+        return _leading(rounds)[0]
+    if "UNKNOWN" in given:
+        return rounds[findings.index("UNKNOWN")]
+    response, done = rounds[findings.index(given[0])]
+    last = done[1] or done[0]
+    message = "Các lần hỏi AI cho kết quả khác nhau nên chưa kết luận."
+    return response, ((None, None, None, *last[3:5], "MODEL_DISAGREEMENT", message, False), None)
 
 
 def _evaluate_single_attempt(
@@ -833,7 +935,9 @@ def _evaluate_single_attempt(
     verify_adverse_evidence: bool = False,
     native_numeric: bool = False,
     replay=None,
+    form_check=None,
 ):
+    """``form_check(evidence)`` says whether the quotes are the State form's own sentences."""
     local_proposal = None
     local_obs = None
     local_adverse = None
@@ -879,6 +983,8 @@ def _evaluate_single_attempt(
             if local_proposal.tieu_chi_id != criterion_id:
                 raise ProposalValidationError("FOREIGN_CRITERION")
             local_obs = _proposal_observation(local_proposal, selected, request, local_model)
+            if repair_error == "TEMPLATE_PLACEHOLDER":
+                local_obs = _without_blank_quotes(local_proposal, local_obs)
             # An unfilled template blank never proves SATISFIED; never suppress a real VIOLATED
             # clause that happens to sit beside a template blank in a draft contract.
             if (
@@ -894,6 +1000,9 @@ def _evaluate_single_attempt(
             ):
                 if replay is not None or client is None:
                     raise ProposalValidationError("ADVERSE_RECHECK_REQUIRED")
+                form = form_check(local_obs.evidence) if form_check else None
+                if form is not None and not form.filled:
+                    raise ProposalValidationError(state_form.ERROR)
                 from legal_checker.modules.compliance.adverse_evidence import (
                     check_adverse_evidence,
                 )
@@ -905,6 +1014,11 @@ def _evaluate_single_attempt(
                         local_obs,
                         package,
                         selected_chunks=selected,
+                        form_sentences=(
+                            state_form.kept_sentences(local_obs.evidence, selected, form_check)
+                            if form_check
+                            else None
+                        ),
                     )
                 except LlmClientError as exc:
                     raise ProposalValidationError(exc.code) from exc
@@ -917,6 +1031,15 @@ def _evaluate_single_attempt(
                         error="ADVERSE_EVIDENCE_NOT_SUPPORTED",
                     )
                     raise ProposalValidationError("ADVERSE_EVIDENCE_NOT_SUPPORTED")
+                if form_check and state_form.rests_on_form(
+                    local_adverse["decisive_text"],
+                    local_adverse["faulty_filled_value"],
+                    local_obs.evidence,
+                    selected,
+                    form_check,
+                    package["criterion"].get("noi_dung"),
+                ):
+                    raise ProposalValidationError(state_form.ERROR)
                 orchestration.outcome("adverse_recheck", completed_work_units=1)
                 orchestration.decision("adverse_recheck", criterion_id, "ACCEPTED")
             local_obs.prompt_version = (
@@ -934,9 +1057,12 @@ def _evaluate_single_attempt(
                     local_proposal.missing_conditions
                 )
         except ProposalValidationError as exc:
-            validation_failed = True
             local_err = exc.code
-            local_msg = f"Evidence trong phản hồi AI không hợp lệ: {exc.code}."
+            if exc.code == state_form.ERROR:
+                local_msg = state_form.MESSAGE
+            else:
+                validation_failed = True
+                local_msg = f"Evidence trong phản hồi AI không hợp lệ: {exc.code}."
     return (
         local_proposal,
         local_obs,
@@ -947,6 +1073,31 @@ def _evaluate_single_attempt(
         local_msg,
         validation_failed,
     )
+
+
+def _without_blank_quotes(proposal, observation):
+    """Keep the filled quotes of an answer that still cites a blank after being told about it.
+
+    The model was asked whether the blank is the criterion's own value. Answering SATISFIED again
+    means the value is written elsewhere (often in the appendix), so that quote must be there.
+    """
+    if proposal.proposed_finding != "SATISFIED":
+        return observation
+    filled = [e for e in observation.evidence if not PLACEHOLDER.search(e.trich_dan)]
+    return observation.model_copy(update={"evidence": filled}) if filled else observation
+
+
+def _open_points(proposal) -> str:
+    """What an unresolved answer still needs, kept apart from the model's longer reasoning."""
+    if proposal.proposed_finding != "UNKNOWN":
+        return ""
+    points = [
+        " ".join(p.replace(";", ",").split()).rstrip(".,") for p in proposal.missing_conditions
+    ]
+    # The label already says it; "Cần làm rõ: Cần làm rõ ..." reads twice.
+    points = [re.sub(r"^(?:cần\s+)?làm rõ:?\s+", "", p, flags=re.I) for p in points]
+    points = [p[0].upper() + p[1:] for p in dict.fromkeys(points) if p]
+    return f"; {OPEN_POINTS} {'. '.join(points)}." if points else ""
 
 
 def _proposal_observation(proposal, selected, request, model_version):
@@ -1045,7 +1196,7 @@ def _proposal_observation(proposal, selected, request, model_version):
     return Observation(
         tieu_chi_id=proposal.tieu_chi_id,
         proposed_finding=proposal.proposed_finding,
-        giai_thich=proposal.giai_thich,
+        giai_thich=proposal.giai_thich + _open_points(proposal),
         evidence=evidence,
         external_evidence=external,
         model_version=model_version,
@@ -1080,7 +1231,22 @@ def _format_numeric_natural_fallback(
     return numeric_explanation(numeric, fields, "SATISFIED" if holds else "VIOLATED")
 
 
-def _numeric_proposal(package, selected, verification):
+def _numeric_quotes(profile, selected, verification):
+    """The exact wording the numbers were read from, when step 2 recorded it."""
+    source = verification.facts.get("numeric_fact_source")
+    if profile is None or not source:
+        return []
+    ids = [i for fact in profile.facts if fact.ten_truong == source for i in fact.evidence_ids]
+    return [
+        {"doan_id": e.doan_id, "trich_dan": e.trich_dan, "ky_tu_bat_dau": e.ky_tu_bat_dau}
+        for e in profile.evidence
+        if e.bang_chung_id in ids
+        and e.doan_id in selected
+        and selected[e.doan_id].noi_dung[e.ky_tu_bat_dau : e.ky_tu_ket_thuc] == e.trich_dan
+    ]
+
+
+def _numeric_proposal(package, selected, verification, profile=None):
     """A supported numeric predicate is backend arithmetic, not model arithmetic."""
     if not (
         verification
@@ -1095,11 +1261,32 @@ def _numeric_proposal(package, selected, verification):
     # signals already report an unresolved conflict on this criterion.
     if package.get("conflicting_c02_facts"):
         return None
+    # These two report more money due, or the same schedule: neither can undo a share that is
+    # already over its limit, nor change the upkeep share or the warranty months.
+    harmless = {"DOCUMENT_PRECEDENCE_RULE"}
+    if verification.facts.get("numeric_fact_source"):
+        harmless |= {"PAYMENT_SCHEDULE_CAP_EXCEEDED", "PRE_GCN_FULL_PAYMENT_CONDITION"}
     if any(
-        isinstance(sig, dict) and sig.get("type") != "DOCUMENT_PRECEDENCE_RULE"
+        isinstance(sig, dict) and sig.get("type") not in harmless
         for sig in (package.get("cross_clause_consistency_signals") or ())
     ):
         return None
+    criterion_id = package["criterion"]["tieu_chi_id"]
+    if criterion_id in WORDED_BREACHES and verification.facts.get("numeric_fact_source"):
+        quotes = _numeric_quotes(profile, selected, verification)
+        if not quotes or package["decision_rules"]["VIOLATED"].get("issues"):
+            return None
+        return SemanticProposal(
+            tieu_chi_id=criterion_id,
+            proposed_finding="VIOLATED",
+            giai_thich=WORDED_BREACHES[criterion_id],
+            checked_conditions=["The quoted sentence states the breach; read by backend"],
+            missing_conditions=[],
+            verification_requirements=[],
+            candidate_facts=[],
+            evidence=quotes,
+            external_evidence_ids=[],
+        )
     rule = package["decision_rules"]["SATISFIED"]
     numeric = rule["conditions"].get("numeric_rule")
     if numeric is None or rule.get("issues"):
@@ -1129,6 +1316,9 @@ def _numeric_proposal(package, selected, verification):
             "submission_elapsed_days",
             "numeric_target",
             "numeric_scope",
+            "numeric_fact_source",
+            "before_handover",
+            "foreign_seller_art10_4",
         }
     }
     fallback_text = _format_numeric_natural_fallback(numeric, fields, holds)
@@ -1140,7 +1330,8 @@ def _numeric_proposal(package, selected, verification):
         missing_conditions=[],
         verification_requirements=[],
         candidate_facts=[],
-        evidence=[
+        evidence=_numeric_quotes(profile, selected, verification)
+        or [
             {"doan_id": c.doan_id, "trich_dan": c.noi_dung, "ky_tu_bat_dau": 0}
             for c in selected.values()
         ],
@@ -1220,7 +1411,7 @@ class LLMObservationProvider:
         compact_source_view: bool = False,
         document_risk_signals: dict[str, list[dict[str, Any]]] | None = None,
         max_parallel_calls: int = 1,
-        agreement_calls: int = 1,
+        votes: int = 1,
         call_unconcludable: bool = True,
     ):
         if type(max_calls) is not int or max_calls < 0:
@@ -1250,10 +1441,10 @@ class LLMObservationProvider:
         if type(max_parallel_calls) is not int or max_parallel_calls < 1:
             raise ValueError("max_parallel_calls must be a positive integer")
         self.max_parallel_calls = max_parallel_calls
-        # Repeated asks of a decisive answer; any disagreement leaves the criterion UNKNOWN.
-        if type(agreement_calls) is not int or agreement_calls < 1:
-            raise ValueError("agreement_calls must be a positive integer")
-        self.agreement_calls = agreement_calls
+        # Ask each criterion up to this many times and keep the finding most answers reach.
+        if type(votes) is not int or votes < 1 or votes % 2 == 0:
+            raise ValueError("votes must be a positive odd integer")
+        self.votes = votes
         # False: no call for a criterion whose answer could only be a reviewer hint, because
         # neither a review, an attestation nor the automatic review could accept it.
         self.call_unconcludable = call_unconcludable
@@ -1287,6 +1478,8 @@ class LLMObservationProvider:
             profile = ContractProfile.model_validate(profile.model_dump())
             if profile.hop_dong_id != request.payload.hop_dong_id:
                 raise ValueError("Profile belongs to a different contract")
+        signing_date = profile.profile.ngay_giao_ket if profile is not None else None
+        lawful_spans = lawful_certificate_spans(request.payload.chunks)
         owners = {
             criterion["tieu_chi_id"]: requirement
             for requirement in request.payload.requirements
@@ -1376,26 +1569,10 @@ class LLMObservationProvider:
                 schema_version=SCHEMA_VERSION,
             )
 
-        def parse(response):
-            if len(response.content) > 100000:
-                raise ProposalValidationError("RESPONSE_LIMIT")
-            return SemanticProposal.model_validate(parse_json_object(response.content))
-
-        def ask_again(package, selected, finding, active_client=None):
-            """Repeat a decisive question; returns the first differing answer, else None."""
-            for _ in range(self.agreement_calls - 1):
-                try:
-                    again = parse(ask(package, selected, active_client)).proposed_finding
-                except (LlmClientError, ValidationError, ValueError):
-                    return "lỗi"
-                if again != finding:
-                    return again
-            return None
-
         analyses = []
         calls = 0
         prefetched = {}
-        agreement = {}
+        attempts = {}
         repair_attempted = set()
         native_numeric = {}
 
@@ -1471,7 +1648,9 @@ class LLMObservationProvider:
                 compact_source_view=self.compact_source_view,
                 risk_signals=self.document_risk_signals.get(criterion_id),
             )
-            proposal = _numeric_proposal(package, selected, verifications.get(criterion_id))
+            proposal = _numeric_proposal(
+                package, selected, verifications.get(criterion_id), profile
+            )
             if proposal is not None:
                 native_numeric[criterion_id] = proposal
             elif (
@@ -1619,38 +1798,80 @@ class LLMObservationProvider:
                 pending = pending[: max(0, self.max_calls - len(native_numeric))]
                 budgeted = {item[0] for item in pending}
 
-            def fetch(item):
+            # A repair costs one more analysis. Near the budget the loop decides them in order.
+            repair_early = (
+                self.repair_invalid_batches
+                and 2 * len(pending) + len(native_numeric) <= self.max_calls
+            )
+
+            def follow_up(item, response):
+                """Check, repair and recheck one answer, as the loop below would do in turn."""
                 criterion_id, package, selected, active_client, _ = item
+                evaluate = partial(
+                    _evaluate_single_attempt,
+                    client=active_client,
+                    adverse_client=self.escalation_client or active_client,
+                    request=request,
+                    criterion_id=criterion_id,
+                    package=package,
+                    selected=selected,
+                    proposal_schema=_proposal_schema(package, selected),
+                    default_model="UNAVAILABLE_PROVIDER_MODEL",
+                    verify_adverse_evidence=self.verify_adverse_evidence,
+                    form_check=partial(
+                        state_form.form_wording,
+                        chunks=selected,
+                        knowledge=knowledge,
+                        signing_date=signing_date,
+                        neutral=lawful_spans,
+                    ),
+                )
+                first = evaluate(prefetched_response=response)
+                error = first[_ATTEMPT_ERROR]
+                if not repair_early or error not in _SINGLE_REPAIRABLE_ERRORS:
+                    return first, None
+                return first, evaluate(repair_error=error, repair_attempted=True)
+
+            # A recorded run keeps its decisions in the order of the loop, one answer each.
+            tracked = orchestration.active()
+            votes = self.votes if not tracked else 1
+            if votes * len(pending) + len(native_numeric) > self.max_calls:
+                votes = 1
+
+            def answer(item):
+                _, package, selected, active_client, _ = item
                 try:
                     response = ask(package, selected, active_client)
                 except LlmClientError as exc:
-                    return criterion_id, exc, False, None
-                try:
-                    finding = parse(response).proposed_finding
-                except (ValidationError, ValueError):
-                    return criterion_id, response, False, None
-                if finding == "UNKNOWN" or self.agreement_calls < 2:
-                    return criterion_id, response, False, None
-                return (
-                    criterion_id,
-                    response,
-                    True,
-                    ask_again(package, selected, finding, active_client),
-                )
+                    response = exc
+                return response, (None, None) if tracked else follow_up(item, response)
+
+            def work(item):
+                """The finding most answers reach; equal evidence can still be read two ways."""
+                rounds = []
+                while len(rounds) < votes:
+                    rounds.append(answer(item))
+                    if votes == 1:
+                        break
+                    winner, count = _leading(rounds)
+                    if count > votes // 2:
+                        return winner
+                return rounds[0] if votes == 1 else _settled(rounds)
 
             has_ollama_swap = (
                 any(item[4] for item in pending)
                 and getattr(getattr(self.client, "settings", None), "provider", None)
                 == "OLLAMA_LOCAL"
             )
-            if pending and self.max_parallel_calls > 1 and not has_ollama_swap:
+            if pending and (self.max_parallel_calls > 1 or votes > 1) and not has_ollama_swap:
                 with ThreadPoolExecutor(
                     max_workers=min(self.max_parallel_calls, len(pending))
                 ) as pool:
-                    for criterion_id, response, checked, differs in pool.map(fetch, pending):
-                        prefetched[criterion_id] = response
-                        if checked:
-                            agreement[criterion_id] = differs
+                    for item, (response, done) in zip(
+                        pending, pool.map(work, pending), strict=True
+                    ):
+                        prefetched[item[0]] = response
+                        attempts[item[0]] = done
         unloaded_for_escalation = False
         try:
             for criterion_id, requirement in ordered_owners.items():
@@ -1718,10 +1939,16 @@ class LLMObservationProvider:
                 elif criterion_id in native_numeric:
                     proposal = native_numeric[criterion_id]
                     model = "BACKEND_NUMERIC_V1"
-                    if active_client is not None and (
-                        calls < self.max_calls or orchestration.workload_enabled()
+                    verification_item = verifications.get(criterion_id)
+                    # Shares read from the contract already carry a full plain sentence.
+                    worded = verification_item and verification_item.facts.get(
+                        "numeric_fact_source"
+                    )
+                    if (
+                        active_client is not None
+                        and not worded
+                        and (calls < self.max_calls or orchestration.workload_enabled())
                     ):
-                        verification_item = verifications.get(criterion_id)
                         num_rule = (
                             package["decision_rules"]["SATISFIED"]["conditions"].get(
                                 "numeric_rule", {}
@@ -1827,6 +2054,14 @@ class LLMObservationProvider:
                     )
                     model = "UNAVAILABLE_PROVIDER_MODEL"
                     proposal_schema = _proposal_schema(package, selected)
+                    early, early_repair = attempts.get(criterion_id, (None, None))
+                    form_check = partial(
+                        state_form.form_wording,
+                        chunks=selected,
+                        knowledge=knowledge,
+                        signing_date=signing_date,
+                        neutral=lawful_spans,
+                    )
                     (
                         proposal,
                         proposed_observation,
@@ -1836,7 +2071,7 @@ class LLMObservationProvider:
                         error,
                         message,
                         validation_failed,
-                    ) = _evaluate_single_attempt(
+                    ) = early or _evaluate_single_attempt(
                         client=active_client,
                         adverse_client=self.escalation_client or active_client,
                         request=request,
@@ -1850,6 +2085,7 @@ class LLMObservationProvider:
                         verify_adverse_evidence=self.verify_adverse_evidence,
                         native_numeric=criterion_id in native_numeric,
                         replay=replay,
+                        form_check=form_check,
                     )
                     if (
                         self.repair_invalid_batches
@@ -1876,10 +2112,11 @@ class LLMObservationProvider:
                                     verify_adverse_evidence=self.verify_adverse_evidence,
                                     native_numeric=criterion_id in native_numeric,
                                     replay=replay,
+                                    form_check=form_check,
                                 )
                         else:
                             calls += 1
-                            repaired = _evaluate_single_attempt(
+                            repaired = early_repair or _evaluate_single_attempt(
                                 client=active_client,
                                 adverse_client=self.escalation_client or active_client,
                                 request=request,
@@ -1893,6 +2130,7 @@ class LLMObservationProvider:
                                 verify_adverse_evidence=self.verify_adverse_evidence,
                                 native_numeric=criterion_id in native_numeric,
                                 replay=replay,
+                                form_check=form_check,
                             )
                         (
                             proposal,
@@ -1906,29 +2144,6 @@ class LLMObservationProvider:
                         ) = repaired
                     if validation_failed:
                         orchestration.outcome("semantic", EVIDENCE_VALIDATION_FAILED=1)
-                    # A decisive answer counts only if every repeated answer gives the same finding.
-                    if (
-                        proposal is not None
-                        and error is None
-                        and proposal.proposed_finding != "UNKNOWN"
-                        and self.agreement_calls > 1
-                    ):
-                        differs = (
-                            agreement[criterion_id]
-                            if criterion_id in agreement
-                            else ask_again(
-                                package, selected, proposal.proposed_finding, active_client
-                            )
-                        )
-                        if differs is not None:
-                            first = proposal.proposed_finding
-                            error, message = (
-                                "MODEL_DISAGREEMENT",
-                                f"Hai lần hỏi AI cho kết quả khác nhau ({first} và {differs}) "
-                                "nên chưa kết luận.",
-                            )
-                            proposal = None
-                            proposed_observation = None
                 if proposal is not None and proposed_observation is None and error is None:
                     try:
                         if proposal.tieu_chi_id != criterion_id:

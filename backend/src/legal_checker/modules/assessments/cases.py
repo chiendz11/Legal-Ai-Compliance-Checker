@@ -6,9 +6,12 @@ Authorization happens before these calls; `tenant_id` scopes every read and writ
 
 import uuid
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
+
+from psycopg.types.json import Jsonb
 
 from legal_checker.core.postgres import connect_postgres
 from legal_checker.core.security import Actor
@@ -22,7 +25,7 @@ from legal_checker.shared.contracts.common import DeploymentPin
 _CASE_QUERY = """
 SELECT c.ca_id, c.hop_dong_id, c.ngay_danh_gia, c.moc_ap_dung, c.loai_moc_ap_dung,
        c.phien_ban_id, c.rule_version, c.legal_knowledge_version, c.tenant_id, c.created_by,
-       c.review_mode, c.document_set_complete,
+       c.review_mode, c.document_set_complete, c.declared_facts,
        coalesce(h.ten_tai_lieu, c.hop_dong_id) AS ten_tai_lieu,
        t.tep_id, t.url_nguon, t.object_uri, t.mime_type, t.sha256,
        r.run_id AS latest_run_id, r.status AS latest_run_status, r.created_at AS latest_run_at,
@@ -119,6 +122,65 @@ class CaseFilter:
     viewer: Viewer | None = None
 
 
+# What the reader must look at in a report, from stored rows only (nothing is re-assessed). One
+# point is one requirement: not met, or carrying a compliance risk through one of its criteria.
+# Risks without a known criterion and citation risks count one each. The report page counts the
+# same way (frontend/src/features/reports/attention.ts), after the lawyer's edits of a published
+# report are applied (modules/reports/reviewed.py); keep them in step.
+_ATTENTION_QUERY = """
+WITH report AS MATERIALIZED (  -- unpack each stored report (about 2 MB) once
+    SELECT v.bao_cao_id, v.report_json -> 'report_json' AS body,
+           v.report_json #> '{report_json,audit,review,effective}' AS edits
+    FROM runtime.report_versions v WHERE v.bao_cao_id = ANY(%(ids)s)
+), part AS MATERIALIZED (
+    SELECT bao_cao_id, edits,
+           jsonb_path_query_array(body, '$.compliance.requirement_results[*]
+               ? (@.status == "NON_COMPLIANT" || @.status == "PARTIAL").yeu_cau_ca_id') AS unmet,
+           CASE WHEN edits ? 'ket_qua_tuan_thu'
+                THEN body #> '{compliance,requirement_results}' ELSE '[]'::jsonb END AS results,
+           body #> '{risks,compliance}' AS risks,
+           (SELECT count(*) FROM jsonb_array_elements(body #> '{risks,citation}') AS k(row)
+            WHERE coalesce(edits #>> ARRAY['phat_hien_vien_dan',
+                                           k.row #>> '{source,citation_finding_id}', 'status'],
+                           'INVALID') IN ('INVALID', 'STALE')) AS citation_risks,
+           CASE WHEN jsonb_array_length(body #> '{risks,compliance}') > 0
+                THEN body #> '{compliance,criterion_results}' ELSE '[]'::jsonb END AS criteria
+    FROM report
+), concluded AS (  -- requirements whose status a lawyer set
+    SELECT p.bao_cao_id, r.row ->> 'yeu_cau_ca_id' AS requirement,
+           p.edits #>> ARRAY['ket_qua_tuan_thu', r.row ->> 'tuan_thu_id', 'status']
+               IN ('NON_COMPLIANT', 'PARTIAL') AS unmet
+    FROM part p CROSS JOIN LATERAL jsonb_array_elements(p.results) AS r(row)
+    WHERE p.edits #>> ARRAY['ket_qua_tuan_thu', r.row ->> 'tuan_thu_id', 'status'] IS NOT NULL
+), risk AS (
+    SELECT p.bao_cao_id, c.row ->> 'yeu_cau_ca_id' AS requirement
+    FROM part p
+    CROSS JOIN LATERAL jsonb_array_elements(p.risks) AS k(row)
+    LEFT JOIN LATERAL jsonb_array_elements(p.criteria) AS c(row)
+        ON c.row ->> 'ket_qua_id' = k.row #>> '{source,ket_qua_tieu_chi_id}'
+    WHERE coalesce(p.edits #>> ARRAY['ket_qua_tieu_chi',
+                                     k.row #>> '{source,ket_qua_tieu_chi_id}', 'finding'],
+                   'VIOLATED') IN ('VIOLATED', 'MISSING')
+)
+SELECT p.bao_cao_id,
+       (SELECT count(*) FROM (
+            SELECT jsonb_array_elements_text(p.unmet) AS requirement
+            UNION
+            SELECT requirement FROM risk r
+            WHERE r.bao_cao_id = p.bao_cao_id AND requirement IS NOT NULL
+            UNION
+            SELECT requirement FROM concluded d WHERE d.bao_cao_id = p.bao_cao_id AND d.unmet
+        ) points
+        WHERE NOT EXISTS (SELECT 1 FROM concluded d
+                          WHERE d.bao_cao_id = p.bao_cao_id AND NOT d.unmet
+                            AND d.requirement = points.requirement))
+       + (SELECT count(*) FROM risk r
+          WHERE r.bao_cao_id = p.bao_cao_id AND requirement IS NULL)
+       + p.citation_risks AS attention_count
+FROM part p
+"""
+
+
 @dataclass(frozen=True)
 class CaseRow:
     case: AssessmentCase
@@ -149,6 +211,7 @@ def _case(row) -> CaseRow:
                 loai_moc_ap_dung=row["loai_moc_ap_dung"],
                 review_mode=row["review_mode"],
                 document_set_complete=row["document_set_complete"],
+                declared_facts=row["declared_facts"],
             ),
             deployment=DeploymentPin(
                 phien_ban_id=row["phien_ban_id"],
@@ -226,6 +289,14 @@ class CaseRepository:
             ).fetchall()
         return [_case(row) for row in rows], total
 
+    def attention_counts(self, report_ids: Sequence[str]) -> dict[str, int]:
+        """Points to review per report, for reports the caller already got from ``list``."""
+        if not report_ids:
+            return {}
+        with connect_postgres(self.database_url) as connection:
+            rows = connection.execute(_ATTENTION_QUERY, {"ids": [*report_ids]}).fetchall()
+        return {row["bao_cao_id"]: int(row["attention_count"]) for row in rows}
+
     def get(
         self, ca_id: str, tenant_id: str | None = None, viewer: Viewer | None = None
     ) -> CaseRow | None:
@@ -261,8 +332,8 @@ class CaseRepository:
                 """INSERT INTO runtime.ca_danh_gia
                    (ca_id, hop_dong_id, ngay_danh_gia, moc_ap_dung, loai_moc_ap_dung,
                     phien_ban_id, rule_version, legal_knowledge_version, tenant_id, created_by,
-                    review_mode, document_set_complete, trang_thai, loai_du_lieu)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    review_mode, document_set_complete, declared_facts, trang_thai, loai_du_lieu)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                            'CREATED', 'USER_UPLOAD')""",
                 (
                     ca_id,
@@ -277,6 +348,7 @@ class CaseRepository:
                     actor.actor_id,
                     timing.review_mode,
                     timing.document_set_complete,
+                    Jsonb(timing.declared_facts.model_dump(mode="json", exclude_none=True)),
                 ),
             )
         row = self.get(ca_id)

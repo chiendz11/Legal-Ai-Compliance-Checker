@@ -256,17 +256,20 @@ def test_review_scope_round_trips_api_database_and_document_intake(env):
             "ngay_danh_gia": "2026-11-09",
             "review_mode": "DRAFT_REVIEW",
             "document_set_complete": True,
+            "declared_facts": {"ben_ban_la_chu_dau_tu": True},
         },
     )
     assert response.status_code == 201, response.text
     case = AssessmentCase.model_validate(response.json()["case"])
     assert case.assessment_context.review_mode == "DRAFT_REVIEW"
     assert case.assessment_context.document_set_complete
+    assert case.assessment_context.declared_facts.ben_ban_la_chu_dau_tu is True
     loaded = DocumentRepository(env.database_url).load_case(case.ca_id)
     assert loaded == case
     legacy = env.client.get(f"/api/v1/cases/{CASE}").json()["case"]["assessment_context"]
     assert legacy["review_mode"] == "FULL_ASSESSMENT"
     assert legacy["document_set_complete"] is False
+    assert "declared_facts" not in legacy
 
 
 def test_run_completes_with_progress_results_and_one_report(env):
@@ -439,6 +442,36 @@ def test_case_listing_pages_registered_cases(env):
     assert env.client.get("/api/v1/cases", params={"page_size": 101}).status_code == 422
 
 
+def test_case_listing_counts_points_to_review_on_request(env):
+    """One point per requirement, however many risks it carries; same rule as the report page."""
+    env.source.real_steps_5_7 = True
+    run_id = start(env.client)["context"]["run_id"]
+    reports = env.client.get(f"/api/v1/cases/{CASE}/runs/{run_id}/reports").json()["items"]
+    body = reports[0]["report"]["report_json"]
+    requirement_of = {
+        c["ket_qua_id"]: c["yeu_cau_ca_id"] for c in body["compliance"]["criterion_results"]
+    }
+    points = {
+        r["yeu_cau_ca_id"]
+        for r in body["compliance"]["requirement_results"]
+        if r["status"] in ("NON_COMPLIANT", "PARTIAL")
+    }
+    loose = 0
+    for risk in body["risks"]["compliance"]:
+        requirement = requirement_of.get(risk["source"]["ket_qua_tieu_chi_id"])
+        if requirement:
+            points.add(requirement)
+        else:
+            loose += 1
+    expected = len(points) + loose + len(body["risks"]["citation"])
+
+    def listed(**params):
+        return env.client.get("/api/v1/cases", params=params).json()["items"][0]
+
+    assert listed()["attention_count"] is None
+    assert listed(with_attention=True)["attention_count"] == expected
+
+
 def test_legal_basis_is_described_from_the_pinned_snapshot(env):
     run_id = start(env.client)["context"]["run_id"]
     report = env.client.get(f"/api/v1/cases/{CASE}/runs/{run_id}/reports").json()["items"][0][
@@ -460,6 +493,33 @@ def test_legal_basis_is_described_from_the_pinned_snapshot(env):
             if pinned_version.get(key):
                 assert pinned_version[key] in items
     assert env.client.get("/api/v1/reports/NOPE/legal-basis").status_code == 404
+
+
+def test_legal_source_opens_the_full_stored_text(env):
+    run_id = start(env.client)["context"]["run_id"]
+    report = env.client.get(f"/api/v1/cases/{CASE}/runs/{run_id}/reports").json()["items"][0][
+        "report"
+    ]
+    base = f"/api/v1/reports/{report['bao_cao_id']}/legal-basis"
+    items = env.client.get(base).json()["items"]
+    knowledge = env.runner.knowledge
+    # The seed report cites catalogue entries and documents; open one of each kind.
+    article_id, article = next((k, a) for k, a in knowledge.articles.items() if a["noi_dung_nguon"])
+    body = env.client.get(f"{base}/{article_id}").json()
+    assert body["kind"] == "ARTICLE" and body["text"] == article["noi_dung_nguon"]
+    assert body["document"]["van_ban_id"] == article["van_ban_id"]
+    version_id = next(
+        k for k, v in knowledge.versions.items() if v["dieu_khoan_id"] in knowledge.articles
+    )
+    opened = env.client.get(f"{base}/{version_id}").json()
+    assert opened["id"] == knowledge.versions[version_id]["dieu_khoan_id"]
+    body = env.client.get(f"{base}/{article['van_ban_id']}").json()
+    assert body["kind"] == "DOCUMENT" and body["text"] is None
+    listed = next(i for i in items if (i["document"] or {}).get("van_ban_id"))
+    opened = env.client.get(f"{base}/{listed['document']['van_ban_id']}").json()
+    assert opened["validity"] == listed["validity"] != []
+    assert env.client.get(f"{base}/NOT_A_SOURCE").status_code == 404
+    assert env.client.get("/api/v1/reports/NOPE/legal-basis/NOT_A_SOURCE").status_code == 404
 
 
 def test_requirement_names_come_from_the_pinned_snapshot(env):
@@ -539,3 +599,23 @@ def test_json_export_carries_a_stamp_that_verifies_against_the_stored_version(en
     ).hexdigest()
     assert body["report"] == stored
     assert stamp["report_sha256"] == digest == exported.headers["x-report-sha256"]
+
+
+def test_the_short_export_is_kept_apart_from_the_full_one(env):
+    accepted = start(env.client)
+    run_id = accepted["context"]["run_id"]
+    report_id = env.client.get(f"/api/v1/cases/{CASE}/runs/{run_id}/reports").json()["items"][0][
+        "report"
+    ]["bao_cao_id"]
+    url = f"/api/v1/reports/{report_id}/export"
+    full = env.client.get(url, params={"format": "docx"})
+    short = env.client.get(url, params={"format": "docx", "detail": "summary"})
+    assert short.status_code == 200 and short.content[:2] == b"PK"
+    assert len(short.content) < len(full.content)
+    assert "-rut-gon.docx" in short.headers["content-disposition"]
+    assert short.headers["x-report-sha256"] == full.headers["x-report-sha256"]
+    assert {"docx", "docx-rut-gon"} <= set(env.reports.get(report_id).exports)
+    # JSON is the exact stored report whatever the detail; an unknown detail is refused.
+    exact = env.client.get(url, params={"format": "json", "detail": "summary"}).json()
+    assert exact["report"] == env.client.get(f"/api/v1/reports/{report_id}").json()["report"]
+    assert env.client.get(url, params={"detail": "brief"}).status_code == 422

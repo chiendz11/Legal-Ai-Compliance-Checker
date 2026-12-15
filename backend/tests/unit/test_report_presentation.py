@@ -7,6 +7,7 @@ from legal_checker.modules.recommendations.rendering import bind_draft_slots, ob
 from legal_checker.modules.reports.exporter import export_report, report_document
 from legal_checker.modules.reports.presentation import build_presentation, coverage_view
 from legal_checker.modules.reports.repository import report_digest
+from legal_checker.modules.reports.wording import label
 from legal_checker.shared.contracts.aggregation import RequirementResult
 from legal_checker.shared.contracts.reasoning import CriterionResult
 from test_report_export import minimal_report
@@ -33,8 +34,8 @@ def test_partial_fulltext_coverage_is_not_missing_criterion_coverage():
     view = coverage_view(row)
     assert view.finding_complete is True
     assert view.full_text_complete is False
-    assert "Đã có đủ kết quả tiêu chí" in view.explanation
-    assert "không đồng nghĩa thiếu kết quả" in view.explanation
+    assert "Mọi điểm kiểm tra đã có kết quả" in view.explanation
+    assert "không có nghĩa là thiếu kết quả" in view.explanation
     assert row.model_dump() == before
     assert coverage_view(requirement()).finding_complete is None
 
@@ -83,7 +84,7 @@ def test_legacy_audit_keeps_raw_code_but_displays_correct_disposition(dispositio
     assert report.model_dump(mode="json") == before
     assert b'"presentation"' not in export_report(report, "json")
     document = str(report_document(report).blocks)
-    assert view.requirements["R"].display_status in document
+    assert label("requirement", view.requirements["R"].display_status) in document
     assert content.audit["diagnostics"][0]["code"] == "INSUFFICIENT_REQUIREMENT"
 
 

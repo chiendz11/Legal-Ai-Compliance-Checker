@@ -11,6 +11,7 @@ import type {
   RequirementResult,
   RiskResult,
 } from "../../shared/api/client";
+import { consequence } from "./plainText";
 
 /** Lookups by ID so sections can link risk → finding → evidence without re-joining data. */
 export type ReportIndex = {
@@ -99,7 +100,7 @@ export function requirementText(requirement: RequirementResult): string {
 export function riskTitle(risk: RiskResult): string {
   const snapshot = risk.risk_snapshot as { ten_rui_ro?: string; mo_ta?: string } | undefined;
   if (snapshot?.ten_rui_ro) return snapshot.ten_rui_ro;
-  if (snapshot?.mo_ta) return snapshot.mo_ta;
+  if (snapshot?.mo_ta) return consequence(risk) ?? snapshot.mo_ta;
   if (risk.rui_ro_id === "RR_CITATION_UNKNOWN") {
     return "Viện dẫn pháp lý chưa xác định rõ phiên bản hiệu lực";
   }

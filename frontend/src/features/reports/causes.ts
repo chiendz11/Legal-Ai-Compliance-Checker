@@ -28,16 +28,17 @@ export function useInsufficientCauses(content: ReportContent) {
 export const NEXT_STEP: Partial<Record<Cause, string>> = {
   NO_AI:
     "Lần chạy này chưa dùng AI đọc nội dung điều khoản. Liên hệ quản trị viên để bật AI rồi chạy lại hợp đồng từ danh sách.",
+  AI_FAILED: "Dịch vụ AI báo lỗi. Quản trị viên kiểm tra khóa và hạn mức AI, rồi chạy lại hợp đồng.",
   PARTY:
-    "Bổ sung các thông tin còn thiếu về giao dịch (ví dụ căn hộ có phải nhà xây mới, nhà ở xã hội) hoặc để chuyên viên xác nhận ở mục Rà soát.",
+    "Bổ sung các thông tin còn thiếu về giao dịch (ví dụ căn hộ có phải nhà xây mới, nhà ở xã hội) hoặc để luật sư xác nhận ở mục Rà soát.",
   MISSING_FACT:
-    "Kiểm tra hợp đồng có ghi các thông tin còn thiếu không; nếu có, chuyên viên xác nhận ở mục Rà soát.",
+    "Kiểm tra hợp đồng có ghi các thông tin còn thiếu không; nếu có, luật sư xác nhận ở mục Rà soát.",
   DATE: "Bổ sung ngày còn thiếu (ví dụ ngày thu tiền) nếu hợp đồng hoặc phụ lục có ghi.",
   NEEDS_REVIEWER:
-    "Chuyên viên xác minh dữ kiện của các điểm kiểm tra còn chờ (điều kiện phát sinh, điều khoản bị cấm) và kết luận ở mục Rà soát.",
-  AI_PENDING: "Chuyên viên xem các đề xuất của AI và xác nhận hoặc sửa ở mục Rà soát.",
+    "Luật sư xác minh dữ kiện của các điểm kiểm tra còn chờ (điều kiện phát sinh, điều khoản bị cấm) và kết luận ở mục Rà soát.",
+  AI_PENDING: "Luật sư xem các đề xuất của AI và xác nhận hoặc sửa ở mục Rà soát.",
   NO_EVIDENCE:
     "Kiểm tra hợp đồng có điều khoản tương ứng không; nếu có, đánh dấu ở mục Rà soát.",
   MARKER:
-    "Không cần sửa hợp đồng vì các quy định này. Nếu cần kết luận ngay, chuyên viên tự xác định mốc thời gian và kết luận ở mục Rà soát.",
+    "Không cần sửa hợp đồng vì các quy định này. Nếu cần kết luận ngay, luật sư tự xác định mốc thời gian và kết luận ở mục Rà soát.",
 };

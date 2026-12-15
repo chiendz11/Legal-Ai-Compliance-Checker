@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { apiErrorMessage, type ReportRecord, type ReviewRequestRecord } from "../../shared/api/client";
 import {
   useAcceptReviewRequest,
   useDeclineReviewRequest,
   useReviewRequest,
+  useStartRun,
   useSubmitReviewRequest,
 } from "../../shared/api/queries";
 import { Dialog } from "../../shared/components/Dialog";
@@ -15,21 +16,16 @@ import { mockEnabled } from "../../shared/env";
 import { profileValue, roleLabel } from "../../shared/profileValues";
 import { viDate } from "../reports/explain";
 
+/** The short file: the conclusion, the points to look at and what to do. */
 const exportUrl = (baoCaoId: string, format: "pdf" | "docx") =>
-  `/api/v1/reports/${encodeURIComponent(baoCaoId)}/export?format=${format}`;
+  `/api/v1/reports/${encodeURIComponent(baoCaoId)}/export?format=${format}&detail=summary`;
 
 const STEPS = ["Tải lên", "AI phân tích", "Luật sư thẩm định", "Bản chính thức"] as const;
 
-/** 0-based index of the step in progress; STEPS.length when everything is done. */
-function currentStep(request: ReviewRequestRecord | null | undefined, published: boolean): number {
-  if (published || request?.status === "COMPLETED") return STEPS.length;
-  if (request?.status === "SUBMITTED" || request?.status === "IN_REVIEW") return 2;
-  return 2; // the AI report exists; the lawyer step is next and optional
-}
-
+/** `step` is the 0-based step in progress; STEPS.length when everything is done. */
 function Progress({ step, waiting }: { step: number; waiting: boolean }) {
   return (
-    <ol className="progress-steps" aria-label="Tiến trình hồ sơ">
+    <ol className="progress-steps" aria-label="Tiến trình hợp đồng">
       {STEPS.map((text, i) => {
         const state = i < step ? "done" : i === step && waiting ? "active" : "todo";
         return (
@@ -43,40 +39,82 @@ function Progress({ step, waiting }: { step: number; waiting: boolean }) {
   );
 }
 
+/** The lawyer-confirmed report of this case, when it is not the one being read. */
+export function useOfficialReportId(record: ReportRecord, enabled: boolean): string | null {
+  const report = record.report;
+  const { data } = useReviewRequest(report.report_json.case.ca_id, enabled && !mockEnabled);
+  const id = data?.published_bao_cao_id;
+  return id && id !== report.bao_cao_id ? id : null;
+}
+
 /**
- * Client side of the report: where the file stands, the "send to a lawyer" call to action,
- * and, once a lawyer published, the official result with their note and downloads.
+ * Client side of the report, one block: where the file stands and the one thing to do next
+ * (send to a lawyer, wait, or take the official result with the lawyer's note).
  */
-export function ClientReviewPanel({ record }: { record: ReportRecord }) {
+export function ClientReviewPanel({ record, unread = false }: { record: ReportRecord; unread?: boolean }) {
   const report = record.report;
   const caId = report.report_json.case.ca_id;
   const published = report.report_status === "PUBLISHED";
-  const { data: request, error } = useReviewRequest(caId, !mockEnabled);
+  const { data: request, error, isPending } = useReviewRequest(caId, !mockEnabled);
   const [open, setOpen] = useState(false);
+  const startRun = useStartRun();
+  const navigate = useNavigate();
   if (mockEnabled) return null;
   const status = request?.status;
   const waiting = status === "SUBMITTED" || status === "IN_REVIEW";
-  const step = currentStep(request, published);
+  const done = published || status === "COMPLETED";
   const officialId = request?.published_bao_cao_id ?? (published ? report.bao_cao_id : null);
+  // Without an answer yet, do not offer to send a contract that may already be with a lawyer.
+  if (isPending && !published)
+    return (
+      <section className="review-status" aria-label="Thẩm định của luật sư" aria-busy="true">
+        <span className="skeleton sk-line" style={{ width: "45%" }} />
+        <span className="skeleton sk-line" style={{ width: "70%" }} />
+      </section>
+    );
+  if (error && !published)
+    return <Notice tone="warn">Chưa tải được trạng thái gửi luật sư. Thử tải lại trang.</Notice>;
 
   return (
-    <section className="portal-panel client" aria-label="Thẩm định của luật sư">
-      <Progress step={step} waiting={waiting} />
-      {error ? (
-        <Notice tone="warn">Chưa tải được trạng thái gửi luật sư. Thử tải lại trang.</Notice>
-      ) : status === "COMPLETED" || published ? (
-        <div className="official-card">
-          <div className="official-head">
-            <span className="official-seal">
-              <Icon name="shield" />
-            </span>
+    <section
+      className={`review-status ${done ? "official" : waiting ? "waiting" : "offer"}`}
+      aria-label="Thẩm định của luật sư"
+    >
+      {/* The AI report exists, so the lawyer step is the next one, and an optional one. */}
+      <Progress step={done ? STEPS.length : 2} waiting={waiting} />
+      {done ? (
+        <>
+          <div className="review-status-row">
             <div>
-              <h3>Bản chính thức đã được luật sư xác nhận</h3>
-              <p className="muted small">
-                {request?.updated_at ? `Phát hành ngày ${viDate(request.updated_at.slice(0, 10))}. ` : ""}
-                Kết luận dưới đây đã được luật sư rà soát và chịu trách nhiệm chuyên môn.
+              <h3>
+                {officialId === report.bao_cao_id
+                  ? "Luật sư đã xác nhận báo cáo này"
+                  : "Đã có bản chính thức do luật sư xác nhận"}
+              </h3>
+              <p>
+                {request?.updated_at
+                  ? `Phát hành ngày ${viDate(request.updated_at.slice(0, 10))}. `
+                  : ""}
+                {officialId === report.bao_cao_id
+                  ? "Luật sư đã rà soát kết luận và chịu trách nhiệm chuyên môn."
+                  : "Đây là báo cáo sơ bộ trước đó. Vui lòng sử dụng bản chính thức."}
               </p>
             </div>
+            {officialId && (
+              <div className="review-status-actions">
+                {officialId !== report.bao_cao_id && (
+                  <Link className="button primary" to={`/reports/${officialId}`}>
+                    Mở bản chính thức
+                  </Link>
+                )}
+                <a className="button" href={exportUrl(officialId, "pdf")}>
+                  <Icon name="download" /> Tải PDF
+                </a>
+                <a className="button" href={exportUrl(officialId, "docx")}>
+                  <Icon name="download" /> Tải Word
+                </a>
+              </div>
+            )}
           </div>
           {request?.lawyer_summary_note && (
             <blockquote className="lawyer-note">
@@ -84,60 +122,65 @@ export function ClientReviewPanel({ record }: { record: ReportRecord }) {
               <p>{request.lawyer_summary_note}</p>
             </blockquote>
           )}
-          {officialId && (
-            <div className="actions">
-              {officialId !== report.bao_cao_id && (
-                <Link className="button primary" to={`/reports/${officialId}`}>
-                  Mở bản chính thức
-                </Link>
-              )}
-              <a className="button" href={exportUrl(officialId, "pdf")}>
-                <Icon name="download" /> Tải PDF
-              </a>
-              <a className="button" href={exportUrl(officialId, "docx")}>
-                <Icon name="download" /> Tải Word (DOCX)
-              </a>
-            </div>
-          )}
-        </div>
+        </>
       ) : waiting ? (
-        <div className={`status-banner ${status === "IN_REVIEW" ? "tone-info" : "tone-warn"}`}>
-          <Icon name={status === "IN_REVIEW" ? "scale" : "send"} />
-          <div>
-            <b>
-              {status === "IN_REVIEW"
-                ? "Luật sư đã tiếp nhận và đang thẩm định hồ sơ của bạn."
-                : "Đã gửi cho văn phòng luật sư — đang chờ tiếp nhận."}
-            </b>
-            <p className="small muted">
-              Bạn sẽ nhận thông báo (và email nếu có) khi bản chính thức được phát hành. Trong lúc chờ,
-              bản nháp AI bên dưới vẫn xem được.
-            </p>
-            {request?.client_note && <p className="small">Câu hỏi của bạn: “{request.client_note}”</p>}
-          </div>
+        <div>
+          <h3>
+            {status === "IN_REVIEW"
+              ? "Luật sư đang thẩm định hợp đồng của bạn"
+              : "Đã gửi luật sư, đang chờ tiếp nhận"}
+          </h3>
+          <p>Bạn sẽ nhận thông báo (và email nếu có) khi có bản chính thức.</p>
+          {request?.client_note && <p>Câu hỏi của bạn: “{request.client_note}”</p>}
         </div>
       ) : (
-        <div className="cta-card">
+        <>
           {status === "DECLINED" && (
             <Notice tone="warn">
-              Văn phòng chưa thể tiếp nhận hồ sơ này
-              {request?.conflict_check_note ? `: ${request.conflict_check_note}` : "."} Bạn có thể gửi lại
-              sau hoặc liên hệ văn phòng.
+              Văn phòng chưa thể tiếp nhận hợp đồng này
+              {request?.conflict_check_note
+                ? `: ${request.conflict_check_note.trim().replace(/\.+$/, "")}`
+                : ""}
+              . Bạn có thể gửi lại sau hoặc liên hệ văn phòng.
             </Notice>
           )}
-          <div className="cta-row">
-            <div>
-              <h3>Đây là bản nháp do AI tạo — chỉ bạn nhìn thấy</h3>
-              <p className="muted small">
-                Muốn có ý kiến pháp lý chính thức? Gửi hồ sơ cho luật sư thẩm định. Luật sư chỉ xem được
-                hợp đồng sau khi bạn đồng ý gửi.
-              </p>
+          {unread ? (
+            <div className="review-status-row">
+              <div>
+                <h3>Chưa có kết quả để gửi luật sư</h3>
+                <p>Hãy phân tích lại hợp đồng. Tệp đã tải lên vẫn được giữ.</p>
+                {startRun.error && <Notice tone="bad">Chưa bắt đầu được. Vui lòng thử lại.</Notice>}
+              </div>
+              <div className="review-status-actions">
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={startRun.isPending}
+                  onClick={() =>
+                    startRun.mutate(caId, {
+                      onSuccess: (accepted) =>
+                        navigate(`/cases/${caId}/runs/${accepted.context.run_id}`),
+                    })
+                  }
+                >
+                  {startRun.isPending ? "Đang bắt đầu…" : "Phân tích lại"}
+                </button>
+              </div>
             </div>
-            <button type="button" className="button primary" onClick={() => setOpen(true)}>
-              <Icon name="send" /> Gửi luật sư thẩm định
-            </button>
+          ) : (
+          <div className="review-status-row">
+            <div>
+              <h3>Cần ý kiến pháp lý chính thức?</h3>
+              <p>Báo cáo sơ bộ này chỉ bạn xem được. Luật sư chỉ tiếp cận sau khi bạn đồng ý gửi.</p>
+            </div>
+            <div className="review-status-actions">
+              <button type="button" className="button primary" onClick={() => setOpen(true)}>
+                <Icon name="send" /> Gửi luật sư thẩm định
+              </button>
+            </div>
           </div>
-        </div>
+          )}
+        </>
       )}
       <SubmitDialog open={open} onClose={() => setOpen(false)} caId={caId} runId={record.run_id} />
     </section>
@@ -208,7 +251,7 @@ function SubmitDialog({
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
         <span>
           Tôi đồng ý chia sẻ hợp đồng và bản phân tích này với luật sư của văn phòng để thẩm định. Trước
-          khi gửi, không ai ngoài tôi xem được hồ sơ.
+          khi gửi, không ai ngoài tôi xem được hợp đồng.
         </span>
       </label>
       {submit.error && (
@@ -226,7 +269,7 @@ function projectOf(values: Record<string, unknown>): string | null {
 }
 
 /**
- * Lawyer side: the client's question stays pinned above the report; while the request waits
+ * Lawyer side: the client's question comes first, above the report; while the request waits
  * the conflict-of-interest check (parties, project, value) and accept / decline come first.
  */
 export function LawyerRequestPanel({ record }: { record: ReportRecord }) {
@@ -291,7 +334,7 @@ function ConflictCheckPanel({ record, request }: { record: ReportRecord; request
           <h4>Dự án / giá trị</h4>
           <dl className="mini-dl">
             <dt>Dự án</dt>
-            <dd>{project ?? "Không ghi trong hồ sơ"}</dd>
+            <dd>{project ?? "Không ghi trong hợp đồng"}</dd>
             <dt>Giá trị hợp đồng</dt>
             <dd>{value ?? "Không đọc được"}</dd>
           </dl>
@@ -300,7 +343,7 @@ function ConflictCheckPanel({ record, request }: { record: ReportRecord; request
           <h4>Câu hỏi của khách</h4>
           <p className="client-note">{request.client_note || "Khách không ghi câu hỏi cụ thể."}</p>
           <p className="muted small">
-            Đã đồng ý chia sẻ hồ sơ · gửi ngày {viDate(request.created_at.slice(0, 10))}
+            Đã đồng ý chia sẻ hợp đồng · gửi ngày {viDate(request.created_at.slice(0, 10))}
           </p>
         </div>
       </div>

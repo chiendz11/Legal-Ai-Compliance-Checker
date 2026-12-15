@@ -41,6 +41,25 @@ def test_default_policy_packs_load_without_hardcoded_drift():
     assert local.policy_id == "DRAFT_LOCAL_CONDITIONS_V1"
     assert set(local.conditions) == set(CONDITIONS)
     assert "TC_PV_DS453_01" in local.interpretation_notes
+    # The R15 catalogue renumbered the consumer rules; their reading notes must follow.
+    notes = local.interpretation_notes
+    for before, after in (("003", "018"), ("004", "017"), ("011", "026"), ("012", "027")):
+        assert notes[f"TC_PV_GYC{after}_01"] == notes[f"TC_PV_HYC{before}_01"]
+    # "Deemed received" notices are one issue, judged once: at the notice rule, not at each
+    # rule that only asks for the parties' names and addresses.
+    for key in (
+        "TC_APT_COMMERCIAL_CONTENT_PARTIES",
+        "TC_APT_HOUSING_CONTENT_PARTIES",
+        "TC_PV_GYC005_02",
+        "TC_PV_GYC081_01",
+    ):
+        assert "TC_PV_GYC186_01" in notes[key]
+    # This rule also asks for registration, contact, account and tax code: not just the address.
+    assert "mã số thuế" in notes["TC_PV_GYC081_01"]
+    # Paying 100% before the certificate is judged at the payment cap, not at the due dates.
+    for key in ("TC_APT_COMMERCIAL_CONTENT_TERM", "TC_APT_HOUSING_CONTENT_TERM"):
+        assert "TC_PV_GYC100_01" in notes[key]
+    assert "VIOLATED khi điều khoản coi một bên đã nhận được thông báo" in notes["TC_PV_GYC186_01"]
 
     agg = load_aggregation_policy(POLICY_ID)
     assert agg is not None

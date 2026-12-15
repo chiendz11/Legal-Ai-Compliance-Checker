@@ -21,7 +21,11 @@ from decimal import Decimal
 
 from legal_checker.modules.documents.chunker import ChunkRecord
 from legal_checker.modules.documents.parser import DocumentTypography
+from legal_checker.modules.documents.payment_schedule import read_payment_schedule
 from legal_checker.shared.contracts.document_intelligence import (
+    PAPER_COPIES,
+    SALE_ELIGIBILITY_FACT,
+    SALE_NOTICE_DATE,
     ContractProfile,
     ExtractedFact,
     ProfileEvidence,
@@ -30,10 +34,11 @@ from legal_checker.shared.contracts.document_intelligence import (
     ProfileTimeMarker,
 )
 
-PROFILE_EXTRACTOR_VERSION = "rules-v12"
+PROFILE_EXTRACTOR_VERSION = "rules-v16"
 LITERAL = "LABEL_REGEX"
 PHRASE = "PHRASE_REGEX"  # giá trị ghi nguyên văn trong câu (không có nhãn "X:")
 DERIVED = "RULE_DERIVED"
+PAYMENT_SCHEDULE = "PAYMENT_SCHEDULE_V1"  # cộng từ các đợt thanh toán
 EXTRACTED = "EXTRACTED"
 REVIEW_PENDING = "DERIVED_REVIEW_PENDING"
 CONFLICT = "CONFLICT"
@@ -483,6 +488,13 @@ _NAMED_INVESTOR = re.compile(
 )
 # Tiêu đề hợp đồng nói rõ là nhà ở xã hội: yêu cầu chỉ dành cho nhà ở thương mại bị loại.
 _SOCIAL_HOUSING_TITLE = re.compile(r"HỢP ĐỒNG (?:MUA BÁN|THUÊ MUA) NHÀ Ở XÃ HỘI")
+# The recital that the authority accepted this form contract: the contract is one.
+_REGISTERED_FORM = re.compile(
+    r"(?:thông\s+báo|quyết\s+định|văn\s+bản|công\s+văn)\s+số[^;]{0,200}?"
+    r"(?:chấp\s+(?:nhận|thuận)|hoàn\s+thành)\s+(?:việc\s+)?đăng\s+ký\s+(?:lại\s+)?"
+    r"hợp\s+đồng\s+theo\s+mẫu",
+    re.I,
+)
 _WARRANTY_APPENDIX_SUPERSEDES = re.compile(
     r"Điều\s+khoản\s+bảo\s+hành\s+nhà\s+ở\s+của\s+phụ\s+lục\s+này\s+thay\s+thế\s+thời\s+hạn\s+bảo\s+hành\s+nhà\s+ở",
     re.I,
@@ -506,6 +518,15 @@ _PARTY_ADDRESS_LINE = re.compile(
     r"^[ \t]*(?:[-•*+][ \t]*)?Địa\s+chỉ(?:\s+trụ\s+sở(?:\s+chính)?|\s+liên\s+hệ)?"
     r"[ \t]*:[ \t]*(?P<value>[^\n]*?)[ \t]*$",
     re.I | re.M,
+)
+
+
+# "Địa chỉ trụ sở:" with the address on the line below. The line must look like an address (a
+# place name after a comma) and not be the next label ("Điện thoại: ...").
+_ADDRESS_BELOW = re.compile(
+    r"\n[ \t]*(?P<value>(?=[^\n]*,[^\n]*\b(?:Phường|Xã|Quận|Huyện|Thị|Thành\s+phố|TP|Tỉnh)\b)"
+    r"[^:\n_…\[]+?)[ \t]*(?=\n|$)",
+    re.I,
 )
 
 
@@ -540,14 +561,16 @@ def _party_block_address_candidates(
             window_end = nxt
             lines_remaining -= 1
         for match in _PARTY_ADDRESS_LINE.finditer(text, scan_start, window_end):
-            value = _parse_text(match.group("value"))
+            written, end = match.group("value"), match.end()
+            if not written and (below := _ADDRESS_BELOW.match(text, end, window_end)):
+                written, end = below.group("value"), below.end()
+            value = _parse_text(written)
             if value is None:
                 continue
             start = match.start() + len(match.group(0)) - len(match.group(0).lstrip())
-            key = (chunk.doan_id, start, match.end())
+            key = (chunk.doan_id, start, end)
             if any(
-                k[0] == chunk.doan_id and not (match.end() <= k[1] or start >= k[2])
-                for k in seen_spans
+                k[0] == chunk.doan_id and not (end <= k[1] or start >= k[2]) for k in seen_spans
             ):
                 continue
             seen_spans.add(key)
@@ -555,8 +578,8 @@ def _party_block_address_candidates(
                 Candidate(
                     "dia_chi_ben_ban",
                     value,
-                    match.group("value"),
-                    Span(chunk, start, match.end()),
+                    written,
+                    Span(chunk, start, end),
                 )
             )
         if stop_match is not None or lines_remaining <= 0:
@@ -574,16 +597,70 @@ _ORG_NAME = re.compile(
 )
 _SELLER_WINDOW_LINES = 4
 
+# The buyer's own block: "II. BÊN MUA NHÀ Ở (sau đây gọi tắt là Bên mua)", "BÊN MUA (Bên B): Ông X".
+_BUYER_HEADING = re.compile(
+    r"^[ \t]*(?:(?:\d+|[IVX]+)[./]+[ \t]*)?(?:(?:BÊN|Bên)[ \t]+[AB2][ \t]*:[ \t]*)?BÊN MUA\b"
+    r"(?P<rest>[^\n]*)",
+    re.M,
+)
+_BUYER_BLOCK_END = re.compile(
+    r"^[ \t]*(?:[-•*+][ \t]*)?(?:(?:\d+|[IVX]+)[./]+[ \t]*)?"
+    r"(?:BÊN BÁN|HAI BÊN|CÁC BÊN|XÉT RẰNG|ĐIỀU\s+\d+)\b",
+    re.I | re.M,
+)
+_BUYER_WINDOW_LINES = 10
+# The State form (Mẫu Ia, Nghị định 96/2024) writes "Tên tổ chức, cá nhân"; others "Ông/Bà".
+_BUYER_NAME_LINE = re.compile(
+    r"^[ \t]*(?:[-•*+][ \t]*)?(?:\d+(?:\.\d+)*[./]*[ \t]*)?"
+    r"(?P<label>Tên[ \t]+(?:tổ[ \t]+chức,?[ \t]*(?:/[ \t]*)?)?cá[ \t]+nhân|Họ[ \t]+(?:và[ \t]+)?tên"
+    r"|Ông[ \t]*[/(][ \t]*Bà[ \t]*\)?|(?=(?:Ông|Bà)[ \t]+\w))"
+    r"[ \t]*:?[ \t]*(?P<value>[^\n]+)",
+    re.I | re.M,
+)
+_HONORIFIC = re.compile(r"(?:Ông|Bà)(?![ \t]*[/(])[ \t]*:?[ \t]+", re.I)
+_PERSON_NAME_END = re.compile(
+    r"[ \t]{3,}|[,;:(–]|[ \t]-[ \t]|\.(?=\s|$)"
+    r"|[ \t]+(?=(?:Sinh|Ngày|Năm|CCCD|CMND|Căn[ \t]+cước|Số|sau[ \t]+đây|và|là)\b)",
+    re.I,
+)
+_NOT_A_PERSON = re.compile(
+    r"công\s+ty|doanh\s+nghiệp|tập\s+đoàn|ngân\s+hàng|hợp\s+tác|tổ\s+chức|trung\s+tâm"
+    r"|trường|viện|quỹ|chi\s+nhánh|văn\s+phòng",
+    re.I,
+)
+_PERSONAL_ID = re.compile(
+    r"(?:CCCD|CMND|căn\s+cước(?:\s+công\s+dân)?|chứng\s+minh\s+nhân\s+dân|hộ\s+chiếu)"
+    r"[^\n\d]{0,30}(?:\d[ \t]?){8,12}",
+    re.I,
+)
+
+# "thời hạn bảo hành căn hộ và nhà chung cư là 60 (sáu mươi) tháng".
+_BUILDING_NAME = r"(?:nhà\s+ở|căn\s+hộ|nhà\s+chung\s+cư)"
 _WARRANTY = re.compile(
-    r"(?:[Tt]hời\s+(?:gian|hạn)\s+)?bảo\s+hành\s+(?:nhà\s+ở|căn\s+hộ|nhà\s+chung\s+cư)"
-    r"\s*(?:là|:)?\s*(?P<months>\d{1,3})\s*tháng",
+    r"(?:[Tt]hời\s+(?:gian|hạn)\s+)?bảo\s+hành\s+"
+    + _BUILDING_NAME
+    + r"(?:\s*(?:,|và)\s*"
+    + _BUILDING_NAME
+    + r"){0,2}\s*(?:là|:)?\s*(?P<months>\d{1,3})\s*(?:\([^()\d]{2,30}\)\s*)?tháng",
     re.I,
 )
 _WARRANTY_START = re.compile(
     r"(?:(?:tính|kể)\s+từ|Mốc\s+bắt\s+đầu\s+bảo\s+hành\s*:\s*Từ)"
-    r"[^.;]{0,130}nghiệm\s+thu[^.;]{0,90}đưa\s+nhà\s+ở\s+vào\s+sử\s+dụng",
+    r"[^.;]{0,130}nghiệm\s+thu[^.;]{0,90}đưa\s+(?:[^.;]{1,30}\s)?vào\s+sử\s+dụng",
     re.I,
 )
+# "60 tháng", "60 (sáu mươi) tháng", "sáu mươi (60) tháng"; not "ngày 25 tháng 11".
+_MONTHS = re.compile(
+    r"(?<!\d)(?P<months>\d{1,3})\)?\s*(?:\([^()\d]{2,30}\)\s*)?tháng(?!\s*\d|\s+năm)", re.I
+)
+_BUILDING_WORDS = re.compile(r"nhà\s+ở|căn\s+hộ|(?:nhà|tòa|toà)\s+(?:chung\s+cư|nhà)", re.I)
+_CLAUSE_END = re.compile(r";|\.(?=\s|$)")
+_WARRANTY_OTHER_SUBJECT = re.compile(
+    r"vật\s+liệu|nội\s+thất|kiến\s+trúc|hoàn\s+thiện|thang\s+máy|"
+    r"(?:đối\s+với|bảo\s+hành)\s+(?:về\s+)?(?:các\s+)?(?:trang\s+)?thiết\s+bị",
+    re.I,
+)
+_WARRANTY_CARVE_OUT = re.compile(r"\b(?:riêng|còn|trừ|ngoại\s+trừ|và\s+(?:theo|đối))\b", re.I)
 _MAINTENANCE_ACCOUNT = re.compile(
     r"Tài\s+khoản\s+bảo\s+trì(?:\s+giả\s+lập)?\s*:\s*(?P<number>[^;\n]+);\s*"
     r"tên\s+tài\s+khoản\s+(?P<holder>[^;\n]+);\s*tổ\s+chức\s+tín\s+dụng\s+(?P<bank>[^.\n]+)",
@@ -665,6 +742,57 @@ def _find_seller(chunks: Sequence[ChunkRecord]) -> tuple[str, Span] | None:
     return None
 
 
+def _find_buyer(chunks: Sequence[ChunkRecord]) -> Candidate | None:
+    """The private person named in the BÊN MUA block; an organisation or a blank form gives none.
+
+    The name alone does not say who the buyer is ("Tên tổ chức, cá nhân: ..."), so the block must
+    also address them as Ông/Bà, label the line as a person's, or give a personal identity number.
+    """
+    for chunk in chunks:
+        text = chunk.noi_dung
+        for heading in _BUYER_HEADING.finditer(text):
+            end = heading.end()
+            for _ in range(_BUYER_WINDOW_LINES):
+                nxt = text.find("\n", end + 1)
+                end = len(text) if nxt == -1 else nxt
+            if stop := _BUYER_BLOCK_END.search(text, heading.end(), end):
+                end = stop.start()
+            # "BÊN MUA: Ông X" on the heading itself, else the first line that names someone.
+            rest = heading.start("rest")
+            colon = text.find(":", rest, heading.end())
+            places = [(colon + 1, heading.end(), "")] if colon != -1 else []
+            places += [
+                (m.start("value"), m.end("value"), m.group("label"))
+                for m in _BUYER_NAME_LINE.finditer(text, heading.end(), end)
+            ]
+            for start, stop_at, label in places:
+                if _ORG_NAME.search(text, heading.end("rest") - len(heading["rest"]), stop_at):
+                    break  # the buyer is a company; a person named after it only represents it
+                line = text[start:stop_at]
+                start += len(line) - len(line.lstrip())
+                honorific = _HONORIFIC.match(text, start, stop_at)
+                first = honorific.end() if honorific else start
+                cut = _PERSON_NAME_END.search(text, first, stop_at)
+                last = cut.start() if cut else stop_at
+                name = " ".join(text[first:last].split())
+                words = name.split()
+                if not 2 <= len(words) <= 6 or _NOT_A_PERSON.search(name):
+                    continue
+                if not all(w.isalpha() and w[0].isupper() for w in words):
+                    continue
+                if not (
+                    honorific
+                    or re.match(r"Họ|Ông", label, re.I)
+                    or _PERSONAL_ID.search(text, stop_at, end)
+                ):
+                    continue
+                if re.search(r"chức\s+vụ|đại\s+diện", text[last:stop_at], re.I):
+                    continue
+                last = first + len(text[first:last].rstrip())
+                return Candidate("ten_ben_mua", name, text[first:last], Span(chunk, first, last))
+    return None
+
+
 def _plain_name(text: str) -> str:
     return " ".join(text.replace("–", "-").split()).casefold().rstrip(" .,;:")
 
@@ -686,6 +814,325 @@ def _find_named_investor(chunks: Sequence[ChunkRecord], seller_name: str) -> Spa
 
 
 # ---------------------------------------------------------------- main
+
+
+# Văn bản của Sở Xây dựng thông báo nhà hình thành trong tương lai đủ điều kiện được bán:
+# "Văn bản số 8678/SXD-PTĐT ngày 18 tháng 03 năm 2026 của Sở Xây dựng ... về việc thông báo
+# điều kiện bán ...". Ngày phải là ngày của chính văn bản đó: giữa hai phần không có ngày khác,
+# không sang mục khác (dấu ";") và không phải câu phủ định.
+_SAME_NOTICE = r"(?:(?!ngày\s*\d|(?:chưa|không)\s+đủ)[^;])"
+_SALE_NOTICE = re.compile(
+    r"(?P<van_ban>(?:văn\s+bản(?!\s+sau)|thông\s+báo|công\s+văn)" + _SAME_NOTICE + r"{0,120}?"
+    r"ngày\s*(?P<d>\d{1,2})\s*(?:[/.-]|tháng)\s*(?P<m>\d{1,2})\s*(?:[/.-]|năm)\s*(?P<y>20\d\d))"
+    + _SAME_NOTICE
+    + r"{0,250}?điều\s+kiện\s+(?:(?:được|để|đưa)\s+)*(?:bán|vào\s+kinh\s+doanh)(?!\w)",
+    re.I,
+)
+# Mẫu Ia, Điều 2 khoản 5 nêu điều kiện trước, văn bản sau: "đã đủ điều kiện đưa vào kinh doanh
+# theo văn bản số 5001/SXD-QLN ngày 15/09/2026 của Sở Xây dựng".
+_SALE_NOTICE_AFTER = re.compile(
+    r"(?<!chưa )(?<!không )đủ\s+điều\s+kiện\s+(?:(?:được|để|đưa)\s+)*(?:bán|vào\s+kinh\s+doanh)"
+    r"(?!\w)\s*,?\s*(?:theo|tại|nêu\s+tại|căn\s+cứ)\s+"
+    r"(?P<van_ban>(?:văn\s+bản|thông\s+báo|công\s+văn)" + _SAME_NOTICE + r"{0,120}?"
+    r"ngày\s*(?P<d>\d{1,2})\s*(?:[/.-]|tháng)\s*(?P<m>\d{1,2})\s*(?:[/.-]|năm)\s*(?P<y>20\d\d))"
+    r"(?:\s+của\s+Sở\s+Xây\s+dựng)?",
+    re.I,
+)
+_CONSTRUCTION_DEPARTMENT = re.compile(r"SXD|Sở\s+Xây\s+dựng", re.I)
+_NEW_LAW_FROM = date(2024, 8, 1)
+
+
+def _building_warranty_periods(chunks: Sequence[ChunkRecord]) -> list[Candidate]:
+    """Warranty months of the building, counted from acceptance into use.
+
+    Materials and equipment follow the manufacturer's term, so a period that names them is
+    left out rather than read as the building's.
+    """
+    found = []
+    for chunk in chunks:
+        text = chunk.noi_dung
+        for match in _MONTHS.finditer(text):
+            before = text[max(0, match.start() - 220) : match.start()]
+            lead = _CLAUSE_END.split(before)[-1]
+            tail = _CLAUSE_END.split(text[match.end() : match.end() + 200])[0]
+            own_tail = _WARRANTY_CARVE_OUT.split(tail)[0]
+            if (
+                not re.search(r"nghiệm\s+thu", lead + own_tail, re.I)
+                or not re.search(r"bảo\s+hành", text[max(0, match.start() - 700) :][:900], re.I)
+                or re.search(r"hội\s+nghị", lead + tail, re.I)
+                or _WARRANTY_OTHER_SUBJECT.search(lead[-70:] + " " + own_tail)
+            ):
+                continue
+            start = match.start() - len(lead.lstrip())
+            found.append(
+                Candidate(
+                    "warranty_months",
+                    Decimal(match["months"]),
+                    match["months"],
+                    Span(chunk, start, match.end() + len(own_tail.rstrip())),
+                )
+            )
+    return found
+
+
+# "Kinh phí bảo trì … bằng 2% giá bán", "… là khoản tiền 2% giá trị căn hộ". The share the seller
+# pays for its own area ("Nộp kinh phí bảo trì 2% … phần diện tích … của Bên bán") is another one.
+_MAINTENANCE_SHARE = re.compile(
+    r"phí\s+bảo\s+trì[^.;%]{0,90}?(?:bằng|khoản\s+tiền|tương\s+đương)\s+(?:bằng\s+)?"
+    r"(?P<share>\d{1,2}(?:[.,]\d{1,2})?)\s*(?:%|\([^()\d]{2,30}\)\s*%)"
+    r"(?:\s*\([^()\d]{2,30}\))?\s+(?:giá|tổng\s+giá)",
+    re.I,
+)
+
+
+def _maintenance_shares(chunks: Sequence[ChunkRecord]) -> list[Candidate]:
+    """Every share of the price the contract calls the upkeep fee; two shares are a conflict."""
+    return [
+        Candidate(
+            "maintenance_stated_percent",
+            Decimal(format(Decimal(m["share"].replace(",", ".")).normalize(), "f")),
+            m["share"],
+            Span(chunk, m.start(), m.end()),
+        )
+        for chunk in chunks
+        for m in _MAINTENANCE_SHARE.finditer(chunk.noi_dung)
+    ]
+
+
+_SENTENCE = re.compile(r"[^.;\n]+(?:\n(?!\s*(?:\n|\d{1,2}[.)]|[a-zđ]\)|[-•+]))[^.;\n]+)*")
+# How long the seller gives itself to file for the buyer's certificate, counted from handover.
+# Days until the authority issues it, or counted from another event, are something else.
+_FILING_DAYS = re.compile(
+    r"(?P<days>\d{1,3})\s*(?:\([^()]{2,40}\)\s*\d{0,2}\s*)?"  # "50 (năm mươi)24": a footnote mark
+    r"(?P<unit>ngày(?:\s+làm\s+việc)?|tháng)\s*,?\s*"
+    r"(?:kể\s+)?(?:từ|sau)\s+(?:khi\s+|ngày\s+|thời\s+điểm\s+)?(?:(?:Bên\s+bán|Bên\s+mua|hai\s+bên"
+    r"|ký|biên\s+bản|hoàn\s+thành|việc|nhận)\s+){0,4}bàn\s+giao(?!\s+(?:hồ\s+sơ|giấy))",
+    re.I,
+)
+_FILES = re.compile(
+    r"(?:nộp|làm|hoàn\s+(?:thành|tất)|thực\s+hiện|tiến\s+hành)\s+(?:đầy\s+đủ\s+|việc\s+|các\s+)?"
+    r"(?:hồ\s+sơ|thủ\s+tục)[^.;]{0,80}?(?:cấp|làm)\s+(?:Giấy\s+chứng\s+nhận|GCN|sổ\s+hồng)",
+    re.I,
+)
+_BUYER_ACTS = re.compile(
+    r"Bên\s+mua\s+(?:tự|phải|sẽ|có\s+(?:trách\s+nhiệm|nghĩa\s+vụ)|nộp|làm|thực\s+hiện)", re.I
+)
+_UNLESS = re.compile(r"trừ\s+(?:khi|trường\s+hợp)[^,.;]*", re.I)
+
+
+def _trimmed(chunk: ChunkRecord, sentence: re.Match[str]) -> Span:
+    text = sentence.group()
+    start = sentence.start() + len(text) - len(text.lstrip())
+    return Span(chunk, start, sentence.start() + len(text.rstrip()))
+
+
+def _certificate_filing_days(chunks: Sequence[ChunkRecord]) -> list[Candidate]:
+    """Calendar days after handover within which the seller files for the certificate."""
+    found = []
+    for chunk in chunks:
+        for sentence in _SENTENCE.finditer(chunk.noi_dung):
+            text = _UNLESS.sub("", sentence.group())
+            match = _FILING_DAYS.search(text)
+            # A list of the seller's duties need not repeat "Bên bán" in each line.
+            if match is None or not _FILES.search(text) or _BUYER_ACTS.search(text):
+                continue
+            days, unit = int(match["days"]), " ".join(match["unit"].lower().split())
+            if unit == "tháng":
+                days *= 30
+            elif unit != "ngày":
+                days = days * 7 // 5
+            found.append(
+                Candidate(
+                    "certificate_filing_days",
+                    Decimal(days),
+                    match["days"],
+                    _trimmed(chunk, sentence),
+                )
+            )
+    return found
+
+
+# Mẫu Ia, Điều 10 khoản 2: the seller charges nothing for confirming a transfer of the contract.
+_PAYS = r"(?:nộp|trả|thanh\s+toán|đóng|chịu)\b"
+_TRANSFER_FEE = r"(?<!chi\s)phí\s+(?:\S+\s+){0,4}?chuyển\s+nhượng"
+_TRANSFER_FEE_TO_SELLER = re.compile(
+    rf"Bên\s+mua\b[^.;]{{0,60}}?{_PAYS}[^.;]{{0,40}}?\bcho\s+Bên\s+bán[^.;]{{0,60}}?{_TRANSFER_FEE}"
+    rf"|Bên\s+mua\b[^.;]{{0,60}}?{_PAYS}[^.;]{{0,40}}?{_TRANSFER_FEE}[^.;]{{0,80}}?\bcho\s+Bên\s+bán"
+    rf"|Bên\s+bán\b[^.;]{{0,40}}?\bthu\b[^.;]{{0,40}}?{_TRANSFER_FEE}"
+    r"|(?:khi|muốn|trường\s+hợp|nếu|để)\b[^.;]{0,60}?chuyển\s+nhượng\s+(?:lại\s+)?hợp\s+đồng[^.;]{0,80}?"
+    rf"Bên\s+mua\b[^.;]{{0,30}}?{_PAYS}[^.;]{{0,30}}?\bcho\s+Bên\s+bán[^.;]{{0,30}}?"
+    r"(?:(?<!chi\s)phí\b|\d\s*%|\d\s*(?:đồng|VND))",
+    re.I,
+)
+# Taxes, upkeep and late payments are also due around a transfer, and are no fee for it.
+_OTHER_CHARGE = re.compile(
+    r"thuế|lệ\s+phí|nhà\s+nước|quản\s+lý|bảo\s+trì|dịch\s+vụ|lãi|phạt|đợt|còn\s+(?:lại|thiếu|nợ)",
+    re.I,
+)
+_NOT_CHARGED = re.compile(
+    rf"(?:không|chưa)\s+(?:\S+\s+){{0,3}}?(?:thu\b|{_PAYS})|miễn\s+(?:\S+\s+)?phí", re.I
+)
+
+
+def _transfer_fee(chunks: Sequence[ChunkRecord]) -> Span | None:
+    """The sentence by which the seller charges for a transfer of the contract."""
+    for chunk in chunks:
+        for sentence in _SENTENCE.finditer(chunk.noi_dung):
+            text = sentence.group()
+            if (
+                _TRANSFER_FEE_TO_SELLER.search(text)
+                and not _OTHER_CHARGE.search(text)
+                and not _NOT_CHARGED.search(text)
+            ):
+                return _trimmed(chunk, sentence)
+    return None
+
+
+_DEPOSIT = re.compile(r"đặt\s+cọc|tiền\s+cọc|khoản\s+cọc", re.I)
+_NO_DEPOSIT = re.compile(
+    r"(?:chưa|không)\s+(?:phải\s+|thu\s+|nhận\s+|nộp\s+|có\s+)?(?:bất\s+kỳ\s+)?"
+    r"(?:khoản\s+(?:tiền\s+)?)?(?:đặt\s+)?cọc[^.;\n]{0,80}",
+    re.I,
+)
+_DEPOSIT_INCLUDED = re.compile(
+    r"(?:đã\s+)?(?:bao\s+gồm|gồm)\s+(?:cả\s+)?(?:số\s+|khoản\s+)?(?:tiền\s+)?(?:đặt\s+)?cọc", re.I
+)
+
+
+# The buyer keeps the bank guarantee: chosen outright, or the seller owes the letter.
+_GUARANTEE_KEPT = re.compile(
+    r"Bên\s+mua\s+(?:đã\s+)?(?:lựa\s+)?chọn\s+(?:việc\s+)?có\s+(?:thư\s+)?bảo\s+lãnh"
+    r"|(?:chuyển|gửi|cung\s+cấp|bàn\s+giao|giao)\s+(?:bản\s+(?:gốc|chính)\s+)?thư\s+bảo\s+lãnh"
+    r"[^.;]{0,80}?\bcho\s+Bên\s+mua",
+    re.I,
+)
+_GUARANTEE_REFUSED = re.compile(
+    r"(?:không\s+(?:có|cần|yêu\s+cầu|lựa\s+chọn|nhận)|từ\s+chối|miễn)\s+"
+    r"(?:việc\s+)?(?:có\s+)?(?:thư\s+)?bảo\s+lãnh",
+    re.I,
+)
+
+
+# The choice itself, either way, exists only under Điều 26 khoản 3.
+_GUARANTEE_CHOICE = re.compile(
+    r"Bên\s+mua\s+(?:đã\s+)?(?:lựa\s+)?chọn\s+(?:việc\s+)?(?:không\s+)?có\s+bảo\s+lãnh", re.I
+)
+_SOCIAL_HOUSING_WORDS = re.compile(r"nhà\s+ở\s+xã\s+hội|\bNOXH\b", re.I)
+
+
+def _guarantee_kept(chunks: Sequence[ChunkRecord]) -> Span | None:
+    """The clause by which the buyer keeps the guarantee, unless another clause refuses it."""
+    return None if _find(chunks, _GUARANTEE_REFUSED) else _find(chunks, _GUARANTEE_KEPT)
+
+
+def _payment_schedule(b: _Builder, chunks: Sequence[ChunkRecord]) -> None:
+    """Shares of the price falling due first, before handover and before the certificate.
+
+    Added up from the numbered instalments. A total the contract states differently is a
+    conflict, not a choice made here.
+    """
+    schedule = read_payment_schedule(chunks)
+    if schedule is None:
+        return
+
+    def spans(rows) -> list[Span]:
+        return [Span(row.chunk, row.start, row.end) for row in rows]
+
+    first = schedule.instalments[0]
+    b.fact(
+        "payment_first_percent",
+        first.percent,
+        spans([first]),
+        status=EXTRACTED,
+        method=PAYMENT_SCHEDULE,
+    )
+    none_paid = _find(chunks, _NO_DEPOSIT)
+    if _DEPOSIT_INCLUDED.search(first.quote) or _find(chunks, _DEPOSIT) is None:
+        none_paid = none_paid or spans([first])[0]
+    if none_paid:
+        b.fact(
+            "payment_deposit_extra_percent",
+            Decimal(0),
+            [none_paid],
+            status=EXTRACTED,
+            method=PAYMENT_SCHEDULE,
+        )
+    for name, part in (
+        ("payment_before_handover_percent", schedule.before_handover),
+        ("payment_before_certificate_percent", schedule.before_certificate),
+    ):
+        if part is None:
+            continue
+        evidence = spans(part.rows)
+        if part.stated:
+            evidence.append(Span(*part.stated[1:]))
+        b.fact(
+            name,
+            [part.percent, part.stated[0]] if part.conflicts else part.percent,
+            evidence,
+            status=CONFLICT if part.conflicts else EXTRACTED,
+            method=PAYMENT_SCHEDULE,
+            raw=str(part.percent),
+        )
+
+
+def _sale_notices(chunks: Sequence[ChunkRecord]) -> list[tuple[date, str, Span]]:
+    """Ngày, phần nêu văn bản và đoạn trích của từng thông báo, sớm nhất trước."""
+    found = []
+    for chunk in chunks:
+        for m in (
+            *_SALE_NOTICE.finditer(chunk.noi_dung),
+            *_SALE_NOTICE_AFTER.finditer(chunk.noi_dung),
+        ):
+            if not _CONSTRUCTION_DEPARTMENT.search(m.group()):
+                continue
+            try:
+                day = date(int(m["y"]), int(m["m"]), int(m["d"]))
+            except ValueError:
+                continue
+            found.append((day, " ".join(m["van_ban"].split()), Span(chunk, m.start(), m.end())))
+    return sorted(found, key=lambda row: row[0])
+
+
+def _sale_eligibility(b: _Builder, chunks: Sequence[ChunkRecord], signing: date | None) -> None:
+    """Dự án đã đủ điều kiện bán trước 01/08/2024 chưa, đọc từ ngày của thông báo.
+
+    Không có thông báo thì không có fact. Thông báo ở cả hai phía của mốc, hoặc ký sau ngày
+    hợp đồng, là mâu thuẫn chứ không chọn hộ.
+    """
+    notices = _sale_notices(chunks)
+    if not notices:
+        return
+    before = {day < _NEW_LAW_FROM for day, _, _ in notices}
+    clear = len(before) == 1 and (signing is None or notices[-1][0] <= signing)
+    b.fact(
+        SALE_ELIGIBILITY_FACT,
+        before.pop() if clear else [day for day, _, _ in notices],
+        [span for _, _, span in notices],
+        status=REVIEW_PENDING if clear else CONFLICT,
+        method=SALE_NOTICE_DATE,
+        raw=notices[0][1],
+    )
+
+
+# The closing clause of a contract signed on paper: "lập thành 04 bản ..., Bên Mua giữ 01 bản".
+_PAPER_COPIES = re.compile(
+    r"lập\s+thành\s+(?:[^\W\d_]+\s+)?\(?\d{1,2}\)?(?:\s*\([^)]{1,20}\))?\s+bản\b"
+    r"(?:\s+gốc\b|[^.;]{0,160}?\bgiữ\b)",
+    re.I,
+)
+_SIGNED_ONLINE = re.compile(
+    r"chữ\s+ký\s+(?:số|điện\s+tử)\b|\bký\s+điện\s+tử\b|"
+    r"(?:hợp\s+đồng|giao\s+dịch|phương\s+(?:thức|tiện))\s+điện\s+tử\b",
+    re.I,
+)
+
+
+def _paper_contract(chunks: Sequence[ChunkRecord]) -> Span | None:
+    """Câu cho thấy hợp đồng lập bằng bản giấy; có nhắc ký điện tử thì không kết luận hộ."""
+    if _find(chunks, _SIGNED_ONLINE):
+        return None
+    return _find(chunks, _PAPER_COPIES)
 
 
 def extract_profile(
@@ -763,6 +1210,8 @@ def extract_profile(
         "acceptance_date",
     ):
         _resolve(b, name, found.get(name, []))
+    if not found.get("ten_ben_mua") and (named_buyer := _find_buyer(chunks)):
+        found["ten_ben_mua"] = [named_buyer]
     buyer = _resolve(b, "ten_ben_mua", found.get("ten_ben_mua", []))
     for name in (
         "la_nha_o_xa_hoi",
@@ -802,6 +1251,8 @@ def extract_profile(
             status=REVIEW_PENDING,
             method="COMPLETE_DRAFT_COURT_ONLY_V1",
         )
+    if "la_giao_dich_dien_tu" not in profile and (paper := _paper_contract(chunks)):
+        set_field("la_giao_dich_dien_tu", False, [paper], PAPER_COPIES)
     warranty = []
     if _find(chunks, _WARRANTY_APPENDIX_SUPERSEDES) is not None:
         for chunk in chunks:
@@ -825,11 +1276,12 @@ def extract_profile(
                         Span(chunk, match.start(), match.end()),
                     )
                 )
+        warranty.extend(_building_warranty_periods(chunks))
     months = _resolve(b, "warranty_months", warranty)
     if months is not None:
         spans = [c.span for c in warranty]
         b.fact("warranty_unit", "MONTH", spans, status=EXTRACTED, method=LITERAL)
-        if all(re.search(r"nhà ở|căn hộ|nhà chung cư", span.quote, re.I) for span in spans):
+        if all(_BUILDING_WORDS.search(span.quote) for span in spans):
             b.fact("warranty_subject", "BUILDING", spans, status=EXTRACTED, method=LITERAL)
         # A duration alone does not establish the commencement event.
         if start := _find(chunks, _WARRANTY_START):
@@ -841,6 +1293,13 @@ def extract_profile(
                 method=LITERAL,
             )
 
+    _resolve(b, "maintenance_stated_percent", _maintenance_shares(chunks))
+    _payment_schedule(b, chunks)
+    _resolve(b, "certificate_filing_days", _certificate_filing_days(chunks))
+    if charged := _transfer_fee(chunks):
+        b.fact("transfer_fee_charged", True, [charged], status=EXTRACTED, method=PHRASE)
+    if kept := _guarantee_kept(chunks):
+        b.fact("guarantee_refused", False, [kept], status=EXTRACTED, method=PHRASE)
     account_candidates = {
         key: list(found.get(key, []))
         for key in (
@@ -923,10 +1382,24 @@ def extract_profile(
     if future := _find(chunks, _FUTURE):
         set_field("tinh_trang_tai_san", "HINH_THANH_TRONG_TUONG_LAI", [future], DERIVED)
         set_field("la_nha_xay_moi", True, [future], DERIVED)
+        if signing is None or signing >= _NEW_LAW_FROM:  # ký trước đó thì luôn theo luật cũ
+            _sale_eligibility(b, chunks, signing)
     elif new_bldg := _find(chunks, _NEW_BUILDING):
         set_field("la_nha_xay_moi", True, [new_bldg], DERIVED)
     if "la_nha_o_xa_hoi" not in profile and (social := _find(chunks, _SOCIAL_HOUSING_TITLE)):
         set_field("la_nha_o_xa_hoi", True, [social], DERIVED)
+    # The bank guarantee for buyers of a future home does not exist for social housing
+    # (Luật Kinh doanh bất động sản 2023, Điều 26 khoản 8). Any mention of it leaves this open.
+    if (
+        "la_nha_o_xa_hoi" not in profile
+        and profile.get("tinh_trang_tai_san") == "HINH_THANH_TRONG_TUONG_LAI"
+        and (signing is None or signing >= _NEW_LAW_FROM)
+        and (choice := _find(chunks, _GUARANTEE_CHOICE) or _guarantee_kept(chunks))
+        and _find(chunks, _SOCIAL_HOUSING_WORDS) is None
+    ):
+        set_field("la_nha_o_xa_hoi", False, [choice], DERIVED)
+    if "la_hop_dong_theo_mau" not in profile and (form := _find(chunks, _REGISTERED_FORM)):
+        set_field("la_hop_dong_theo_mau", True, [form], DERIVED)
 
     seller_block = _find_seller(chunks)
     label_candidates = found.get("ten_ben_ban", [])

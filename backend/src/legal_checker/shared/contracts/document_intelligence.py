@@ -71,6 +71,14 @@ class ExternalEvidence(Model):
     verified: bool = False
 
 
+# Whether the project could already be sold before 01/08/2024 (Article 83(5)), and the method
+# that reads it from the construction department's notice the contract cites.
+SALE_ELIGIBILITY_FACT = "transition.future_sale_eligible_before_20240801"
+SALE_NOTICE_DATE = "SALE_NOTICE_DATE"
+# Reads "not an electronic transaction" from the clause on the paper copies each party keeps.
+PAPER_COPIES = "PAPER_COPIES_V1"
+
+
 class ExtractedFact(Model):
     trich_xuat_id: str
     ten_truong: str

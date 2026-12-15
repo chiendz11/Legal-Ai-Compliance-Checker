@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { useMemo, useRef, useState } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 
 import type { CaseRecord } from "../shared/api/client";
 import { useCases } from "../shared/api/queries";
 import { Icon } from "../shared/components/icons";
-import { DevWorkspaceSwitch, SidebarHead, type SidebarProps, UserBox } from "./Sidebar";
+import { useDismiss } from "../shared/useDismiss";
+import { AccountMenu } from "./AccountMenu";
+import { SidebarHead, type SidebarProps } from "./Sidebar";
 import { NotificationBell } from "../features/notifications/NotificationBell";
 
 /** Client-facing state of one contract, from the case summary (no extra request per item). */
@@ -23,7 +25,7 @@ export function clientStage(item: CaseRecord): ClientStage {
 
 export const STAGE_TEXT: Record<ClientStage, string> = {
   analysing: "Đang phân tích",
-  draft: "Bản nháp AI (riêng tư)",
+  draft: "Báo cáo sơ bộ (chỉ bạn xem)",
   lawyer: "Chờ luật sư / đang thẩm định",
   official: "Đã được luật sư xác nhận",
   declined: "Văn phòng từ chối tiếp nhận",
@@ -51,8 +53,114 @@ function dayGroup(isoDate: string): "today" | "week" | "older" {
 const GROUPS = [
   ["today", "Hôm nay"],
   ["week", "7 ngày qua"],
-  ["older", "Trước đó"],
+  ["older", "Cũ hơn"],
 ] as const;
+
+/** One row per dot colour: declined and failed share the red dot. */
+const LEGEND: [ClientStage, string][] = [
+  ["analysing", STAGE_TEXT.analysing],
+  ["draft", STAGE_TEXT.draft],
+  ["lawyer", STAGE_TEXT.lawyer],
+  ["official", STAGE_TEXT.official],
+  ["declined", "Văn phòng từ chối hoặc phân tích lỗi"],
+];
+
+/** Same query for the sidebar and the home page's recent cards, so it loads once. */
+export function useClientHistory(search = "") {
+  return useCases({ page_size: 100, q: search.trim() || undefined });
+}
+
+/** "Lịch sử" heading: "?" explains the dot colours, the magnifier opens the search box. */
+function HistoryHead({
+  search,
+  onSearch,
+  empty,
+}: {
+  search: string;
+  onSearch: (text: string) => void;
+  empty: boolean; // nothing to explain or search yet
+}) {
+  const [searching, setSearching] = useState(false);
+  const toggleSearch = () => {
+    if (searching) onSearch("");
+    setSearching(!searching);
+  };
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useDismiss(open, box, () => setOpen(false));
+  if (empty)
+    return (
+      <div className="sb-history-head">
+        <h2 className="sb-group-title">Lịch sử</h2>
+      </div>
+    );
+  return (
+    <div className="sb-history-head">
+      <div className="sb-history-title" ref={box}>
+      <h2 className="sb-group-title">Lịch sử</h2>
+      <button
+        type="button"
+        className="legend-btn"
+        aria-label="Ý nghĩa các chấm màu"
+        title="Ý nghĩa các chấm màu"
+        aria-expanded={open}
+        aria-controls="stage-legend"
+        onClick={() => setOpen(!open)}
+      >
+        ?
+      </button>
+      {open && (
+        <ul id="stage-legend" className="stage-legend" aria-label="Chú thích trạng thái">
+          {LEGEND.map(([stage, text]) => (
+            <li key={stage}>
+              <i className={`stage-dot stage-${stage}`} aria-hidden="true" />
+              {text}
+            </li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        className="sb-search-btn"
+        aria-label={searching ? "Đóng tìm kiếm" : "Tìm hợp đồng"}
+        title={searching ? "Đóng tìm kiếm" : "Tìm hợp đồng"}
+        aria-expanded={searching}
+        onClick={toggleSearch}
+      >
+        <Icon name={searching ? "x" : "search"} />
+      </button>
+      </div>
+      {searching && (
+        <label className="sb-search">
+          <Icon name="search" />
+          <input
+            type="text"
+            autoFocus
+            value={search}
+            placeholder="Tìm hợp đồng…"
+            aria-label="Tìm hợp đồng theo tên"
+            onChange={(e) => onSearch(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && toggleSearch()}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** Placeholder rows shaped like the history list while it loads. */
+function HistorySkeleton() {
+  return (
+    <div className="sb-group" role="status" aria-label="Đang tải lịch sử">
+      {[72, 88, 64, 80, 92, 70, 84, 60].map((width, i) => (
+        <span key={i} className="sb-history-item" aria-hidden="true">
+          <i className="skeleton sk-dot" />
+          <i className="skeleton sk-line sb-label" style={{ width: `${width}%` }} />
+        </span>
+      ))}
+    </div>
+  );
+}
 
 /**
  * Client portal sidebar, like an AI-assistant history: a big "new check" button, a quick
@@ -60,7 +168,7 @@ const GROUPS = [
  */
 export function ClientSidebar(props: SidebarProps) {
   const [search, setSearch] = useState("");
-  const cases = useCases({ page_size: 100, q: search.trim() || undefined });
+  const cases = useClientHistory(search);
   const location = useLocation();
   const items = cases.data?.items ?? [];
   const grouped = useMemo(() => {
@@ -75,26 +183,35 @@ export function ClientSidebar(props: SidebarProps) {
   return (
     <aside className="sidebar client-sidebar" aria-label="Lịch sử hợp đồng">
       <SidebarHead {...props} home="kiểm tra hợp đồng mới" />
-      <Link className="button primary sb-cta" to="/" title="Kiểm tra hợp đồng mới">
-        <Icon name="plus" />
-        <span className="sb-label">Kiểm tra hợp đồng mới</span>
-      </Link>
-      <label className="sb-search">
-        <Icon name="search" />
-        <input
-          type="search"
-          value={search}
-          placeholder="Tìm hợp đồng…"
-          aria-label="Tìm hợp đồng theo tên"
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </label>
+      <nav className="sb-nav" aria-label="Điều hướng chính">
+        <NavLink
+          to="/"
+          end
+          className={({ isActive }) => (isActive ? "sb-link active" : "sb-link")}
+          title="Kiểm tra hợp đồng mới"
+        >
+          <Icon name="edit" />
+          <span className="sb-label">Kiểm tra hợp đồng mới</span>
+        </NavLink>
+      </nav>
+      <HistoryHead
+        search={search}
+        onSearch={setSearch}
+        empty={cases.isSuccess && items.length === 0 && !search}
+      />
       <nav className="sb-history" aria-label="Hợp đồng của tôi">
         {cases.isPending ? (
-          <p className="muted small sb-label">Đang tải…</p>
+          <HistorySkeleton />
+        ) : cases.isError ? (
+          <p className="muted small sb-label">
+            Không tải được lịch sử.{" "}
+            <button type="button" className="link" onClick={() => void cases.refetch()}>
+              Thử lại
+            </button>
+          </p>
         ) : items.length === 0 ? (
           <p className="muted small sb-label">
-            {search ? "Không tìm thấy hợp đồng." : "Chưa có hợp đồng nào. Tải lên để bắt đầu."}
+            {search ? "Không tìm thấy hợp đồng." : "Chưa có hợp đồng."}
           </p>
         ) : (
           GROUPS.map(([key, title]) => {
@@ -102,7 +219,10 @@ export function ClientSidebar(props: SidebarProps) {
             if (!list?.length) return null;
             return (
               <div key={key} className="sb-group">
-                <p className="sb-group-title sb-label">{title}</p>
+                {/* Nothing recent: the "Lịch sử" heading already names the only group. */}
+                {!(key === "older" && grouped.size === 1) && (
+                  <p className="sb-group-title sb-label">{title}</p>
+                )}
                 {list.map((item) => {
                   const href = caseLink(item);
                   const stage = clientStage(item);
@@ -140,21 +260,8 @@ export function ClientSidebar(props: SidebarProps) {
         )}
       </nav>
       <div className="sb-foot">
-        <ul className="stage-legend sb-label" aria-label="Chú thích trạng thái">
-          {(["analysing", "draft", "lawyer", "official", "declined"] as const).map((stage) => (
-            <li key={stage}>
-              <i className={`stage-dot stage-${stage}`} aria-hidden="true" />
-              {STAGE_TEXT[stage]}
-            </li>
-          ))}
-        </ul>
-        <DevWorkspaceSwitch />
-        <NavLink to="/help" className="sb-link" title="Hướng dẫn">
-          <Icon name="help" />
-          <span className="sb-label">Hướng dẫn</span>
-        </NavLink>
         <div className="sb-foot-row">
-          <UserBox />
+          <AccountMenu />
           <NotificationBell />
         </div>
       </div>

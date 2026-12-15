@@ -7,7 +7,7 @@ from typing import Any, Literal, Protocol
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
 from legal_checker.modules.legal_knowledge.policies import load_scope_policy
 from legal_checker.shared.contracts.common import Context
-from legal_checker.shared.contracts.document_intelligence import ContractProfile
+from legal_checker.shared.contracts.document_intelligence import PAPER_COPIES, ContractProfile
 from legal_checker.shared.contracts.scope import ScopeResolution
 from legal_checker.shared.ids import requirement_instance_id
 
@@ -152,6 +152,12 @@ def get_field(profile: ContractProfile, name: str) -> FieldValue:
                             and value is False
                             and f.trang_thai == "DERIVED_REVIEW_PENDING"
                             and f.phuong_phap == "COMPLETE_DRAFT_COURT_ONLY_V1"
+                        )
+                        or (
+                            name == "la_giao_dich_dien_tu"
+                            and value is False
+                            and f.trang_thai == "DERIVED_REVIEW_PENDING"
+                            and f.phuong_phap == PAPER_COPIES
                         )
                         or (
                             f.trang_thai == "DERIVED_REVIEW_PENDING"

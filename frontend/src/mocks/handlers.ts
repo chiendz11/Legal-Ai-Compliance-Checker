@@ -1,5 +1,7 @@
 import { http, HttpResponse } from "msw";
 
+import { attentionOf } from "../features/reports/attention";
+import { buildIndex } from "../features/reports/reportIndex";
 import type { CaseRecord, Page, ReportRecord } from "../shared/api/client";
 
 // Lazy so each ~600 KB fixture loads only when a mocked route needs it.
@@ -72,6 +74,10 @@ export const handlers = [
         latest_report_id: record.report.bao_cao_id,
         latest_report_status: record.report.report_status,
         review_request_status: "NONE",
+        attention_count: attentionOf(
+          record.report.report_json,
+          buildIndex(record.report.report_json),
+        ).total,
         requirement_status_counts: Object.fromEntries(
           [...new Set(statuses)].map((s) => [s, statuses.filter((x) => x === s).length]),
         ),

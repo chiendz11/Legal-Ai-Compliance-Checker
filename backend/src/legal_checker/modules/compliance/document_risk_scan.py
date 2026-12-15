@@ -7,12 +7,10 @@ universal contract-law topics, then matches them to applicable criteria for C07.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -303,6 +301,27 @@ def infer_criterion_topics(criterion: dict[str, Any], topic_name: str = "") -> s
     return topics
 
 
+# Rules about the contract as a whole rather than one clause of it, in folded wording.
+_WHOLE_CONTRACT = re.compile(
+    r"trai (?:quy dinh|phap luat|noi dung|dao duc|nguyen tac|dieu cam|yeu cau)"
+    r"|(?:tuan thu|phu hop)[^.;]{0,30}phap luat"
+    r"|khong duoc|bao ve (?:quyen loi )?nguoi tieu dung|quyen va nghia vu|mat can bang"
+)
+
+
+def needs_whole_contract(criterion: dict[str, Any]) -> bool:
+    """Whether a clause in any part of the contract can break this criterion.
+
+    A rule on one named content is already given the clauses about it. Adding whatever the scan
+    flagged there changed its evidence from run to run and almost never carried its answer: 5 of
+    about 1100 findings over 25 stored runs. The four breaches among them are on rules this
+    function accepts; the fifth said the contract is in Vietnamese.
+    """
+    return criterion.get("loai_kiem_tra") == "PROHIBITED_CLAUSE" or bool(
+        _WHOLE_CONTRACT.search(fold(criterion.get("noi_dung") or ""))
+    )
+
+
 def _violated_predicates(knowledge: Any) -> dict[str, str]:
     tables = getattr(knowledge, "tables", None)
     if not isinstance(tables, dict):
@@ -376,6 +395,8 @@ class DocumentRiskMap:
                 continue
             for crit in knowledge.criteria_for(req.requirement_version_id):
                 cid = crit["tieu_chi_id"]
+                if not needs_whole_contract(crit):
+                    continue
                 t_name = parent_topic(crit, knowledge)
                 crit_topics, is_explicit = _explicit_criterion_topics(crit, t_name)
                 crit_specific = f"{crit.get('noi_dung') or ''} {violated_by_cid.get(cid, '')}"
@@ -476,15 +497,15 @@ class DocumentRiskScanner:
     def __init__(
         self,
         client,
-        artifact_dir: Path,
         *,
         max_batch_chars: int = 14000,
         max_calls: int = 24,
+        max_parallel_calls: int = 1,
     ):
         self.client = client
-        self.artifact_dir = Path(artifact_dir)
         self.max_batch_chars = max(4000, max_batch_chars)
         self.max_calls = max(1, max_calls)
+        self.max_parallel_calls = max(1, max_parallel_calls)
         self.calls = 0
 
     def scan(
@@ -497,48 +518,13 @@ class DocumentRiskScanner:
         if not self.client or not coverage or not coverage.all_pages_have_text or not chunks:
             return None
 
-        chunk_manifest = {
-            c.doan_id: hashlib.sha256(c.noi_dung.encode()).hexdigest() for c in chunks
-        }
-        cache_key = hashlib.sha256(
-            json.dumps(
-                {
-                    "prompt": PROMPT,
-                    "source_sha256": coverage.source_sha256,
-                    "extraction_version": coverage.extraction_version,
-                    "chunks": chunk_manifest,
-                },
-                ensure_ascii=False,
-                sort_keys=True,
-            ).encode()
-        ).hexdigest()[:24]
-        cache_path = self.artifact_dir / f"risk_scan_{cache_key}.json"
-        if cache_path.is_file():
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if "GOLD_ORACLE" not in cached.get("model_versions", ()):
-                flagged = [FlaggedClause(**row) for row in cached["flagged"]]
-                return DocumentRiskMap(
-                    flagged=flagged,
-                    model_versions=cached["model_versions"],
-                    calls=0,
-                    diagnostic={
-                        "module": "C07",
-                        "code": "DOCUMENT_RISK_SCAN_COMPLETED",
-                        "prompt_version": PROMPT,
-                        "cached": True,
-                        "flagged_count": len(flagged),
-                    },
-                )
-
         chunk_order_map = {c.doan_id: idx for idx, c in enumerate(chunks)}
         groups = _groups(chunks, self.max_batch_chars)
         flagged_by_key: dict[tuple[str, RiskTopic, RiskKind], FlaggedClause] = {}
         models: set[str] = set()
         completed_batches = 0
 
-        for index, group in enumerate(groups, 1):
-            if not orchestration.workload_enabled() and self.calls >= self.max_calls:
-                break
+        def read(index, group):
             chunk_aliases = {f"D{i}": c for i, c in enumerate(group, 1)}
             schema = _batch_schema(chunk_aliases)
             payload = {
@@ -555,8 +541,9 @@ class DocumentRiskScanner:
                 ],
             }
             parsed: DocumentRiskScanBatch | None = None
+            model, calls = None, 0
             for attempt in range(2):
-                self.calls += 1
+                calls += 1
                 try:
                     response = self.client.complete(
                         context,
@@ -588,14 +575,32 @@ class DocumentRiskScanner:
                     ):
                         raise ValueError("invalid chunk_alias or empty summary")
                     parsed = candidate
-                    models.add(response.model_version)
+                    model = response.model_version
                     break
                 except (ValueError, ValidationError):
                     if attempt == 0:
                         continue
                     parsed = None
+            return chunk_aliases, parsed, model, calls
+
+        def in_turn():
+            for index, group in enumerate(groups, 1):
+                if not orchestration.workload_enabled() and self.calls >= self.max_calls:
+                    return
+                yield read(index, group)
+
+        if self.max_parallel_calls > 1 and not orchestration.workload_enabled():
+            # The parts are independent; the answers are still merged in contract order.
+            sent = groups[: self.max_calls]
+            with ThreadPoolExecutor(max_workers=self.max_parallel_calls) as pool:
+                answers = list(pool.map(read, range(1, len(sent) + 1), sent))
+        else:
+            answers = in_turn()
+        for chunk_aliases, parsed, model, calls in answers:
+            self.calls += calls
             if parsed is None:
                 continue
+            models.add(model)
             completed_batches += 1
             for item in parsed.flagged_clauses:
                 ch = chunk_aliases[item.chunk_alias]
@@ -614,32 +619,6 @@ class DocumentRiskScanner:
             flagged_by_key.values(),
             key=lambda x: (_RISK_KIND_PRIORITY.get(x.risk_kind, 9), x.chunk_order, x.doan_id),
         )
-        if completed_batches == len(groups) and models and "GOLD_ORACLE" not in models:
-            self.artifact_dir.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(
-                json.dumps(
-                    {
-                        "flagged": [
-                            {
-                                "doan_id": f.doan_id,
-                                "page_start": f.page_start,
-                                "page_end": f.page_end,
-                                "topic": f.topic,
-                                "risk_kind": f.risk_kind,
-                                "summary": f.summary,
-                                "chunk_order": f.chunk_order,
-                            }
-                            for f in flagged
-                        ],
-                        "model_versions": sorted(models),
-                    },
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
-            tmp.replace(cache_path)
-
         return DocumentRiskMap(
             flagged=flagged,
             model_versions=sorted(models),

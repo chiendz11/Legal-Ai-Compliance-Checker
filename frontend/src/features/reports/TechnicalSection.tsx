@@ -9,7 +9,7 @@ export function TechnicalSection({ record }: { record: ReportRecord }) {
   return (
     <>
       <Notice tone="info">
-        Phần này dành cho kỹ sư và chuyên viên muốn kiểm tra lại cách hệ thống ra kết quả: quy định
+        Phần này dành cho kỹ sư và luật sư muốn kiểm tra lại cách hệ thống ra kết quả: quy định
         nào được xét và vì sao, phiên bản kho tri thức và lần chạy đã dùng. Người đọc báo cáo thông
         thường không cần xem.
       </Notice>

@@ -6,6 +6,7 @@ approve gates, turn an unsupported proposal into SATISFIED, or replace a reviewe
 
 import hashlib
 import json
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -13,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from legal_checker.modules.compliance.decision_rules import parse_json_object
 from legal_checker.shared.llm.types import LlmClientError
 
-PROMPT = "C07_ADVERSE_EVIDENCE_V3"
+PROMPT = "C07_ADVERSE_EVIDENCE_V6"
 INSTRUCTIONS = """Kiểm tra độc lập bằng chứng cho đề xuất VIOLATED trong một criterion.
 Chỉ xét câu trích dẫn thực sự được cung cấp (quotes) cùng đoạn gốc bao quanh trong
 surrounding_chunk_context (nếu có) và tín hiệu đối chiếu tất định từ backend
@@ -45,6 +46,31 @@ dung điều kiện giao dịch chung không trái pháp luật BVNTD), trích d
 toán, bàn giao, phạt/chấm dứt, tiện ích hoặc nội quy chứng minh đúng hành vi bất cân xứng,
 đơn phương hoặc miễn trừ rộng nêu trong predicate LÀ ĐÚNG PHẠM VI (KHÔNG trả UNSUPPORTED
 chỉ vì điều khoản nằm ở mục thanh toán, bàn giao hay nội quy).
+violated_rule thường viết "Chỉ kết luận VIOLATED khi bằng chứng chứng minh trái mệnh đề:
+<mệnh đề của tiêu chí>. <các dạng vi phạm dùng chung cho cả nhóm tiêu chí>". Điều kiện
+quyết định là trái chính mệnh đề đó. Nếu có interpretation_notes thì phạm vi của tiêu chí
+theo đúng ghi chú đó, kể cả khi ghi chú hẹp hơn hoặc nêu rõ thêm nội dung thuộc tiêu chí.
+Câu hỏi phải trả lời trước: điều khoản được trích có làm chính mệnh đề đó không còn đúng
+hoặc không còn đạt mức yêu cầu không?
+- Mệnh đề chỉ đòi một nội dung hoặc một mức cụ thể (thời hạn, địa chỉ, tên, số tiền, mốc,
+  phương thức) mà hợp đồng đã có hoặc đã đạt, còn điều khoản được trích là một vấn đề khác
+  trong cùng nhóm: trả UNSUPPORTED, dù vấn đề đó có thật và dù nó giống một dạng vi phạm
+  dùng chung; tiêu chí khác sẽ xét vấn đề đó. Ví dụ: mệnh đề "bảo hành ít nhất 60 tháng",
+  hợp đồng ghi 60 tháng, trích điều khoản từ chối bảo hành khi báo hỏng muộn; mệnh đề "địa
+  chỉ các bên xác định được", trích điều khoản coi như đã nhận thông báo.
+- Nội dung bắt buộc còn bỏ trống là chưa hoàn thiện, không phải VIOLATED: trả UNSUPPORTED.
+- Mệnh đề rộng (nội dung bảo hành, trường hợp loại trừ bảo hành, loại trừ trách nhiệm, chế
+  tài, mất cân bằng quyền và nghĩa vụ) bị trái trực tiếp bởi điều khoản hạn chế quyền hoặc
+  miễn trách nhiệm đúng nội dung đó: vẫn xét SUPPORTED như trên.
+Nếu có state_form_sentences thì các câu trong danh sách đó giữ nguyên hợp đồng mẫu do Nhà nước
+ban hành, chỉ khác các giá trị đã điền (filled_values). Câu chữ của mẫu không phải vi phạm của
+bên bán: chỉ SUPPORTED khi một câu NGOÀI danh sách, hoặc chính giá trị đã điền, trái predicate;
+nếu không, UNSUPPORTED.
+Khi SUPPORTED:
+- decisive_text: chép nguyên văn từ hợp đồng câu ngắn nhất tự nó thể hiện hành vi vi phạm, không
+  chép câu chỉ nêu bối cảnh. Nếu cả câu của mẫu và câu ngoài mẫu đều vi phạm, chép câu ngoài mẫu.
+- faulty_filled_value: chỉ điền khi decisive_text là câu của mẫu và điền một giá trị khác vào chỗ
+  trống thì hết vi phạm; chép đúng giá trị đó từ filled_values. Các trường hợp khác để null.
 Chưa rõ ngữ cảnh/ngoại lệ sau khi đọc đủ đoạn gốc thì UNCERTAIN. Không tạo quote mới.
 Không trả kết luận tuân thủ thay thế, human_verified, gates hoặc xác nhận pháp lý.
 """
@@ -54,10 +80,14 @@ class SupportCheck(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     explanation: str
     supporting_quote_ids: list[str]
+    decisive_text: str | None = None
+    faulty_filled_value: str | None = None
     verdict: Literal["SUPPORTED", "UNSUPPORTED", "UNCERTAIN"]
 
 
-def check_adverse_evidence(client, context, observation, package, *, selected_chunks=None):
+def check_adverse_evidence(
+    client, context, observation, package, *, selected_chunks=None, form_sentences=None
+):
     """Return an audited check bound to this exact proposal and evidence payload."""
     if not observation.evidence:
         raise LlmClientError("ADVERSE_EVIDENCE_NOT_SUPPORTED")
@@ -69,9 +99,13 @@ def check_adverse_evidence(client, context, observation, package, *, selected_ch
         "related_legal_articles": package.get("related_legal_articles"),
         "exceptions": package.get("exceptions"),
         "interpretation_notes": package.get("interpretation_notes"),
-        "proposed_explanation": observation.giai_thich,
+        # The second reader checks the finding against the quotes; the proposed fix is not part
+        # of what it is asked to support.
+        "proposed_explanation": re.split(r"\s*Gợi ý sửa:", observation.giai_thich)[0],
         "quotes": quotes,
     }
+    if form_sentences:
+        payload["state_form_sentences"] = form_sentences
     for key in (
         "cross_clause_consistency_signals",
         "document_fact_sheet",

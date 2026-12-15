@@ -2,6 +2,9 @@
 
 import hashlib
 import json
+from copy import deepcopy
+from threading import Lock
+from time import sleep
 
 import pytest
 from legal_checker.modules.compliance.criterion_reasoner import reason
@@ -394,8 +397,6 @@ def test_later_positive_cannot_bypass_failed_subject_verification(tmp_path, reas
 
 
 def test_criterion_subsets_still_form_a_complete_source_matrix(tmp_path, reasoning_case):
-    from copy import deepcopy
-
     prepared = prepare(tmp_path, reasoning_case)
     knowledge, request, ctx, profile, coverage, records = prepared
     second = deepcopy(knowledge.criteria["CRITERION_1"])
@@ -445,8 +446,6 @@ def test_intermediary_predicate_does_not_accept_buyer_conduct_as_its_subject():
 
 
 def _two_criterion_review(prepared):
-    from copy import deepcopy
-
     knowledge, _, _, _, _, records = prepared
     second = deepcopy(knowledge.criteria["CRITERION_1"])
     second["tieu_chi_id"] = "CRITERION_2"
@@ -473,6 +472,7 @@ def test_joint_review_deduplicates_legal_text_and_keeps_every_matrix_cell(tmp_pa
     assert bundle.diagnostic["http_requests"] == 1
     if article_id:
         payload = client.calls[0]["payload"]
+        assert "run" not in " ".join(payload).lower() and "context" not in payload
         assert payload["legal_article_catalog"] == [
             {"article_ref": "A1", "text": "Exact pinned legal article text."}
         ]
@@ -543,8 +543,6 @@ def test_adaptive_recovery_cannot_exceed_budget_or_store_partial_proof(tmp_path,
 def test_prohibited_clause_without_subject_support_is_marked_absent_not_uncertain(
     tmp_path, reasoning_case
 ):
-    from copy import deepcopy
-
     prepared = prepare(tmp_path, reasoning_case, "PROHIBITED_CLAUSE")
     knowledge, request, ctx, profile, coverage, records = prepared
     criterion = deepcopy(knowledge.criteria["CRITERION_1"])
@@ -601,8 +599,6 @@ def test_timeout_and_output_truncated_trigger_adaptive_split_without_workload(
 def test_local_condition_ds418_recovers_from_false_fdr_absent_when_penalty_clause_present(
     tmp_path, reasoning_case
 ):
-    from copy import deepcopy
-
     prepared = prepare(tmp_path, reasoning_case, "DOI_CHIEU_CO_DIEU_KIEN")
     knowledge, request, ctx, profile, coverage, records = prepared
     criterion = deepcopy(knowledge.criteria["CRITERION_1"])
@@ -744,7 +740,40 @@ def test_transient_http_error_retries_once_and_recovers_cleanly(tmp_path, reason
     assert bundle.verifications[0].gates.absence_verified is True
 
 
-@pytest.mark.parametrize("error_code", ["TEMPORARY_HTTP_ERROR", "TIMEOUT"])
+def test_one_malformed_answer_is_asked_again_and_does_not_discard_the_scan(
+    tmp_path, reasoning_case
+):
+    prepared = prepare(tmp_path, reasoning_case)
+    _two_criterion_review(prepared)
+    knowledge, request, ctx, profile, coverage, records = prepared
+
+    class _MalformedOnceClient(MatrixClient):
+        failed = False
+
+        def complete(self, context, **kwargs):
+            aliases = [c["criterion_alias"] for c in kwargs["payload"]["criteria"]]
+            if "C2" in aliases and not self.failed:
+                self.failed = True
+                self.calls.append(kwargs)
+                raise LlmClientError("INVALID_RESPONSE_JSON")
+            return super().complete(context, **kwargs)
+
+    client = _MalformedOnceClient("ABSENT")
+    bundle = FullDocumentReviewer(client, tmp_path / "artifacts", max_criteria_per_call=1).review(
+        ctx,
+        profile,
+        request.payload.requirements,
+        request.payload.chunks,
+        knowledge,
+        records,
+        coverage,
+    )
+    assert len(client.calls) == 3  # C1, then C2 twice
+    assert bundle.diagnostic["degraded_tile_count"] == 0
+    assert all(v.gates.absence_verified for v in bundle.verifications)
+
+
+@pytest.mark.parametrize("error_code", ["TEMPORARY_HTTP_ERROR", "TIMEOUT", "INVALID_RESPONSE_JSON"])
 def test_persistent_transient_tile_error_isolates_only_failed_tile_to_uncertain(
     tmp_path, reasoning_case, error_code
 ):
@@ -808,3 +837,125 @@ def test_widespread_or_non_transient_provider_error_still_fails_closed(
     assert set((tmp_path / "artifacts").rglob("*.json")) == before
     if error_code == "AUTH_ERROR":
         assert len(client.calls) == 1  # Non-transient error fails immediately without retry.
+
+
+class _SlowMatrixClient(MatrixClient):
+    """Holds each answer a moment, so overlapping requests can be counted."""
+
+    def __init__(self, *args, fail=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fail, self.lock, self.now, self.peak = fail, Lock(), 0, 0
+
+    def complete(self, context, **kwargs):
+        with self.lock:
+            self.now += 1
+            self.peak = max(self.peak, self.now)
+        try:
+            sleep(0.02)
+            if self.fail:
+                self.calls.append(kwargs)
+                raise LlmClientError(self.fail)
+            return super().complete(context, **kwargs)
+        finally:
+            with self.lock:
+                self.now -= 1
+
+
+def _many_criterion_review(prepared, count):
+    knowledge, _, _, _, _, records = prepared
+    rules = list(knowledge.tables["quy_tac_quyet_dinh"])
+    for number in range(2, count + 1):
+        key = f"CRITERION_{number}"
+        knowledge.criteria[key] = {
+            **deepcopy(knowledge.criteria["CRITERION_1"]),
+            "tieu_chi_id": key,
+        }
+        for rule in rules:
+            copied = {**deepcopy(rule), "tieu_chi_id": key}
+            copied["quy_tac_id"] += f"_{number}"
+            knowledge.tables["quy_tac_quyet_dinh"].append(copied)
+        records.append(records[0].model_copy(update={"tieu_chi_id": key}, deep=True))
+
+
+def _tiled(tmp_path, prepared, client, **options):
+    knowledge, request, ctx, profile, coverage, records = prepared
+    reviewer = FullDocumentReviewer(
+        client, tmp_path / "artifacts", max_criteria_per_call=1, **options
+    )
+    return reviewer, lambda: reviewer.review(
+        ctx,
+        profile,
+        request.payload.requirements,
+        request.payload.chunks,
+        knowledge,
+        records,
+        coverage,
+    )
+
+
+def test_parallel_tiles_give_the_sequential_result(tmp_path, reasoning_case):
+    prepared = prepare(tmp_path, reasoning_case)
+    _many_criterion_review(prepared, 9)
+    one, many = _SlowMatrixClient("PRESENT"), _SlowMatrixClient("PRESENT")
+    _, sequential = _tiled(tmp_path, prepared, one)
+    _, parallel = _tiled(tmp_path, prepared, many, max_parallel_calls=4)
+    expected, got = sequential(), parallel()
+    assert one.peak == 1
+    assert 1 < many.peak <= 4
+    assert got.artifact == expected.artifact
+    assert got.decisions == expected.decisions
+    assert got.diagnostic == expected.diagnostic
+
+    def sent(client):
+        return sorted(json.dumps(call, sort_keys=True) for call in client.calls)
+
+    assert sent(many) == sent(one)
+
+
+def test_parallel_split_recovery_matches_sequential(tmp_path, reasoning_case):
+    prepared = prepare(tmp_path, reasoning_case)
+    _many_criterion_review(prepared, 8)
+    knowledge, request, ctx, profile, coverage, records = prepared
+    bundles, calls = [], []
+    for parallel in (1, 4):
+        client = SplitOnlyClient()
+        reviewer = FullDocumentReviewer(
+            client, tmp_path / "artifacts", max_criteria_per_call=2, max_parallel_calls=parallel
+        )
+        reviewer.max_calls = 200
+        bundles.append(
+            reviewer.review(
+                ctx,
+                profile,
+                request.payload.requirements,
+                request.payload.chunks,
+                knowledge,
+                records,
+                coverage,
+            )
+        )
+        calls.append((len(client.calls), reviewer.calls, reviewer.cost))
+    assert calls[0] == calls[1]
+    assert bundles[0].artifact.parts == bundles[1].artifact.parts
+    assert bundles[0].diagnostic == bundles[1].diagnostic
+
+
+def test_parallel_tiles_never_send_past_the_call_budget(tmp_path, reasoning_case):
+    prepared = prepare(tmp_path, reasoning_case)
+    _many_criterion_review(prepared, 9)
+    client = _SlowMatrixClient()
+    reviewer, run = _tiled(tmp_path, prepared, client, max_calls=5, max_parallel_calls=4)
+    with pytest.raises(LlmClientError, match="DOCUMENT_REVIEW_CALL_LIMIT"):
+        run()
+    assert len(client.calls) == reviewer.calls == reviewer.cost == 5
+
+
+def test_parallel_tiles_stop_on_a_fatal_error_and_charge_what_was_sent(tmp_path, reasoning_case):
+    prepared = prepare(tmp_path, reasoning_case)
+    _many_criterion_review(prepared, 9)
+    client = _SlowMatrixClient(fail="AUTH_ERROR")
+    reviewer, run = _tiled(tmp_path, prepared, client, max_parallel_calls=4)
+    with pytest.raises(LlmClientError, match="AUTH_ERROR"):
+        run()
+    # Each worker may already have started its next tile; nothing queued behind them is sent.
+    assert len(client.calls) == reviewer.calls == reviewer.cost <= 8

@@ -562,7 +562,9 @@ def test_full_document_review_splits_prohibited_clause_into_smaller_batches(
 
 
 def test_semantic_instructions_disallow_satisfied_on_unfilled_placeholders():
-    assert PROMPT_VERSION == "C07_SEMANTIC_V23"
+    assert PROMPT_VERSION == "C07_SEMANTIC_V26"
+    # A problem outside the criterion never changes its answer, in any of the four findings.
+    assert "PHẠM VI TIÊU CHÍ" in INSTRUCTIONS
     assert "EVIDENCE-FIRST" in INSTRUCTIONS
     assert "document_risk_signals" in INSTRUCTIONS
     assert "unfilled_placeholders_in_selected_chunks" in INSTRUCTIONS
@@ -570,6 +572,34 @@ def test_semantic_instructions_disallow_satisfied_on_unfilled_placeholders():
     assert "mới không đề xuất SATISFIED" in INSTRUCTIONS
     assert "chỉ đánh giá nội dung điều khoản đang xét" in INSTRUCTIONS
     assert "ô trống ở trường điền khác" in INSTRUCTIONS
+
+
+@pytest.mark.parametrize(
+    "gates,kind,expected",
+    [
+        ({"coverage_complete": False, "absence_verified": True}, "PROHIBITED_CLAUSE", {}),
+        (
+            {"coverage_complete": True, "absence_verified": True},
+            "PROHIBITED_CLAUSE",
+            {"whole_contract_read": True, "prohibited_clause_found": False},
+        ),
+        # A batch did find something: the model is told the contract was read, nothing more.
+        (
+            {"coverage_complete": True, "absence_verified": False},
+            "PROHIBITED_CLAUSE",
+            {"whole_contract_read": True},
+        ),
+        (
+            {"coverage_complete": True, "absence_verified": True},
+            "CONTRACT_CONTENT",
+            {"whole_contract_read": True},
+        ),
+    ],
+)
+def test_the_model_is_told_only_what_the_full_reading_established(gates, kind, expected):
+    from legal_checker.modules.compliance.llm_observations import _read_result
+
+    assert _read_result({"gates": gates}, {"loai_kiem_tra": kind}) == expected
 
 
 def test_missing_and_violated_proposals_with_missing_conditions_are_not_rejected(reasoning_case):
@@ -1041,15 +1071,28 @@ def test_resolve_fdr_fallback_preserves_grounded_unknown_for_mandatory():
     assert resolve_fdr_fallback_observation(sem_sat, row_err=None, **kw) is sem_sat
     assert resolve_fdr_fallback_observation(sem_unk_ev, row_err=None, **kw) is sem_unk_ev
     assert resolve_fdr_fallback_observation(sem_unk_no_ev, row_err=None, **kw) is fdr_mand
-    assert resolve_fdr_fallback_observation(sem_mis, row_err=None, **kw) is fdr_mand
-    assert resolve_fdr_fallback_observation(sem_unk_ev, row_err="TIMEOUT", **kw) is fdr_mand
+    # Both reads agree: the full reading decides, told in the second read's single explanation.
+    agreed = resolve_fdr_fallback_observation(sem_mis, row_err=None, **kw)
+    assert agreed == fdr_mand.model_copy(update={"giai_thich": "absent"})
+    # No second read, no confirmation: neither "missing" nor "no prohibited clause" is concluded.
+    p_open = Observation(tieu_chi_id="TC_P", proposed_finding="UNKNOWN", giai_thich="lỗi API")
+    for code in ("QUOTA_EXHAUSTED", "CALL_LIMIT", "TIMEOUT", "QUOTE_MISMATCH"):
+        assert resolve_fdr_fallback_observation(sem_unk_no_ev, row_err=code, **kw) is sem_unk_no_ev
+        assert resolve_fdr_fallback_observation(p_open, row_err=code, **kw) is p_open
+    # A second read that answered, with a breach its quote does not prove, leaves "absent" standing.
+    refused = {"row_err": "ADVERSE_EVIDENCE_NOT_SUPPORTED", **kw}
+    assert resolve_fdr_fallback_observation(p_open, **refused) is fdr_prohib
+    # The second read did quote the clause, so "missing from the whole contract" is not proven.
+    for code in ("TEMPLATE_PLACEHOLDER", "ADVERSE_EVIDENCE_NOT_SUPPORTED"):
+        assert resolve_fdr_fallback_observation(sem_unk_no_ev, row_err=code, **kw) is sem_unk_no_ev
 
     p_vio = Observation(tieu_chi_id="TC_P", proposed_finding="VIOLATED", giai_thich="vio")
     p_unk = Observation(tieu_chi_id="TC_P", proposed_finding="UNKNOWN", giai_thich="unk")
     p_sat = Observation(tieu_chi_id="TC_P", proposed_finding="SATISFIED", giai_thich="sat")
     assert resolve_fdr_fallback_observation(p_vio, row_err=None, **kw) is p_vio
     assert resolve_fdr_fallback_observation(p_unk, row_err=None, **kw) is p_unk
-    assert resolve_fdr_fallback_observation(p_sat, row_err=None, **kw) is fdr_prohib
+    agreed = resolve_fdr_fallback_observation(p_sat, row_err=None, **kw)
+    assert agreed == fdr_prohib.model_copy(update={"giai_thich": "sat"})
 
 
 def test_consistency_context_cross_clause_penalty_land_and_handover_signals(reasoning_case):

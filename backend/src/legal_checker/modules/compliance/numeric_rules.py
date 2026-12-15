@@ -75,6 +75,12 @@ LEGACY_SCHEMAS = (
 )
 
 
+# A schedule can state every instalment as a share of one price and no amount. Shares are
+# compared with each other only: contract_price is then 100 in the same unit.
+PERCENT_OF_PRICE = "PERCENT_OF_CONTRACT_PRICE"
+UNITS = {"VND", "USD", "EUR", PERCENT_OF_PRICE}
+
+
 def number(value: Any, label: str, *, positive: bool = False) -> Decimal:
     """Parse a finite, nonnegative Decimal; bool and missing values are not numbers."""
     if (
@@ -183,7 +189,7 @@ def _equals(facts, key, expected):
 def _same_currency(facts, *names):
     units = [facts.get(f"{name}_unit") for name in names]
     if (
-        any(not isinstance(unit, str) or unit not in {"VND", "USD", "EUR"} for unit in units)
+        any(not isinstance(unit, str) or unit not in UNITS for unit in units)
         or len(set(units)) != 1
     ):
         raise NumericInputError("Missing, unsupported or mismatched currency units")
@@ -242,9 +248,14 @@ def evaluate_numeric(rule: dict, facts: Mapping, *, facts_verified: bool) -> boo
             denominator = number(facts.get("contract_price"), "contract_price", positive=True)
             if kind in {"first_payment_including_deposit_lte_ratio", "first_payment_lte_ratio"}:
                 names = ("first_payment_excluding_deposit", "deposit", "contract_price")
+                amount = number(facts.get(names[0]), names[0])
+                if facts.get("deposit") is None and kind != "first_payment_lte_ratio":
+                    # An unknown deposit can only add to a first payment already over the limit.
+                    _same_currency(facts, names[0], names[2])
+                    if amount > denominator * threshold:
+                        return False
                 _same_currency(facts, *names)
                 deposit = number(facts.get("deposit"), "deposit")
-                amount = number(facts.get(names[0]), names[0])
                 include_deposit = True
                 if kind == "first_payment_lte_ratio":
                     _expert_review(facts, "deposit_inclusion")
@@ -257,6 +268,13 @@ def evaluate_numeric(rule: dict, facts: Mapping, *, facts_verified: bool) -> boo
                 if kind == "prehandover_cumulative_lte_ratio":
                     _equals(facts, "before_handover", True)
                     foreign_fact = rule.get("seller_fact", "foreign_seller_art10_4")
+                    if facts.get(foreign_fact) is None and "seller_fact" not in rule:
+                        # Over the higher limit, or within the lower one, whoever the seller is.
+                        other = number(rule["foreign_seller_art10_4_lte_ratio"], "foreign limit")
+                        if amount > denominator * max(threshold, other):
+                            return False
+                        if amount <= denominator * min(threshold, other):
+                            return True
                     foreign = _boolean(facts, foreign_fact)
                     if foreign:
                         threshold_key = (
@@ -275,6 +293,8 @@ def evaluate_numeric(rule: dict, facts: Mapping, *, facts_verified: bool) -> boo
             _equals(facts, "maintenance_base_kind", "APARTMENT_OR_SOLD_AREA_VALUE")
             separate = facts.get("separate_from_sale_price")
             if type(separate) is not bool:
+                if separate is None and amount != base * threshold:
+                    return False  # the wrong share, however it is billed
                 raise NumericInputError("Unresolved numeric fact: separate_from_sale_price")
             return amount == base * threshold and separate is rule["separate_from_sale_price"]
         if kind == "warranty_min_months":
@@ -285,7 +305,9 @@ def evaluate_numeric(rule: dict, facts: Mapping, *, facts_verified: bool) -> boo
         _equals(facts, "submission_start", rule["start"])
         _equals(facts, "submission_event", "APPLICATION_SUBMISSION")
         _equals(facts, "buyer_voluntarily_self_files", False)
-        _equals(facts, "application_submitted", True)
+        # A deadline agreed in the contract is compared as written; nothing has been filed yet.
+        if facts.get("submission_deadline_agreed") is not True:
+            _equals(facts, "application_submitted", True)
         return number(facts.get("submission_elapsed_days"), "submission_elapsed_days") <= threshold
 
 

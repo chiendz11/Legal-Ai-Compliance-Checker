@@ -34,6 +34,45 @@ EXTERNAL_MIXED = {
     "TC_PV_DS449_01",
     "TC_PV_DS449_02",
     "TC_PV_HYC041_02",
+    # Registration, publication, the signing process and outside papers: no wording of the
+    # contract could show these kept or broken.
+    "TC_PV_GYC032_01",
+    "TC_PV_GYC033_01",
+    "TC_PV_GYC040_01",
+    "TC_PV_GYC041_01",
+    "TC_PV_GYC042_01",
+    "TC_PV_GYC043_01",
+    "TC_PV_GYC044_01",
+    "TC_PV_GYC045_01",
+    "TC_PV_GYC046_01",
+    "TC_PV_GYC047_01",
+    "TC_PV_GYC049_01",
+    "TC_PV_GYC053_01",
+    "TC_PV_GYC054_01",
+    "TC_PV_GYC121_01",
+    "TC_PV_GYC167_01",
+    "TC_PV_GYC174_01",
+    "TC_PV_GYC228_01",
+}
+# Performance rules whose breach the draft can already agree to. Their decision rules accept
+# "a clause or a receipt" for VIOLATED, but real payments for SATISFIED. So a draft can only
+# show the breach; with no breach in the wording the rule stays outside a draft review.
+AGREED_BREACH = "AGREED_BREACH_ONLY"
+PERFORMANCE_WORDING = {
+    "TC_PV_GYC062_01": ("payment_first_percent",),
+    "TC_PV_GYC064_01": ("payment_before_handover_percent",),
+    "TC_PV_GYC065_01": ("payment_before_certificate_percent",),
+    "TC_APT_GUARANTEE_LETTER_PAYMENT": ("guarantee_refused",),
+    "TC_PV_APT_CERTIFICATE_50D_2024_01": ("certificate_filing_days",),
+    "TC_PV_GYC156_01": ("transfer_fee_charged",),
+}
+# Breaches the sentence itself states in full, so no model has to weigh them.
+WORDED_BREACHES = {
+    "TC_PV_GYC156_01": (
+        "Hợp đồng buộc Bên mua trả phí cho Bên bán khi chuyển nhượng hợp đồng. Mẫu hợp đồng của "
+        "Nhà nước không cho Bên bán thu thêm khoản này. Gợi ý sửa: Bỏ khoản phí và ghi rõ Bên bán "
+        "không thu thêm phí khi xác nhận việc chuyển nhượng hợp đồng."
+    ),
 }
 # Mixed legal predicates are deliberately bound individually. An unlisted mixed
 # predicate stays unresolved; it is not silently treated as an unconditional clause.
@@ -72,6 +111,46 @@ CONTENT_BINDINGS = {
     "TC_PV_GYC035_01": (),
     "TC_PV_GYC036_01": (),
     "TC_PV_GYC037_01": (),
+    # The contract's own wording can state or contradict these. Silence stays UNKNOWN (none is
+    # mandatory content), and a stated duty is not evidence that it was performed.
+    "TC_PV_GYC091_01": (),
+    "TC_PV_GYC099_01": (),
+    "TC_PV_GYC112_01": (),
+    "TC_PV_GYC114_01": (),
+    "TC_PV_GYC116_01": (),
+    "TC_PV_GYC118_01": (),
+    "TC_PV_GYC119_01": (),
+    "TC_PV_GYC122_01": (),
+    "TC_PV_GYC123_01": (),
+    "TC_PV_GYC124_01": (),
+    "TC_PV_GYC126_01": (),
+    "TC_PV_GYC127_01": (),
+    "TC_PV_GYC128_01": (),
+    "TC_PV_GYC129_01": (),
+    "TC_PV_GYC132_01": (),
+    "TC_PV_GYC136_01": (),
+    "TC_PV_GYC138_01": (),
+    "TC_PV_GYC139_01": (),
+    "TC_PV_GYC140_01": (),
+    "TC_PV_GYC141_01": (),
+    "TC_PV_GYC142_01": (),
+    "TC_PV_GYC145_01": (),
+    "TC_PV_GYC147_01": (),
+    "TC_PV_GYC148_01": (),
+    "TC_PV_GYC153_01": (),
+    "TC_PV_GYC158_01": (),
+    "TC_PV_GYC166_01": (),
+    "TC_PV_GYC177_01": (),
+    "TC_PV_GYC195_01": (),
+    "TC_PV_GYC196_01": (),
+    "TC_PV_GYC229_01": (),
+    "TC_PV_GYC230_01": (),
+    "TC_PV_GYC231_01": (),
+    "TC_PV_GYC233_01": (),
+    "TC_PV_GYC234_01": (),
+    "TC_PV_GYC235_01": (),
+    "TC_PV_GYC236_01": (),
+    "TC_PV_GYC237_01": (),
 }
 
 
@@ -85,6 +164,7 @@ def policy_document():
         "execution_only_criterion_ids": sorted(EXECUTION_ONLY),
         "external_mixed_criterion_ids": sorted(EXTERNAL_MIXED),
         "mixed_content_bindings": {k: list(v) for k, v in CONTENT_BINDINGS.items()},
+        "performance_wording_bindings": {k: list(v) for k, v in PERFORMANCE_WORDING.items()},
         "local_conditions": {k: condition_spec(k) for k in sorted(CONDITIONS)},
         "performance_types": ["PERFORMANCE_WITH_DOCUMENTS", "PERFORMANCE_OR_CONDITIONAL"],
         "unknown_mixed_binding": "UNKNOWN; do not assert condition_triggered",
@@ -104,6 +184,8 @@ def criterion_target(criterion):
     key = criterion["tieu_chi_id"]
     if key in EXECUTION_ONLY or key in EXTERNAL_MIXED:
         return OUTSIDE
+    if key in PERFORMANCE_WORDING:
+        return AGREED_BREACH
     if criterion.get("loai_kiem_tra") in {
         "PERFORMANCE_WITH_DOCUMENTS",
         "PERFORMANCE_OR_CONDITIONAL",
@@ -172,8 +254,10 @@ def scope_receipt(requirement, context, knowledge, *, contract_id=None):
     return raw
 
 
-def outside_reason(receipt, criterion_id):
-    if receipt and receipt["criterion_targets"].get(criterion_id) == OUTSIDE:
+def outside_reason(receipt, criterion_id, finding=None):
+    """``finding`` is the proposed one: an agreed-breach rule is in scope only when VIOLATED."""
+    target = receipt and receipt["criterion_targets"].get(criterion_id)
+    if target == OUTSIDE or (target == AGREED_BREACH and finding != "VIOLATED"):
         return PREFIX + "DRAFT_REVIEW does not verify execution, signatures or external dossiers"
     return None
 
@@ -182,5 +266,5 @@ def family_outside_scope(receipt):
     return bool(
         receipt
         and receipt["criterion_targets"]
-        and set(receipt["criterion_targets"].values()) == {OUTSIDE}
+        and set(receipt["criterion_targets"].values()) <= {OUTSIDE, AGREED_BREACH}
     )

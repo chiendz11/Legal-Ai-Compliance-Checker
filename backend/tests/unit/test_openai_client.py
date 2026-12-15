@@ -104,6 +104,30 @@ def test_structured_request_and_actual_model_usage_are_audited_without_payloads(
     assert "SECRET_TEST_KEY" not in event.model_dump_json()
 
 
+@pytest.mark.parametrize(
+    ("base_url", "model", "provider"),
+    [
+        (
+            "https://openrouter.ai/api/v1/responses",
+            "openai/gpt-test",
+            {"order": ["openai"], "allow_fallbacks": True},
+        ),
+        ("https://openrouter.ai/api/v1/responses", "other/model", None),
+        ("https://api.openai.com/v1", "gpt-test", None),
+    ],
+)
+def test_one_host_is_preferred_where_a_router_could_pick_any(base_url, model, provider):
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=completed())
+
+    settings = OpenAISettings(api_key="SECRET_TEST_KEY", model=model, base_url=base_url)
+    complete(make_client(handler, settings=settings)[0])
+    assert bodies[0].get("provider") == provider
+
+
 def test_transport_module_reexports_transport_free_contracts_for_compatibility():
     from legal_checker.shared.llm import client, types
 

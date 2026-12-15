@@ -115,6 +115,10 @@ chuyển tiếp chưa có implementation đầy đủ được ghi rõ trong bá
 | `la_giao_dich_dien_tu` | Có căn cứ giao dịch sử dụng thông điệp dữ liệu/phương tiện điện tử thuộc phạm vi luật liên quan | Upload một PDF hoặc có email liên hệ không tự chứng minh hợp đồng điện tử |
 | `co_thoa_thuan_trong_tai` | Có thỏa thuận trọng tài hoặc hồ sơ yêu cầu giải quyết theo thỏa thuận đó cần kiểm tra | Không phải nút backend “muốn đánh giá trọng tài”; thiếu regex match không đủ để gán false |
 
+Extractor gán `la_giao_dich_dien_tu=false` (phương pháp `PAPER_COPIES_V1`, chờ chuyên viên
+xem) khi hợp đồng ghi được lập thành N bản giấy do các bên giữ và không nhắc tới chữ ký số,
+chữ ký điện tử hay hợp đồng điện tử. Thiếu câu đó thì trường vẫn để trống.
+
 Năm scope records đổi tên `can_danh_gia_trong_tai` thành
 `co_thoa_thuan_trong_tai`; chín records điện tử giữ tên cũ. C02 bổ sung hai thuộc
 tính nullable. Knowledge không tự điền giá trị cho 360 hợp đồng.
@@ -174,3 +178,16 @@ hash lịch sử của chúng. Đây **chưa phải baseline dev/eval mới đã
 Không thay hash cũ trên đáp án rồi gọi đó là kết quả của policy mới.
 
 Release TEAM_BASELINE_20261107 đã dựng lại runtime/QA và pin manifest; đây là baseline kỹ thuật SILVER/SYNTHETIC_SPEC, không tự là gold độc lập. Dùng guide 07/11 để seed DB mới. Các bước annotation độc lập, module quality và nghiệm thu phát hành vẫn riêng; không lấy việc có gói mới làm bằng chứng đã hoàn thành chúng. Revision lịch sử 06/11 không tự đổi DB/PDF/app đang triển khai.
+
+### 6.1. Revision chữ luật sạch (14/12/2026)
+
+`python -m scripts.local_db apply-clean-text --parent-sha256 <sha>` tạo snapshot mới, thay chữ
+đọc từ bản scan của BLDS 2015, Điều 12 NĐ 96/2024 và Mẫu Ia (709 điều/khoản trên snapshot
+`df6ed7aa…`) bằng chữ đăng trên cổng nhà nước. Tiêu chí, quy tắc và snapshot cũ giữ nguyên; mục được
+thay mang SOURCE_CHECKED. Lần chạy mới chỉ dùng snapshot này khi đặt `KNOWLEDGE_SNAPSHOT_SHA256`;
+chưa có lần chạy nào kiểm chất lượng kết luận trên chữ mới.
+
+Đối chiếu bản hợp nhất 124/VBHN-BXD (NĐ 96/2024 được NĐ 54/2026/NĐ-CP sửa, hiệu lực 09/02/2026):
+phần bị sửa không có Điều 12. Sáu yêu cầu dựa trên thân NĐ 96 đều dẫn Điều 12, trùng từng chữ với
+bản hợp nhất. File hợp nhất không kèm phụ lục và không có chú thích nào về Phụ lục I (Mẫu Ia); vì
+vậy không đổi tiêu chí nào. Nội dung Phụ lục I chưa được đối chiếu riêng sau NĐ 54.

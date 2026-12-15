@@ -115,3 +115,90 @@ def test_auth_off_reports_dev_identity_and_refuses_login(env):  # noqa: F811
     me = env.client.get("/api/v1/auth/me").json()
     assert me["auth_mode"] == "off" and me["tenant_id"] == "TENANT_TEST"
     assert login(env.client, "anyone").status_code == 409
+
+
+def test_sign_in_with_the_account_email(secured):
+    secured.users.set_email("reviewer1", "Minh@LawFirm.test")
+    response = login(secured.client, " minh@lawfirm.test ")
+    assert response.status_code == 200 and response.json()["actor_id"] == "reviewer1"
+    assert login(secured.client, "minh@lawfirm.test", "wrong").status_code == 401
+
+
+def test_an_account_without_a_password_opens_only_through_google(secured):
+    with pytest.raises(ValueError, match="e-mail"):
+        secured.users.create("g1", "TENANT_TEST", "G", ["viewer"], None)
+    secured.users.create("g1", "TENANT_TEST", "G", ["viewer"], None, email="g1@lawfirm.test")
+    assert login(secured.client, "g1@lawfirm.test", "").status_code == 422
+    assert login(secured.client, "g1@lawfirm.test").status_code == 401
+
+
+def sign_up(client, email="khach@example.test", **changes):
+    body = {"display_name": " Khách Mới ", "email": email, "password": PASSWORD, **changes}
+    return client.post("/api/v1/auth/register", json=body)
+
+
+@pytest.fixture
+def open_signup(secured):
+    services = secured.app.state.services
+    settings = replace(
+        services.settings, auth_mode="on", auth_self_registration=True, dev_tenant_id="TENANT_TEST"
+    )
+    secured.app.state.services = replace(services, settings=settings)
+    return secured
+
+
+def test_sign_up_is_closed_unless_enabled(secured):
+    services = secured.app.state.services
+    closed = replace(services.settings, auth_self_registration=False)
+    secured.app.state.services = replace(services, settings=closed)
+    assert secured.client.get("/api/v1/auth/config").json()["self_registration_enabled"] is False
+    assert sign_up(secured.client).status_code == 409
+
+
+def test_sign_up_creates_a_signed_in_client(open_signup):
+    client = open_signup.client
+    assert client.get("/api/v1/auth/config").json()["self_registration_enabled"] is True
+    created = sign_up(client)
+    assert created.status_code == 201
+    me = client.get("/api/v1/auth/me").json()
+    assert (me["display_name"], me["workspace_mode"]) == ("Khách Mới", "client")
+    assert me["roles"] == ["uploader", "viewer"] and me["tenant_id"] == "TENANT_TEST"
+    assert client.get("/api/v1/cases").json()["total"] == 0
+    client.post("/api/v1/auth/logout")
+    assert login(client, "KHACH@example.test").status_code == 200
+
+
+def test_sign_up_rejects_bad_input_and_known_emails(open_signup):
+    client = open_signup.client
+    assert sign_up(client, password="ngan").status_code == 422
+    assert sign_up(client, email="khong-phai-email").status_code == 422
+    assert sign_up(client, display_name="  ").status_code == 422
+    assert sign_up(client, roles=["publisher"]).status_code == 422  # no role from the client
+    assert sign_up(client).status_code == 201
+    assert sign_up(client, email="KHACH@example.test").status_code == 409
+
+
+def test_sign_up_is_throttled(open_signup):
+    codes = [sign_up(open_signup.client, f"k{i}@example.test").status_code for i in range(11)]
+    assert codes == [201] * 10 + [403]
+
+
+def test_google_owner_of_the_email_takes_over_a_self_registered_account(open_signup):
+    user_id = sign_up(open_signup.client).json()["actor_id"]
+    owner = open_signup.users.upsert_google_user(
+        "khach@example.test", "sub-9", "Chủ thật", None, "TENANT_TEST"
+    )
+    assert owner.user_id == user_id and owner.auth_provider == "google"
+    assert login(open_signup.client, "khach@example.test").status_code == 401
+    # An account the office created keeps its password.
+    open_signup.users.set_email("reviewer1", "r1@lawfirm.test")
+    open_signup.users.upsert_google_user("r1@lawfirm.test", "sub-10", "R", None, "TENANT_TEST")
+    assert login(open_signup.client, "reviewer1").status_code == 200
+
+
+def test_the_office_can_make_a_registered_account_a_lawyer(open_signup):
+    sign_up(open_signup.client)
+    user = open_signup.users.set_roles("Khach@example.test", ["viewer", "reviewer"])
+    assert user.is_lawyer
+    assert open_signup.client.get("/api/v1/auth/me").json()["workspace_mode"] == "lawyer"
+    assert open_signup.users.set_roles("nobody@example.test", ["viewer"]) is None

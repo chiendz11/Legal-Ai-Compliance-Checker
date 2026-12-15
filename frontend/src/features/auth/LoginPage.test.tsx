@@ -13,7 +13,7 @@ const mockConfig = vi.mocked(queries.useAuthConfig);
 const mockLogin = vi.mocked(queries.useLogin);
 
 describe("LoginPage", () => {
-  it("renders Google sign-in button and folds local office login when enabled", () => {
+  it("offers Google beside the password form when it is enabled", () => {
     mockConfig.mockReturnValue({
       data: { auth_mode: "on", google_oauth_enabled: true },
     } as ReturnType<typeof queries.useAuthConfig>);
@@ -27,13 +27,10 @@ describe("LoginPage", () => {
 
     const googleLink = screen.getByRole("link", { name: /Tiếp tục với Google/i });
     expect(googleLink).toHaveAttribute("href", "/api/v1/auth/google/start");
-    expect(screen.queryByLabelText(/Mã người dùng/i)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /Đăng nhập bằng tài khoản văn phòng/i }));
-    expect(screen.getByLabelText(/Mã người dùng/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
   });
 
-  it("shows local form directly when Google OIDC is disabled", () => {
+  it("shows only the password form when Google is disabled", () => {
     mockConfig.mockReturnValue({
       data: { auth_mode: "on", google_oauth_enabled: false },
     } as ReturnType<typeof queries.useAuthConfig>);
@@ -45,6 +42,23 @@ describe("LoginPage", () => {
 
     render(<LoginPage />);
     expect(screen.queryByRole("link", { name: /Tiếp tục với Google/i })).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Mã người dùng/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Đăng ký" })).not.toBeInTheDocument();
+  });
+
+  it("lets a client sign up when the office allows it", () => {
+    mockConfig.mockReturnValue({
+      data: { auth_mode: "on", google_oauth_enabled: false, self_registration_enabled: true },
+    } as ReturnType<typeof queries.useAuthConfig>);
+    mockLogin.mockReturnValue({
+      mutate: vi.fn(),
+      reset: vi.fn(),
+      isPending: false,
+      error: null,
+    } as unknown as ReturnType<typeof queries.useLogin>);
+
+    render(<LoginPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Đăng ký" }));
+    expect(screen.getByLabelText("Họ tên")).toBeInTheDocument();
   });
 });

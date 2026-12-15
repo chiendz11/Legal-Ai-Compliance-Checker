@@ -39,9 +39,10 @@ export function Section({
 }
 
 /** Scrolls horizontally inside its own box so wide tables never widen the page on phones. */
-export function Table({ children }: { children: ReactNode }) {
+/** `cards`: on a narrow screen each row becomes a card (first cell: name, last cell: buttons). */
+export function Table({ children, cards }: { children: ReactNode; cards?: boolean }) {
   return (
-    <div className="table-wrap">
+    <div className={`table-wrap${cards ? " cards" : ""}`}>
       <table className="table">{children}</table>
     </div>
   );
@@ -117,12 +118,12 @@ export function Quote({
     <figure className="quote">
       <blockquote>{displayText(text)}</blockquote>
       <figcaption>
-        <code>{chunkId}</code>
-        {start !== undefined && end !== undefined && (
-          <span>
-            ký tự {start}–{end}
-          </span>
-        )}
+        {/* The reader's name for a passage; its ID and character span stay in the tooltip. */}
+        <span
+          title={start !== undefined && end !== undefined ? `${chunkId} · ${start}–${end}` : chunkId}
+        >
+          {/_0*(\d+)$/.test(chunkId) ? `Đoạn ${chunkId.match(/_0*(\d+)$/)![1]}` : chunkId}
+        </span>
         {pages && <span>{pages}</span>}
         {onOpen && (
           <button type="button" className="link" onClick={onOpen}>
@@ -195,11 +196,18 @@ const VIETNAMESE = /[ăâđêôơưàáạảãèéẹẻẽìíịỉĩòóọ�
  * technical traces (e.g. "INSUFFICIENT: mandatory criterion findings=[...]") are kept intact but
  * folded away, since the status badge and counts already say the same thing in Vietnamese.
  */
+// "Q3", "Q9–Q10", "các đoạn Q24 và Q27": numbers of the quotes the AI was given.
+const QUOTE_LABELS =
+  /(^|.\s*)(?:các (?:dòng|đoạn|trích đoạn) )?\bQ\d+(?:\s*[–-]\s*Q?\d+)?(?:(?:, | và )Q\d+(?:\s*[–-]\s*Q?\d+)?)*/gi;
+
 /** Engine prefixes and markers that mean nothing to a reader. */
 export function stripEngineMarks(text: string): string {
   return text
     .replace(/Conclusion target:[^.]*\.\s*/g, "")
     .replace(/\[(?:MACHINE_DRAFT_REVIEW|BACKEND_LANGUAGE_CHECK)\]\s*/g, "")
+    .replace(QUOTE_LABELS, (_, before: string) =>
+      /^$|[.:;]\s*$/.test(before) ? `${before}Hợp đồng` : `${before}hợp đồng`,
+    )
     .trim();
 }
 

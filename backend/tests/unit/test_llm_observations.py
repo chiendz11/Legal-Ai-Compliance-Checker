@@ -719,6 +719,56 @@ def test_a_blank_template_field_never_supports_a_finding(reasoning_case, blank):
     assert batch.observations[0].proposed_finding == "UNKNOWN"
 
 
+def _blank_then(reasoning_case, second):
+    """The blank is cited first; `second` is the answer after being told about it."""
+    knowledge, data = reasoning_case
+    blank = "Diện tích sử dụng của căn hộ là: ……… m2."
+    filled = "Phụ lục: Diện tích sử dụng: 93,85 m2."
+    data["payload"]["chunks"][0]["noi_dung"] = f"{blank}\n{filled}"
+    base = semantic(data)
+    data["payload"]["observations"] = []
+
+    def answer(*quotes, **changes):
+        evidence = [{"doan_id": "CHUNK_1", "trich_dan": q, "ky_tu_bat_dau": None} for q in quotes]
+        return base | {"evidence": evidence} | changes
+
+    client = FakeClient([answer(blank), second(answer, blank, filled)])
+    batch = LLMObservationProvider(client, repair_invalid_batches=True, max_calls=2).analyze(
+        ReasoningRequest.model_validate(data), knowledge
+    )
+    return client, batch.analyses[0], filled
+
+
+def test_a_blank_in_the_body_is_settled_by_the_filled_appendix(reasoning_case):
+    client, analysis, filled = _blank_then(
+        reasoning_case, lambda answer, blank, filled: answer(blank, filled)
+    )
+    assert len(client.calls) == 2
+    assert "TEMPLATE_PLACEHOLDER" in client.calls[1][1]["instructions"]
+    assert analysis.error_code is None
+    assert [e.trich_dan for e in analysis.observation_proposal.evidence] == [filled]
+
+
+def test_a_value_left_blank_everywhere_is_still_rejected(reasoning_case):
+    _, analysis, _ = _blank_then(reasoning_case, lambda answer, blank, filled: answer(blank))
+    assert analysis.error_code == "TEMPLATE_PLACEHOLDER"
+
+
+def test_an_unresolved_answer_names_what_the_contract_lacks(reasoning_case):
+    _, analysis, _ = _blank_then(
+        reasoning_case,
+        lambda answer, blank, filled: answer(
+            filled,
+            proposed_finding="UNKNOWN",
+            giai_thich="Phụ lục có diện tích.",
+            missing_conditions=["Cần làm rõ mức thuế; phí", "Chưa có phụ lục."],
+        ),
+    )
+    assert analysis.observation_proposal.giai_thich == (
+        "Phụ lục có diện tích.; Cần làm rõ: Mức thuế, phí. Chưa có phụ lục."
+    )
+
+
 @pytest.mark.parametrize("ellipsis", ["…", "..."])
 def test_vietnamese_enumeration_ellipsis_is_not_rejected_as_template_placeholder(
     reasoning_case, ellipsis
@@ -755,15 +805,17 @@ def test_violated_clause_beside_template_blank_is_not_suppressed(reasoning_case)
     assert batch.analyses[0].observation_proposal.proposed_finding == "VIOLATED"
 
 
-@pytest.mark.parametrize("value,expected", [(None, 1), ("1", 1), ("2", 2)])
-def test_agreement_defaults_to_single_pass_unless_configured(monkeypatch, value, expected):
+@pytest.mark.parametrize("value,expected", [(None, 1), ("1", 1), ("3", 3)])
+def test_votes_default_to_single_pass_unless_configured(monkeypatch, value, expected):
     from legal_checker.core.config import Settings
 
+    # The developer's own .env must not decide what the default is.
+    monkeypatch.setattr("legal_checker.core.config.load_dotenv", lambda *a, **k: None)
     if value is None:
-        monkeypatch.delenv("ASSESSMENT_LLM_AGREEMENT", raising=False)
+        monkeypatch.delenv("ASSESSMENT_LLM_VOTES", raising=False)
     else:
-        monkeypatch.setenv("ASSESSMENT_LLM_AGREEMENT", value)
-    assert Settings.from_env().assessment_llm_agreement == expected
+        monkeypatch.setenv("ASSESSMENT_LLM_VOTES", value)
+    assert Settings.from_env().assessment_llm_votes == expected
 
 
 def test_hint_only_criteria_get_no_call_when_hints_are_off(reasoning_case):

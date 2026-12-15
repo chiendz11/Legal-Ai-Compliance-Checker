@@ -12,7 +12,8 @@ import { viDate } from "../reports/explain";
 
 const PAGE_SIZE = 20;
 const FILTER_KEYS = ["q", "run_status", "requirement_status", "date_from", "date_to", "sort"] as const;
-const REQUIREMENT_ORDER = ["NON_COMPLIANT", "PARTIAL", "INSUFFICIENT", "COMPLIANT"];
+// Unmet requirements are already in the "điểm cần xem lại" badge.
+const REQUIREMENT_ORDER = ["INSUFFICIENT", "COMPLIANT"];
 
 /** Latest run status in words a reader understands. */
 const RUN_STATE: Record<string, [string, string]> = {
@@ -26,7 +27,7 @@ const RUN_STATE: Record<string, [string, string]> = {
 export function CaseListPage() {
   const [params, setParams] = useSearchParams();
   const page = Math.max(1, Number(params.get("page") ?? 1));
-  const query: CaseQuery = { page, page_size: PAGE_SIZE };
+  const query: CaseQuery = { page, page_size: PAGE_SIZE, with_attention: true };
   for (const key of FILTER_KEYS) {
     const value = params.get(key);
     if (value) (query as Record<string, string>)[key] = value;
@@ -50,8 +51,8 @@ export function CaseListPage() {
   // Each run may call the paid AI provider many times, so a click asks once first.
   const run = (caId: string, title: string, again: boolean) => {
     const ask = again
-      ? `Phân tích lại “${title}”?\n\nLần chạy mới thay kết quả hiện tại và có thể tốn phí gọi AI (tới vài chục lượt). Báo cáo cũ vẫn được giữ.`
-      : `Bắt đầu phân tích “${title}”?\n\nViệc phân tích có thể tốn phí gọi AI (tới vài chục lượt).`;
+      ? `Phân tích lại “${title}”?\n\nLần chạy mới thay kết quả hiện tại và có thể tốn phí gọi AI (tới vài trăm lượt). Báo cáo cũ vẫn được giữ.`
+      : `Bắt đầu phân tích “${title}”?\n\nViệc phân tích có thể tốn phí gọi AI (tới vài trăm lượt).`;
     if (!window.confirm(ask)) return;
     startRun.mutate(caId, {
       onSuccess: (accepted) => navigate(`/cases/${caId}/runs/${accepted.context.run_id}`),
@@ -104,7 +105,7 @@ export function CaseListPage() {
           )}
         </div>
       ) : (
-        <Table>
+        <Table cards>
           <thead>
             <tr>
               <th>Tài liệu</th>
@@ -142,9 +143,15 @@ export function CaseListPage() {
                         Xem lý do
                       </Link>
                     ) : simple ? (
-                      <ResultSummary counts={item.requirement_status_counts ?? {}} />
+                      <ResultSummary
+                        counts={item.requirement_status_counts ?? {}}
+                        attention={item.attention_count ?? 0}
+                      />
                     ) : (
-                      <StatusCounts counts={item.requirement_status_counts ?? {}} />
+                      <StatusCounts
+                        counts={item.requirement_status_counts ?? {}}
+                        attention={item.attention_count ?? 0}
+                      />
                     )}
                   </td>
                   <td className="small">{viDate(c.assessment_context.ngay_danh_gia)}</td>
@@ -169,7 +176,7 @@ export function CaseListPage() {
                         onClick={() => run(c.ca_id, title, Boolean(item.latest_run_id))}
                         title="Phân tích lại hợp đồng này với dữ liệu và cấu hình hiện tại"
                       >
-                        {starting ? "Đang bắt đầu…" : item.latest_run_id ? "Chạy lại" : "Phân tích"}
+                        {starting ? "Đang bắt đầu…" : item.latest_run_id ? "Phân tích lại" : "Phân tích"}
                       </button>
                       )}
                     </div>
@@ -282,10 +289,10 @@ function Filters({
             <span>Có kết luận</span>
             {select("requirement_status", [
               ["", "Bất kỳ"],
-              ["NON_COMPLIANT", "Không tuân thủ"],
-              ["PARTIAL", "Tuân thủ một phần"],
-              ["INSUFFICIENT", "Chưa đủ căn cứ"],
-              ["COMPLIANT", "Tuân thủ"],
+              ["NON_COMPLIANT", label("requirement", "NON_COMPLIANT").text],
+              ["PARTIAL", label("requirement", "PARTIAL").text],
+              ["INSUFFICIENT", label("requirement", "INSUFFICIENT").text],
+              ["COMPLIANT", label("requirement", "COMPLIANT").text],
             ])}
           </label>
           <label className="field">
@@ -321,20 +328,25 @@ function Filters({
   );
 }
 
-/** One plain answer per contract for general users, from the same stored counts. */
-function ResultSummary({ counts }: { counts: Record<string, number> }) {
-  const flagged = (counts.NON_COMPLIANT ?? 0) + (counts.PARTIAL ?? 0);
-  if (flagged)
-    return (
-      <span className={`badge tone-${counts.NON_COMPLIANT ? "bad" : "warn"}`}>
-        {flagged} điểm cần xem lại
-      </span>
-    );
+type ResultProps = { counts: Record<string, number>; attention: number };
+
+/** Same number as the report's headline (counted by the server with the same rule). */
+function AttentionBadge({ counts, attention }: ResultProps) {
+  return (
+    <span className={`badge tone-${counts.NON_COMPLIANT ? "bad" : "warn"}`}>
+      {attention} điểm cần xem lại
+    </span>
+  );
+}
+
+/** One plain answer per contract for general users. */
+function ResultSummary({ counts, attention }: ResultProps) {
+  if (attention) return <AttentionBadge counts={counts} attention={attention} />;
   if (counts.INSUFFICIENT)
     return (
       <span
         className="badge tone-unknown"
-        title={`Còn ${counts.INSUFFICIENT} nội dung chưa đủ thông tin để kết luận`}
+        title={`Còn ${counts.INSUFFICIENT} quy định chưa kết luận được`}
       >
         Chưa kết luận hết
       </span>
@@ -344,11 +356,12 @@ function ResultSummary({ counts }: { counts: Record<string, number> }) {
   return <span className="muted small">—</span>;
 }
 
-function StatusCounts({ counts }: { counts: Record<string, number> }) {
+function StatusCounts({ counts, attention }: ResultProps) {
   const entries = REQUIREMENT_ORDER.filter((code) => counts[code]);
-  if (!entries.length) return <span className="muted small">—</span>;
+  if (!entries.length && !attention) return <span className="muted small">—</span>;
   return (
     <span className="ids">
+      {attention > 0 && <AttentionBadge counts={counts} attention={attention} />}
       {entries.map((code) => {
         const { text, tone } = label("requirement", code);
         return (

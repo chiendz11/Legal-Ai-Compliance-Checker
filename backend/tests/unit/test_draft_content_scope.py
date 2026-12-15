@@ -267,3 +267,52 @@ def test_context_budget_has_explicit_model_configuration(monkeypatch):
         llm_max_context_chars=settings.assessment_llm_max_context_chars,
     )
     assert source.llm_max_context_chars == 70000
+
+
+def test_exception_for_old_contracts_is_ruled_out_only_by_a_known_signing_date():
+    from legal_checker.modules.compliance.source_verifier import _exception_match
+
+    row = {
+        "dieu_kien_json": {
+            "schema": "CONDITION_TREE_V1",
+            "match": {
+                "op": "lt_field",
+                "field": "contract.signing_date",
+                "value": "temporal.housing_law_cutover",
+            },
+        }
+    }
+    cutover = {"temporal.housing_law_cutover": "2024-08-01"}
+    assert _exception_match(row, cutover) is None
+    assert _exception_match(row, cutover | {"contract.signing_date": "2026"}) is None
+    assert _exception_match(row, cutover | {"contract.signing_date": "2024-08-01"}) is False
+    assert _exception_match(row, cutover | {"contract.signing_date": "2024-07-31"}) is True
+
+
+@pytest.mark.parametrize("text", ["phụ lục của Hợp đồng", "phụ lục có liên quan", "phụ lục là"])
+def test_ordinary_words_after_phu_luc_are_not_an_annex_reference(text):
+    from legal_checker.modules.compliance.consistency_context import _ANNEX_REF_RE
+
+    assert not _ANNEX_REF_RE.search(text)
+    for real in ("Phụ lục C kèm theo", "Phụ lục II.", "Phụ lục số 02"):
+        assert _ANNEX_REF_RE.search(real)
+
+
+@pytest.mark.parametrize("attached", [False, True])
+def test_service_list_named_as_attached_must_really_be_in_the_document(attached):
+    from types import SimpleNamespace
+
+    from legal_checker.modules.compliance.consistency_context import _detect_unattached_references
+
+    texts = [
+        "Kèm theo Hợp đồng này là 01 (một) bản nội quy, 01 (một) bản danh mục các công việc "
+        "quản lý vận hành nhà chung cư, mẫu biên bản bàn giao và các giấy tờ khác có liên quan."
+    ]
+    if attached:
+        texts.append("PHỤ KIỆN A\n3 DANH MỤC CÁC CÔNG VIỆC QUẢN LÝ VẬN HÀNH\n1. Bảo vệ")
+    chunks = [
+        SimpleNamespace(noi_dung=text, doan_id=str(i), section_path="", page_start=1, page_end=1)
+        for i, text in enumerate(texts)
+    ]
+    issues = _detect_unattached_references({"0": chunks[0]}, chunks)
+    assert [row["status"] for row in issues] == ([] if attached else ["UNATTACHED_IN_DOCUMENT"])

@@ -391,6 +391,11 @@ class OpenAIResponsesClient:
                     body["reasoning"] = {"effort": self.settings.reasoning_effort}
             if tenant_id:
                 body["user"] = tenant_id
+            if "openrouter.ai" in self.settings.base_url and self.settings.model.startswith(
+                "openai/"
+            ):
+                # The same model answers differently on each host, so one run prefers one host.
+                body["provider"] = {"order": ["openai"], "allow_fallbacks": True}
             json.dumps(body, allow_nan=False)
         except (TypeError, ValueError):
             raise LlmClientError("INVALID_INPUT") from None

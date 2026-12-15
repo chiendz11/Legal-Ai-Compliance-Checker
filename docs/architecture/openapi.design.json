@@ -869,6 +869,16 @@
               ],
               "default": "-recent"
             }
+          },
+          {
+            "name": "with_attention",
+            "in": "query",
+            "required": false,
+            "description": "Also return attention_count (points to review) for each case",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ]
       }
@@ -2052,7 +2062,7 @@
           "reports"
         ],
         "summary": "Export the exact report version",
-        "description": "Require export permission; preserve report ID/version and provenance. Unpublished exports visibly retain DRAFT/REVIEW_REQUIRED markings. Every export carries a verification stamp (report ID/version/status, run, review revision, SHA-256 of the stored report JSON with sorted keys, source SHA-256, knowledge snapshot, rule/knowledge versions, publication and export actor/time); the digest is also sent as X-Report-SHA256. format=json returns {verification, report} with the exact stored report.",
+        "description": "Require export permission; preserve report ID/version and provenance. Unpublished exports visibly retain DRAFT/REVIEW_REQUIRED markings. Every export carries a verification stamp (report ID/version/status, run, review revision, SHA-256 of the stored report JSON with sorted keys, source SHA-256, knowledge snapshot, rule/knowledge versions, publication and export actor/time); the digest is also sent as X-Report-SHA256. format=json returns {verification, report} with the exact stored report. detail=summary gives the client's short PDF/DOCX: the conclusion, the points to look at and what to do; it is ignored for json.",
         "x-implementation-status": "IMPLEMENTED",
         "x-contract-status": "IMPLEMENTED",
         "x-module-contracts": [
@@ -2176,6 +2186,20 @@
               ],
               "default": "pdf"
             }
+          },
+          {
+            "name": "detail",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "summary"
+              ],
+              "default": "full"
+            }
           }
         ]
       }
@@ -2276,6 +2300,123 @@
         "parameters": [
           {
             "name": "bao_cao_id",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/reports/{bao_cao_id}/legal-basis/{legal_id}": {
+      "get": {
+        "operationId": "getReportLegalSource",
+        "tags": [
+          "reports"
+        ],
+        "summary": "Open one law a report relies on",
+        "description": "Full stored text, validity on the contract and assessment dates, and directly related documents, read from the knowledge snapshot pinned in audit.context. The text is returned exactly as stored. A requirement version opens the article it comes from. 404 when the snapshot has no such source.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "C13"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_LegalSourceDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Object not found in the caller's permitted scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Pinned knowledge snapshot is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "bao_cao_id",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "legal_id",
             "in": "path",
             "required": true,
             "description": "",
@@ -2593,6 +2734,106 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Input_LoginRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "register",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create a client account and sign in",
+        "description": "Needs AUTH_MODE=on and AUTH_SELF_REGISTRATION=on (409 otherwise, or when the e-mail already has an account). Always a client (viewer, uploader); the e-mail is not verified. Attempts per client are throttled (403).",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "C01",
+          "X01"
+        ],
+        "security": [],
+        "responses": {
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Object not found in the caller's permitted scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State/revision conflict or result not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created and signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_SessionInfo"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Input_RegisterRequest"
               }
             }
           }
@@ -4225,6 +4466,9 @@
             "type": "boolean",
             "title": "Document Set Complete",
             "default": false
+          },
+          "declared_facts": {
+            "$ref": "#/components/schemas/DeclaredFacts"
           }
         },
         "additionalProperties": false,
@@ -4295,6 +4539,18 @@
             },
             "type": "object",
             "title": "Requirement Status Counts"
+          },
+          "attention_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attention Count"
           },
           "review_request_status": {
             "type": "string",
@@ -5422,6 +5678,10 @@
             "title": "Document Set Complete",
             "default": false
           },
+          "declared_facts": {
+            "$ref": "#/components/schemas/DeclaredFacts",
+            "description": "What the uploader says about the deal; used where the contract is silent."
+          },
           "phien_ban_id": {
             "anyOf": [
               {
@@ -5557,6 +5817,17 @@
             "type": "string",
             "title": "Title"
           },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "number": {
             "anyOf": [
               {
@@ -5686,6 +5957,13 @@
                 "type": "null"
               }
             ]
+          },
+          "validity": {
+            "items": {
+              "$ref": "#/components/schemas/LegalValidity"
+            },
+            "type": "array",
+            "title": "Validity"
           }
         },
         "additionalProperties": false,
@@ -5868,6 +6146,18 @@
             },
             "type": "object",
             "title": "Requirement Status Counts"
+          },
+          "attention_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attention Count"
           },
           "review_request_status": {
             "type": "string",
@@ -8435,6 +8725,17 @@
             "type": "string",
             "title": "Title"
           },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "number": {
             "anyOf": [
               {
@@ -8564,6 +8865,13 @@
                 "type": "null"
               }
             ]
+          },
+          "validity": {
+            "items": {
+              "$ref": "#/components/schemas/LegalValidity"
+            },
+            "type": "array",
+            "title": "Validity"
           }
         },
         "additionalProperties": false,
@@ -9546,6 +9854,11 @@
           "google_oauth_enabled": {
             "type": "boolean",
             "title": "Google Oauth Enabled"
+          },
+          "self_registration_enabled": {
+            "type": "boolean",
+            "title": "Self Registration Enabled",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -10515,6 +10828,442 @@
           "updated"
         ],
         "title": "MarkedRead"
+      },
+      "LegalValidity": {
+        "properties": {
+          "basis": {
+            "type": "string",
+            "enum": [
+              "CONTRACT_DATE",
+              "ASSESSMENT_DATE"
+            ],
+            "title": "Basis"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "IN_FORCE",
+              "NOT_YET",
+              "EXPIRED",
+              "UNKNOWN"
+            ],
+            "title": "State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "basis",
+          "date",
+          "state"
+        ],
+        "title": "LegalValidity",
+        "description": "Whether a document was in force on one date, from the snapshot the report pinned."
+      },
+      "LegalDocumentDetail": {
+        "properties": {
+          "van_ban_id": {
+            "type": "string",
+            "title": "Van Ban Id"
+          },
+          "so_hieu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "So Hieu"
+          },
+          "ten_van_ban": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ten Van Ban"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "effective_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective To"
+          },
+          "end_unverified": {
+            "type": "boolean",
+            "title": "End Unverified"
+          },
+          "amendment": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "PARTIAL",
+              "UNVERIFIED",
+              "PARENT"
+            ],
+            "title": "Amendment"
+          },
+          "consolidated": {
+            "type": "boolean",
+            "title": "Consolidated"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "van_ban_id",
+          "end_unverified",
+          "amendment",
+          "consolidated"
+        ],
+        "title": "LegalDocumentDetail"
+      },
+      "LegalRelation": {
+        "properties": {
+          "relation_type": {
+            "type": "string",
+            "title": "Relation Type"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "INCOMING",
+              "OUTGOING"
+            ],
+            "title": "Direction"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "document": {
+            "$ref": "#/components/schemas/LegalDocumentDetail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "relation_type",
+          "direction",
+          "document"
+        ],
+        "title": "LegalRelation",
+        "description": "INCOMING: the other document changed this one. OUTGOING: this one changed it."
+      },
+      "LegalArticleRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "LegalArticleRef"
+      },
+      "LegalTextSource": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "retrieved": {
+            "type": "string",
+            "title": "Retrieved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "url",
+          "retrieved"
+        ],
+        "title": "LegalTextSource",
+        "description": "Where the published wording shown instead of a misread scan was taken from."
+      },
+      "Output_LegalSourceDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "DOCUMENT",
+              "ARTICLE"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "text_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "OCR",
+                  "MAY_BE_CUT"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Note"
+          },
+          "text_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LegalTextSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LegalDocumentDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "validity": {
+            "items": {
+              "$ref": "#/components/schemas/LegalValidity"
+            },
+            "type": "array",
+            "title": "Validity"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/LegalRelation"
+            },
+            "type": "array",
+            "title": "Relations"
+          },
+          "cited_articles": {
+            "items": {
+              "$ref": "#/components/schemas/LegalArticleRef"
+            },
+            "type": "array",
+            "title": "Cited Articles"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "validity",
+          "relations",
+          "cited_articles"
+        ],
+        "title": "LegalSourceDetail",
+        "description": "One law opened for reading: the stored text, or its published wording (text_source)."
+      },
+      "Input_RegisterRequest": {
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Display Name"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^\\s*[^\\s@]+@[^\\s@]+\\.[^\\s@]+\\s*$",
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 8,
+            "title": "Password"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "display_name",
+          "email",
+          "password"
+        ],
+        "title": "RegisterRequest"
+      },
+      "DeclaredFacts": {
+        "additionalProperties": false,
+        "description": "What the uploader says about the deal; null means not answered. Never contract evidence.",
+        "properties": {
+          "muc_dich_giao_dich": {
+            "anyOf": [
+              {
+                "enum": [
+                  "TIEU_DUNG_KHONG_THUONG_MAI",
+                  "KINH_DOANH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muc Dich Giao Dich"
+          },
+          "ben_ban_la_chu_dau_tu": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ben Ban La Chu Dau Tu"
+          }
+        },
+        "title": "DeclaredFacts",
+        "type": "object"
       }
     }
   },
@@ -10574,6 +11323,9 @@
     },
     "Output_LegalBasisItem": {
       "$ref": "#/components/schemas/Output_LegalBasisItem"
+    },
+    "Output_LegalSourceDetail": {
+      "$ref": "#/components/schemas/Output_LegalSourceDetail"
     },
     "Output_NotificationList": {
       "$ref": "#/components/schemas/Output_NotificationList"

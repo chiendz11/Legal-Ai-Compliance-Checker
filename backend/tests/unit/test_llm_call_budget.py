@@ -88,33 +88,115 @@ def test_parallel_calls_give_the_same_records_as_sequential(reasoning_case):
     ]
 
 
+class FollowUpClient(FakeClient):
+    """CRITERION_1 needs a recheck of its adverse answer, CRITERION_2 a repair."""
+
+    def __init__(self, data, proposal_2, together=1):
+        super().__init__([])
+        self.adverse = semantic(data, proposed_finding="VIOLATED")
+        self.fixed = proposal_2
+        self.lock = threading.Lock()
+        # With together=2 the first recheck and the other repair must be in flight at once.
+        self.first_follow_ups = threading.Barrier(together)
+        self.followed = set()
+
+    def complete(self, context, **kwargs):
+        version = kwargs["prompt_version"]
+        if ("ADVERSE" in version or version.endswith("_REPAIR")) and version not in self.followed:
+            self.followed.add(version)
+            self.first_follow_ups.wait(timeout=5)
+        if "ADVERSE" in version:
+            answer = {
+                "verdict": "UNSUPPORTED",
+                "supporting_quote_ids": [],
+                "explanation": "The quote does not establish the alleged act.",
+            }
+        elif kwargs["payload"]["criterion"]["tieu_chi_id"] == "CRITERION_1":
+            answer = self.adverse
+        else:
+            answer = self.fixed if version.endswith("_REPAIR") else "not json"
+        with self.lock:
+            self.responses = iter([answer])
+            return super().complete(context, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("budget", "together", "second_error"),
+    # With 3, the first repair takes the last of the budget, whatever the order of the answers.
+    [(4, 2, None), (3, 1, "INVALID_SCHEMA")],
+)
+def test_repairs_and_adverse_rechecks_also_run_in_parallel(
+    reasoning_case, budget, together, second_error
+):
+    knowledge, data = reasoning_case
+    proposal_2 = two_criteria(knowledge, data)
+    request = ReasoningRequest.model_validate(data)
+
+    def analyze(client, parallel):
+        return LLMObservationProvider(
+            client,
+            max_calls=budget,
+            repair_invalid_batches=True,
+            verify_adverse_evidence=True,
+            max_parallel_calls=parallel,
+        ).analyze(request, knowledge)
+
+    one, many = FollowUpClient(data, proposal_2), FollowUpClient(data, proposal_2, together)
+    expected, got = analyze(one, 1), analyze(many, 4)
+    errors = [a.error_code for a in expected.analyses]
+    assert errors == ["ADVERSE_EVIDENCE_NOT_SUPPORTED", second_error]
+    assert [a.model_dump() for a in got.analyses] == [a.model_dump() for a in expected.analyses]
+    assert len(many.calls) == len(one.calls)
+
+
 @pytest.mark.parametrize("value", [0, -1, 1.5])
 def test_parallel_setting_must_be_a_positive_integer(value):
     with pytest.raises(ValueError):
         LLMObservationProvider(max_parallel_calls=value)
 
 
-def test_a_decisive_answer_counts_only_when_asked_twice_with_the_same_result(reasoning_case):
-    knowledge, data = reasoning_case
-    request = ReasoningRequest.model_validate(data)
-    agree = FakeClient([semantic(data), semantic(data)])
-    batch = LLMObservationProvider(agree, agreement_calls=2).analyze(request, knowledge)
-    assert len(agree.calls) == 2 and batch.analyses[0].error_code is None
-
-    differ = FakeClient([semantic(data), semantic(data, proposed_finding="VIOLATED")])
-    batch = LLMObservationProvider(differ, agreement_calls=2).analyze(request, knowledge)
-    assert batch.analyses[0].error_code == "MODEL_DISAGREEMENT"
-    assert batch.observations[0].proposed_finding == "UNKNOWN"
-
-    failed = FakeClient([semantic(data), "not json"])
-    batch = LLMObservationProvider(failed, agreement_calls=2).analyze(request, knowledge)
-    assert batch.analyses[0].error_code == "MODEL_DISAGREEMENT"  # a failed re-ask fails closed
-
-
-def test_an_undecided_answer_is_not_asked_again(reasoning_case):
-    knowledge, data = reasoning_case
-    client = FakeClient([semantic(data, proposed_finding="UNKNOWN", evidence=[])])
-    LLMObservationProvider(client, agreement_calls=2).analyze(
+def _voted(data, knowledge, *answers, max_calls=10):
+    client = FakeClient([a if isinstance(a, str) else semantic(data, **a) for a in answers])
+    batch = LLMObservationProvider(client, votes=3, max_calls=max_calls).analyze(
         ReasoningRequest.model_validate(data), knowledge
     )
-    assert len(client.calls) == 1
+    return len(client.calls), batch.analyses[0]
+
+
+UNSURE = {"proposed_finding": "UNKNOWN", "evidence": []}
+
+
+def test_two_equal_answers_need_no_third(reasoning_case):
+    knowledge, data = reasoning_case
+    assert _voted(data, knowledge, {}, {})[0] == 2
+    calls, row = _voted(data, knowledge, UNSURE, UNSURE)
+    assert calls == 2 and row.proposal.proposed_finding == "UNKNOWN"
+
+
+def test_the_finding_most_answers_reach_is_kept(reasoning_case):
+    knowledge, data = reasoning_case
+    calls, row = _voted(data, knowledge, UNSURE, {}, {})
+    assert calls == 3 and row.proposal.proposed_finding == "SATISFIED"
+    calls, row = _voted(data, knowledge, {}, "not json", {})
+    assert calls == 3 and row.proposal.proposed_finding == "SATISFIED"
+
+
+def test_three_different_answers_conclude_nothing(reasoning_case):
+    knowledge, data = reasoning_case
+    violated = {"proposed_finding": "VIOLATED"}
+    _, row = _voted(data, knowledge, {}, violated, UNSURE)
+    assert row.observation.proposed_finding == "UNKNOWN" and row.error_code is None
+    _, row = _voted(data, knowledge, {}, violated, "not json")
+    assert row.error_code == "MODEL_DISAGREEMENT"
+    assert row.observation.proposed_finding == "UNKNOWN"
+
+
+def test_votes_stay_within_the_call_budget(reasoning_case):
+    knowledge, data = reasoning_case
+    assert _voted(data, knowledge, {}, max_calls=2)[0] == 1
+
+
+@pytest.mark.parametrize("value", [0, 2, -1, 1.5])
+def test_votes_must_be_odd_so_that_a_majority_exists(value):
+    with pytest.raises(ValueError):
+        LLMObservationProvider(votes=value)

@@ -571,3 +571,225 @@ def test_social_housing_label_and_title_do_not_emit_duplicate_fact_ids():
     assert len(social_facts) == 1
     assert len({f.trich_xuat_id for f in result.facts}) == len(result.facts)
     _validate(chunks, result)
+
+
+ELIGIBLE = "transition.future_sale_eligible_before_20240801"
+
+
+def _sale(notice, signed="15/10/2026", asset="nhà ở hình thành trong tương lai"):
+    chunks, result = _profile(
+        f"HỢP ĐỒNG MUA BÁN CĂN HỘ\nNgày giao kết: {signed}\nCăn hộ là {asset}.\n{notice}"
+    )
+    _validate(chunks, result)
+    return _facts(result).get(ELIGIBLE)
+
+
+@pytest.mark.parametrize(
+    "notice,eligible,raw",
+    [
+        (
+            "- Căn cứ Giấy phép xây dựng số 10/GPXD ngày 30 tháng 6 năm 2025 của Sở Xây dựng;\n"
+            "- Các văn bản sau: Văn bản số 8678/SXD-PTĐT ngày 18 tháng 03 năm 2026 của Sở "
+            "Xây\n   dựng về việc thông báo điều kiện bán, cho thuê mua nhà ở hình thành trong "
+            "tương lai;",
+            False,
+            "Văn bản số 8678/SXD-PTĐT ngày 18 tháng 03 năm 2026",
+        ),
+        (
+            "Công văn số 6627/SXD-QLN ngày 29/07/2020 về việc đủ điều kiện bán nhà ở;",
+            True,
+            "Công văn số 6627/SXD-QLN ngày 29/07/2020",
+        ),
+        (
+            "Thông báo của Sở xây dựng ngày 31/07/2024 về việc nhà ở đủ điều kiện được đưa vào "
+            "kinh doanh.",
+            True,
+            "Thông báo của Sở xây dựng ngày 31/07/2024",
+        ),
+        ("Văn bản số 1/SXD ngày 01/08/2024 về việc đủ điều kiện để bán.", False, None),
+    ],
+)
+def test_sale_notice_date_tells_whether_the_project_could_be_sold_before_the_new_law(
+    notice, eligible, raw
+):
+    fact = _sale(notice)
+    assert fact.gia_tri_chuan_json is eligible
+    assert (fact.trang_thai, fact.phuong_phap) == ("DERIVED_REVIEW_PENDING", "SALE_NOTICE_DATE")
+    assert fact.evidence_ids and not fact.human_verified
+    assert raw is None or fact.gia_tri_raw == raw
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "Căn hộ đủ điều kiện được bán theo quy định của pháp luật.",  # no document, no date
+        "Căn cứ Thông báo số [*] ngày [*] của Sở Xây dựng về việc đủ điều kiện được bán.",
+        "Văn bản số 5/SXD ngày 02/03/2026 về việc nhà ở chưa đủ điều kiện bán.",
+        "Văn bản số 5/SXD ngày 02/03/2026 về quy hoạch; nhà ở đủ điều kiện bán.",
+        "Văn bản số 5/UBND ngày 02/03/2026 về việc nhà ở đủ điều kiện bán.",
+        "Văn bản số 5/SXD ngày 31/02/2026 về việc nhà ở đủ điều kiện bán.",
+    ],
+)
+def test_no_sale_notice_means_no_answer(notice):
+    assert _sale(notice) is None
+
+
+def test_sale_notices_that_disagree_are_a_conflict_and_old_contracts_need_none():
+    old = "Văn bản số 1/SXD ngày 01/03/2023 về việc đủ điều kiện bán;"
+    new = "Văn bản số 2/SXD ngày 01/03/2026 về việc đủ điều kiện bán;"
+    assert _sale(f"{old}\n{new}").trang_thai == "CONFLICT"
+    assert _sale(new, signed="01/02/2026").trang_thai == "CONFLICT"  # dated after signing
+    assert _sale(old, signed="24/02/2024") is None
+    assert _sale(new, asset="nhà ở có sẵn") is None
+
+
+@pytest.mark.parametrize(
+    "below,address",
+    [
+        (
+            "Số 8 Mạc Đĩnh Chi, Phường Sài Gòn, Thành phố Hồ Chí Minh\nViệt Nam",
+            "Số 8 Mạc Đĩnh Chi, Phường Sài Gòn, Thành phố Hồ Chí Minh",
+        ),
+        ("Điện thoại: 028 1234, Phường Sài Gòn", None),  # the next label, not an address
+        ("________, Phường ______", None),
+        ("Tài khoản 8644567979", None),
+    ],
+)
+def test_the_sellers_address_may_be_written_under_its_label(below, address):
+    chunks, result = _profile(
+        "I. BÊN A: BÊN BÁN NHÀ Ở (sau đây gọi tắt là Bên Bán):\nCÔNG TY CỔ PHẦN THÀNH PHỐ XANH\n"
+        f"Địa chỉ trụ sở:  \n{below}\nMã số thuế: 0302419118\nII. BÊN B: BÊN MUA NHÀ Ở:"
+    )
+    _validate(chunks, result)
+    fact = _facts(result).get("dia_chi_ben_ban")
+    assert (fact and fact.gia_tri_chuan_json) == address
+
+
+COPIES = "Hợp đồng này được lập thành 04 (bốn) bản và có giá trị như nhau, Bên Mua giữ 01 bản"
+
+
+@pytest.mark.parametrize(
+    "clause,electronic",
+    [
+        (f"{COPIES}, Bên Bán giữ 03 bản để lưu trữ.", False),
+        ("Hợp đồng được lập thành 04\nbản có giá trị pháp lý như nhau, Bên Mua giữ 01 bản.", False),
+        ("Hợp đồng được lập thành tám (08) bản gốc bao gồm bốn (04) bản tiếng Anh.", False),
+        (f"{COPIES}. Việc sửa chữa phải đăng ký số lượng người ra vào.", False),
+        (f"{COPIES}. Các bên có thể ký bằng chữ ký số.", None),
+        (f"{COPIES}. Hợp đồng điện tử có giá trị như bản giấy.", None),
+        ("Mọi thông báo phải được lập thành văn bản và gửi qua thư điện tử.", None),
+        ("Biên bản được lập thành 02 bản.", None),
+    ],
+)
+def test_the_paper_copies_clause_says_the_contract_is_not_electronic(clause, electronic):
+    from legal_checker.modules.applicable_law.scope_resolver import get_field
+
+    chunks, result = _profile(f"HỢP ĐỒNG MUA BÁN CĂN HỘ\nĐiều 19. Hiệu lực\n{clause}")
+    _validate(chunks, result)
+    assert result.profile.la_giao_dich_dien_tu is electronic
+    fact = _facts(result).get("profile.la_giao_dich_dien_tu")
+    if electronic is None:
+        assert fact is None
+        assert get_field(result, "la_giao_dich_dien_tu").value is None
+    else:
+        assert (fact.trang_thai, fact.phuong_phap) == ("DERIVED_REVIEW_PENDING", "PAPER_COPIES_V1")
+        assert fact.evidence_ids and not fact.human_verified
+        assert get_field(result, "la_giao_dich_dien_tu").value == "KHONG"
+
+
+@pytest.mark.parametrize(
+    "clause,months",
+    [
+        ("(a) Bảo hành về kết cấu: 60 (sáu mươi) tháng tính từ ngày Nhà chung cư được", "60"),
+        ("Thời gian bảo hành đối với Căn Hộ là sáu mươi (60) tháng kể từ ngày Nhà Chung Cư", "60"),
+        ("Thời hạn bảo hành Căn hộ là 36 tháng kể từ ngày nhà ở được", "36"),
+    ],
+)
+def test_building_warranty_is_read_however_the_contract_writes_the_number(clause, months):
+    chunks, result = _profile(f"Điều 9. Bảo hành nhà ở\n{clause} nghiệm thu đưa vào sử dụng.")
+    _validate(chunks, result)
+    facts = _facts(result)
+    assert facts["warranty_months"].gia_tri_chuan_json == months
+    assert facts["warranty_subject"].gia_tri_chuan_json == "BUILDING"
+    assert facts["warranty_start"].gia_tri_chuan_json == "COMPLETION_AND_ACCEPTANCE_INTO_USE"
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "Bảo hành thiết bị là 24 tháng kể từ ngày nghiệm thu nhà ở đưa vào sử dụng.",
+        "Bảo hành phần nội thất: 12 tháng kể từ ngày nghiệm thu nhà ở đưa vào sử dụng.",
+        "Bảo hành nhà ở theo Luật Nhà ở ngày 25 tháng 11 năm 2014, sau khi nghiệm thu.",
+        "Bảo hành nhà ở theo quy định. Bên Bán nộp quỹ trong 6 tháng kể từ ngày bàn giao.",
+    ],
+)
+def test_other_periods_are_not_the_building_warranty(clause):
+    _, result = _profile(f"Điều 9. Bảo hành nhà ở\n{clause}")
+    assert "warranty_months" not in _facts(result)
+
+
+def test_accepted_form_registration_in_the_recitals_means_a_form_contract():
+    _, result = _profile(
+        "Căn cứ Thông báo số 6369/TB-SCT ngày 04 tháng 06 năm 2026 của Sở Công thương về việc "
+        "chấp nhận đăng ký hợp đồng theo mẫu, điều kiện giao dịch chung;"
+    )
+    assert result.profile.la_hop_dong_theo_mau is True
+    for text in (
+        "Hai bên ký một hợp đồng mua bán khác theo mẫu do cơ quan thẩm quyền ban hành.",
+        "Quyết định số 02/2012/QĐ-TTg về danh mục hàng hóa phải đăng ký hợp đồng theo mẫu.",
+    ):
+        assert _profile(text)[1].profile.la_hop_dong_theo_mau is None
+
+
+_HOME = "\nĐIỀU 1. CĂN HỘ\nMục đích sử dụng căn hộ: để ở."
+
+
+@pytest.mark.parametrize(
+    "block,name",
+    [
+        (  # Mẫu Ia, Nghị định 96/2024: the label covers organisations too, the ID says who it is
+            "II. BÊN MUA NHÀ Ở (sau đây gọi tắt là Bên mua)\n"
+            "- Tên tổ chức, cá nhân: Trần Thị Bình\n- Căn cước số: 001000000002, cấp 15/08/2024",
+            "Trần Thị Bình",
+        ),
+        ("BÊN MUA: Ông Nguyễn Văn A, CCCD số 001090000001.", "Nguyễn Văn A"),
+        ("BÊN MUA (Bên B): Bà Lê Thị Cúc\nĐịa chỉ: Hà Nội", "Lê Thị Cúc"),
+        ("2/. BÊN MUA CĂN HỘ :\n2.1./.Ông/Bà        :Đặng Mai Phương\nCMND :", "Đặng Mai Phương"),
+        ("Bên B: BÊN MUA NHÀ Ở:\n- Ông (bà): Vũ Hà     Sinh năm: 1985", "Vũ Hà"),
+    ],
+)
+def test_the_buyer_is_read_from_the_buyers_own_block(block, name):
+    _, profile = _profile(block + _HOME)
+    assert [s.ten_chu_the for s in profile.subjects if s.vai_tro == "BEN_MUA"] == [name]
+    assert profile.profile.ben_mua_la_ca_nhan is True
+    assert profile.profile.muc_dich_giao_dich == "TIEU_DUNG_KHONG_THUONG_MAI"
+    assert _facts(profile)["ten_ben_mua"].gia_tri_chuan_json == name
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "BÊN MUA NHÀ Ở:\n- Tên tổ chức, cá nhân: ..................\n- Căn cước số: ........",
+        "BÊN MUA NHÀ Ở:\n- Tên tổ chức, cá nhân: Trần Thị Bình\n- Địa chỉ: Hà Nội",  # who is it?
+        "BÊN MUA: CÔNG TY CỔ PHẦN MINH HỌA\nÔng: Nguyễn Văn A - Chức vụ: Giám đốc",
+        "BÊN MUA NHÀ Ở:\n- Tên tổ chức, cá nhân: Công ty Cổ phần Minh Họa\n"
+        "- Đại diện: Ông Nguyễn Văn A, căn cước số 001000000002",
+        "BÊN MUA NHÀ Ở:\n- Điện thoại: 0900\nBÊN BÁN:\nÔng Nguyễn Văn A",
+        "BÊN MUA NHÀ Ở:\n- Ông/Bà:            Sinh năm:\n- Đại diện bởi Ông: Nguyễn Văn A",
+    ],
+)
+def test_a_blank_form_or_a_company_is_not_read_as_a_private_buyer(block):
+    _, profile = _profile(block + _HOME)
+    assert profile.profile.ben_mua_la_ca_nhan is None
+    assert profile.profile.muc_dich_giao_dich is None
+
+
+def test_the_state_form_warranty_and_upkeep_wording_are_read():
+    _, profile = _profile(
+        "HỢP ĐỒNG MUA BÁN CĂN HỘ CHUNG CƯ\n"
+        "Thời hạn bảo hành căn hộ và nhà chung cư là 24 (hai mươi bốn) tháng.\n"
+        "Kinh phí bảo trì phần sở hữu chung của nhà chung cư bằng 3% giá bán căn hộ.\n"
+    )
+    facts = _facts(profile)
+    assert str(facts["warranty_months"].gia_tri_chuan_json) == "24"
+    assert str(facts["maintenance_stated_percent"].gia_tri_chuan_json) == "3"

@@ -68,9 +68,9 @@ class Settings:
     assessment_full_document_review: bool = True
     # Concurrent C07 requests per run; 1 keeps calls sequential.
     assessment_llm_parallel: int = 4
-    # Repeat a decisive AI answer N times and require agreement (1 = ask once; 2 = double-check,
-    # ~2x LLM calls/latency; opt-in when using non-deterministic endpoints without adverse recheck).
-    assessment_llm_agreement: int = 1
+    # Ask each criterion up to N times (odd) and keep the finding most answers reach. 1 = ask
+    # once; 3 asks twice and a third time only when the first two differ.
+    assessment_llm_votes: int = 1
     # Also ask the AI about criteria that can never become a finding without a verified
     # fact (conditional, prohibited-clause, performance): its answer is only a hint for the
     # reviewer. Off by default: those calls were about 90% of the cost of a run.
@@ -98,6 +98,8 @@ class Settings:
     auth_mode: str = "off"
     auth_secret: str | None = None
     auth_session_hours: int = 8
+    # Anyone may create a client account with an e-mail and password (the e-mail is not verified).
+    auth_self_registration: bool = False
     app_env: str = "development"
     storage_backend: str = "local"
     s3_bucket: str | None = None
@@ -264,7 +266,7 @@ class Settings:
             ).lower()
             in {"on", "true", "1"},
             assessment_llm_parallel=int(os.getenv("ASSESSMENT_LLM_PARALLEL", "4")),
-            assessment_llm_agreement=int(os.getenv("ASSESSMENT_LLM_AGREEMENT", "1")),
+            assessment_llm_votes=int(os.getenv("ASSESSMENT_LLM_VOTES", "1")),
             assessment_llm_hints=os.getenv("ASSESSMENT_LLM_HINTS", "off").strip().lower()
             in {"1", "true", "yes", "on"},
             assessment_queue=assessment_queue,
@@ -290,6 +292,8 @@ class Settings:
             auth_mode=os.getenv("AUTH_MODE", "off"),
             auth_secret=os.getenv("AUTH_SECRET") or None,
             auth_session_hours=int(os.getenv("AUTH_SESSION_HOURS", "8")),
+            auth_self_registration=os.getenv("AUTH_SELF_REGISTRATION", "off").strip().lower()
+            in {"1", "on", "true", "yes"},
             app_env=app_env,
             storage_backend=os.getenv("STORAGE_BACKEND", "local").strip().lower() or "local",
             s3_bucket=os.getenv("S3_BUCKET") or None,

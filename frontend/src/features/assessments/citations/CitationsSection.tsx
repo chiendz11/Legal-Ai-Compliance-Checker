@@ -6,7 +6,6 @@ import type {
 import { Empty, Section, StatusBadge } from "../../../shared/components/ui";
 import { label } from "../../../shared/labels";
 import { displayText } from "../../../shared/text";
-import { CitationDistribution } from "../../reports/distributions";
 import { viDate } from "../../reports/explain";
 import { LegalBasis } from "../../reports/legalBasis";
 import { focusDomId, useReportNav } from "../../reports/nav";
@@ -28,10 +27,21 @@ export function CitationsSection({
   return (
     <Section
       title="Luật hợp đồng trích dẫn"
-      description="Các văn bản luật mà chính hợp đồng nhắc tới, được đối chiếu với kho văn bản pháp luật: còn hiệu lực tại ngày ký hay không, có bị thay thế không. Phần này chỉ kiểm tra trích dẫn của hợp đồng, không quyết định quy định nào áp dụng."
+      description="Các văn bản luật chính hợp đồng nhắc tới, đối chiếu còn hiệu lực tại ngày ký hay không. Phần này không quyết định quy định nào áp dụng."
     >
       {citations.citations.length === 0 && <Empty>Không đọc được văn bản luật nào mà hợp đồng trích dẫn.</Empty>}
-      {citations.findings.length > 0 && <CitationDistribution findings={citations.findings} />}
+      {citations.findings.length > 0 && (
+        <p className="count-line">
+          {["INVALID", "STALE", "UNKNOWN", "VALID"]
+            .map((code) => [code, citations.findings.filter((f) => f.status === code).length] as const)
+            .filter(([, n]) => n > 0)
+            .map(([code, n]) => (
+              <span key={code} className={`badge tone-${label("citation", code).tone}`}>
+                {n} {label("citation", code).text.toLowerCase()}
+              </span>
+            ))}
+        </p>
+      )}
       <div className="stack">
         {citations.citations.map((c) => (
           <CitationCard
@@ -61,7 +71,7 @@ function currentStatus(code: string | null | undefined): string | null {
   if (!code) return null;
   if (CURRENT_STATUS[code]) return CURRENT_STATUS[code];
   const known = label("docStatus", code).text;
-  return known !== code ? `Hiện trạng văn bản: ${known.toLowerCase()}.` : null;
+  return known !== code ? `Hiện trạng văn bản: ${known}.` : null;
 }
 
 function CitationCard({

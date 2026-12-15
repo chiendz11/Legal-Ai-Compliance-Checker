@@ -79,6 +79,14 @@ Hàm [`apply_review_scope()`](../../backend/src/legal_checker/modules/compliance
 2. **Những tiêu chí chỉ xét việc thực hiện thực tế (`EXECUTION_ONLY`, `PERFORMANCE_WITH_DOCUMENTS`) hoặc tiêu chí hỗn hợp cần chứng từ ngoài (`EXTERNAL_MIXED`, ví dụ biên lai thanh toán, giấy phép xây dựng thực tế ngoài hợp đồng)** → Khi ở chế độ `DRAFT_REVIEW`, được đánh dấu loại trừ cục bộ với lý do bắt đầu bằng **`REVIEW_SCOPE_EXCLUDED: ...`** (hiển thị trên UI là **`OUTSIDE_REVIEW_SCOPE`**).
 3. **Các tiêu chí hỗn hợp có thể kiểm tra ngay trên nội dung dự thảo (`CONTENT_BINDINGS`, ví dụ kiểm tra mức giá, ngày bàn giao dự kiến, phương thức thanh toán, thời hạn bảo hành `warranty_months`)** → Được giữ lại để rà soát ngay trên văn bản dự thảo, nhưng vẫn tách rạch ròi `evaluation_target` (đang chấm câu chữ điều khoản hay chứng từ thực tế).
 
+**Cách xếp 55 tiêu chí `GYC` có phạm vi `CONDITIONAL_OR_EXTERNAL_FACTS` (2026-12-14, chờ nhóm luật rà soát):** câu chữ của hợp đồng có thể nêu đúng hoặc trái quy định thì vào `CONTENT_BINDINGS` (38 tiêu chí); việc đăng ký, công khai, quá trình ký và giấy tờ ngoài hợp đồng thì vào `EXTERNAL_MIXED` (17 tiêu chí). Hợp đồng không nhắc tới vẫn là `UNKNOWN`, không phải vi phạm.
+
+**Sáu tiêu chí chỉ báo chiều vi phạm (2026-12-15, chờ nhóm luật xác nhận):** mốc thu tiền 30% / 70% / 95% của Luật 2023 (`TC_PV_GYC062_01`, `GYC064_01`, `GYC065_01`) và thu tiền trước thư bảo lãnh (`TC_APT_GUARANTEE_LETTER_PAYMENT`) nằm trong `PERFORMANCE_WORDING`. Rule `VIOLATED` của ba mốc tiền chấp nhận "điều khoản hoặc chứng từ", còn `SATISFIED` cần số tiền thu thật. Vì vậy dự thảo có lịch thanh toán vượt mức thì ra `VIOLATED`; không vượt thì vẫn là `OUTSIDE_REVIEW_SCOPE`, không bao giờ ra `SATISFIED`.
+
+Hai tiêu chí thêm sau theo cùng cách: hạn Bên bán nộp hồ sơ cấp Giấy chứng nhận dài hơn 50 ngày kể từ bàn giao (`TC_PV_APT_CERTIFICATE_50D_2024_01`, dữ kiện `certificate_filing_days`) và Bên bán thu phí khi Bên mua chuyển nhượng hợp đồng (`TC_PV_GYC156_01`, dữ kiện `transfer_fee_charged`). Cả hai do backend kết luận từ câu chữ, không gọi AI; câu dùng cho phí chuyển nhượng nằm trong `WORDED_BREACHES`.
+
+**Câu giữ nguyên theo Mẫu Ia (2026-12-15):** trước khi nhận `VIOLATED`, [`state_form.py`](../../backend/src/legal_checker/modules/compliance/state_form.py) so câu được trích với mẫu của Nghị định 96/2024/NĐ-CP. Giữ nguyên từng chữ thì kết quả là `UNKNOWN` (`STATE_FORM_WORDING`); thêm, bớt hoặc đổi chữ thì xét như bình thường. Khi trích lẫn câu của mẫu và câu riêng, lần đọc thứ hai (`C07_ADVERSE_EVIDENCE_V6`) phải chép câu chứng minh vi phạm (`decisive_text`); câu đó là câu của mẫu thì cũng là `UNKNOWN`, trừ khi lỗi nằm ở giá trị bên bán đã điền (`faulty_filled_value`). `MISSING` cũng thành `UNKNOWN` khi hợp đồng có nội dung đó bằng đúng câu của mẫu (ví dụ định nghĩa diện tích sử dụng: Điều 143 Luật Nhà ở 2023 có “tường bao hộp kỹ thuật”, Mẫu Ia thì không).
+
 > **Nguyên tắc sống còn:** `OUTSIDE_REVIEW_SCOPE` **không phải** `COMPLIANT`, `NOT_APPLICABLE`, hay `NOT_TRIGGERED`. Nó chỉ nói rõ rằng *trong chế độ rà soát dự thảo trước khi ký, hạng mục thực hiện giao dịch ngoài thực địa này nằm ngoài phạm vi kiểm tra hiện tại*.
 
 ---
@@ -102,6 +110,8 @@ Có những nghĩa vụ pháp lý **chỉ phát sinh khi hợp đồng thỏa m�
 * *"Nếu bên bán chậm bàn giao..."*.
 
 Khi condition này được chứng minh là **không xảy ra (`ABSENT`)** một cách đáng tin cậy, `C07` đánh dấu loại trừ với disposition **`NOT_TRIGGERED`** (*Không phát sinh điều kiện*), thay vì chấm bừa `SATISFIED` (dễ làm phình giả tỷ lệ tuân thủ).
+
+Quy định có chữ *"nếu có"* / *"nếu các bên lựa chọn"* phải khai trong `draft_local_conditions_v1.json`, nếu không hợp đồng không có thỏa thuận đó sẽ bị báo `MISSING` nhầm. Nếu điều kiện là sự kiện **ngoài hợp đồng** (ví dụ hạn chế quyền sở hữu, GYC095), hợp đồng im lặng không chứng minh là không có: `review_note` yêu cầu đánh `UNCERTAIN` và kết quả giữ `UNKNOWN`.
 
 ---
 
@@ -133,6 +143,7 @@ Engine và `Gates` không đổi theo model, nhưng **số tiêu chí thực s�
 | `ASSESSMENT_LLM` = `offline` \| `openai` \| `groq` \| `ollama` | Chọn client cho `LLMObservationProvider` và `FullDocumentReviewer`. Mặc định `offline`. | `offline`: tiêu chí ngữ nghĩa giữ `UNKNOWN` (`OFFLINE_NO_CLIENT`); chỉ còn `C07_EXACT_CONTENT_V3` và `BACKEND_NUMERIC_V1`. |
 | `ASSESSMENT_LLM_MAX_CONTEXT_CHARS` (mặc định `80000`) | Trần kích thước gói JSON gửi cho **một** tiêu chí (tiêu chí + căn cứ luật + đoạn C06 + facts). | Gói vượt trần **không được gửi**: tiêu chí nhận `CONTEXT_LIMIT` (`model_version="NO_LLM_CALL"`). |
 | `ASSESSMENT_LLM_MAX_CALLS` | Ngân sách **số lượt phân tích tiêu chí** (không phải số HTTP request) cho cả lượt chạy. | Hết ngân sách: tiêu chí còn lại nhận `CALL_LIMIT`. |
+| `ASSESSMENT_LLM_VOTES` (số lẻ, mặc định `1`) | Số lần hỏi tối đa cho **một** tiêu chí, giữ kết luận được đa số nêu. | `1`: chỉ hỏi một lần, kết quả giữa các lượt chạy dao động nhiều hơn. Ngân sách lượt gọi không đủ cho đủ số lần hỏi thì cũng quay về `1`. |
 | `ASSESSMENT_LLM_BATCH_SIZE` | Số tiêu chí gộp trong một request. | Chỉ ảnh hưởng số request và độ dài prompt, không đổi cách tính ngân sách. |
 
 Hai điểm dễ bỏ sót, đều đã gặp khi chạy thử ngày 17/11/2026:
@@ -141,6 +152,26 @@ Hai điểm dễ bỏ sót, đều đã gặp khi chạy thử ngày 17/11/2026:
 2. **Kích thước lô rà toàn văn tách khỏi trần ngữ cảnh tiêu chí.** Lô rà toàn văn tối đa `48.000` ký tự với nhà cung cấp API và `8.000` ký tự với Ollama local (`fdr_batch_cap`), để model nhỏ không bị nhồi quá nhiều tiêu chí vào một prompt.
 
 > Cả `CONTEXT_LIMIT` lẫn `CALL_LIMIT` đều dẫn tới `UNKNOWN` **đúng nguyên tắc** (không có đề xuất thì không có kết luận), nhưng đó là `UNKNOWN` do cấu hình chứ không phải do hợp đồng thiếu dữ kiện. Cách nhận biết và số đo thực tế: [chương 10, §2.6](10-unknown-insufficient-and-diagnostics.md).
+
+---
+
+## 5c. Vì sao chạy lại cùng một hợp đồng có thể ra kết quả hơi khác?
+
+Model không cho cố định kết quả (không có `seed`), và hệ thống **không lưu, không dùng lại câu trả lời của AI**. Độ ổn định đến từ bốn việc:
+
+1. **Yêu cầu gửi đi giống hệt nhau** giữa các lượt chạy: không có `run_id` hay giá trị thay đổi theo lượt.
+2. **Một quy tắc phạm vi cho cả bốn kết luận** (`PHẠM VI TIÊU CHÍ` trong prompt `C07_SEMANTIC_V26`): vấn đề nằm ngoài mệnh đề của tiêu chí không làm đổi kết luận của tiêu chí đó.
+3. **Lấy theo đa số** khi `ASSESSMENT_LLM_VOTES=3`: hỏi hai lần, khác nhau mới hỏi lần ba. Mỗi câu trả lời đều qua đủ bước sửa lỗi và kiểm chứng trước khi được tính. Không có đa số thì giữ `UNKNOWN`.
+4. **Đoạn do bước quét rủi ro đánh dấu chỉ đưa vào quy định xét cả hợp đồng** (`needs_whole_contract` trong `document_risk_scan.py`). Trước đây chúng vào gần như mọi tiêu chí, và mỗi lượt chạy chọn một khác.
+
+Số đo ngày 15/12/2026 trên hai hợp đồng thử, mỗi hợp đồng chạy hai lượt với cùng phiên bản mã:
+
+| Hợp đồng | Phiên bản | Lỗi trùng nhau giữa hai lượt | Tiêu chí đổi kết luận | Lỗi cài sẵn tìm được |
+|---|---|---|---|---|
+| `loi-1` | có việc 1–3 | 88% | 14/208 | 6/6 ở cả hai lượt |
+| `loi-5` | có việc 1–4 | 91% | 15/202 | 6/6 ở cả hai lượt |
+
+Phần còn dao động chủ yếu là `SATISFIED` ↔ `UNKNOWN`, ở các tiêu chí mà câu chữ hợp đồng có thể hiểu hai cách. Đây là số đo trên hai hợp đồng, không phải cam kết cho mọi hợp đồng.
 
 ---
 

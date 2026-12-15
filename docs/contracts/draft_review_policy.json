@@ -27,6 +27,23 @@
     "TC_PV_DS448_01",
     "TC_PV_DS449_01",
     "TC_PV_DS449_02",
+    "TC_PV_GYC032_01",
+    "TC_PV_GYC033_01",
+    "TC_PV_GYC040_01",
+    "TC_PV_GYC041_01",
+    "TC_PV_GYC042_01",
+    "TC_PV_GYC043_01",
+    "TC_PV_GYC044_01",
+    "TC_PV_GYC045_01",
+    "TC_PV_GYC046_01",
+    "TC_PV_GYC047_01",
+    "TC_PV_GYC049_01",
+    "TC_PV_GYC053_01",
+    "TC_PV_GYC054_01",
+    "TC_PV_GYC121_01",
+    "TC_PV_GYC167_01",
+    "TC_PV_GYC174_01",
+    "TC_PV_GYC228_01",
     "TC_PV_HYC041_02"
   ],
   "mixed_content_bindings": {
@@ -76,7 +93,65 @@
     "TC_PV_GYC016_01": [],
     "TC_PV_GYC035_01": [],
     "TC_PV_GYC036_01": [],
-    "TC_PV_GYC037_01": []
+    "TC_PV_GYC037_01": [],
+    "TC_PV_GYC091_01": [],
+    "TC_PV_GYC099_01": [],
+    "TC_PV_GYC112_01": [],
+    "TC_PV_GYC114_01": [],
+    "TC_PV_GYC116_01": [],
+    "TC_PV_GYC118_01": [],
+    "TC_PV_GYC119_01": [],
+    "TC_PV_GYC122_01": [],
+    "TC_PV_GYC123_01": [],
+    "TC_PV_GYC124_01": [],
+    "TC_PV_GYC126_01": [],
+    "TC_PV_GYC127_01": [],
+    "TC_PV_GYC128_01": [],
+    "TC_PV_GYC129_01": [],
+    "TC_PV_GYC132_01": [],
+    "TC_PV_GYC136_01": [],
+    "TC_PV_GYC138_01": [],
+    "TC_PV_GYC139_01": [],
+    "TC_PV_GYC140_01": [],
+    "TC_PV_GYC141_01": [],
+    "TC_PV_GYC142_01": [],
+    "TC_PV_GYC145_01": [],
+    "TC_PV_GYC147_01": [],
+    "TC_PV_GYC148_01": [],
+    "TC_PV_GYC153_01": [],
+    "TC_PV_GYC158_01": [],
+    "TC_PV_GYC166_01": [],
+    "TC_PV_GYC177_01": [],
+    "TC_PV_GYC195_01": [],
+    "TC_PV_GYC196_01": [],
+    "TC_PV_GYC229_01": [],
+    "TC_PV_GYC230_01": [],
+    "TC_PV_GYC231_01": [],
+    "TC_PV_GYC233_01": [],
+    "TC_PV_GYC234_01": [],
+    "TC_PV_GYC235_01": [],
+    "TC_PV_GYC236_01": [],
+    "TC_PV_GYC237_01": []
+  },
+  "performance_wording_bindings": {
+    "TC_PV_GYC062_01": [
+      "payment_first_percent"
+    ],
+    "TC_PV_GYC064_01": [
+      "payment_before_handover_percent"
+    ],
+    "TC_PV_GYC065_01": [
+      "payment_before_certificate_percent"
+    ],
+    "TC_APT_GUARANTEE_LETTER_PAYMENT": [
+      "guarantee_refused"
+    ],
+    "TC_PV_APT_CERTIFICATE_50D_2024_01": [
+      "certificate_filing_days"
+    ],
+    "TC_PV_GYC156_01": [
+      "transfer_fee_charged"
+    ]
   },
   "local_conditions": {
     "TC_PV_DS418_01": {
@@ -117,6 +192,56 @@
     "TC_PV_DS453_02": {
       "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
       "question": "Có thỏa thuận cấp thời hạn trả chậm/trả dần tiền mua sau khi đã nhận tài sản theo Điều 453. Tiến độ ứng tiền xây dựng nhà ở tương lai, hoặc giữ lại khoản thanh toán chờ giấy chứng nhận theo pháp luật chuyên ngành, tự nó không chứng minh có thỏa thuận mua chịu này.",
+      "applies_when_present": true
+    },
+    "TC_PV_GYC004_01": {
+      "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
+      "question": "Hợp đồng có thêm bản bằng ngôn ngữ khác tiếng Việt, hoặc có thỏa thuận về việc lập, dịch hay dùng bản bằng ngôn ngữ khác.",
+      "applies_when_present": true
+    },
+    "TC_PV_GYC089_01": {
+      "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
+      "question": "Có thỏa thuận bán thêm cho bên mua phần diện tích ngoài căn hộ (ví dụ sân, ban công, kho, chỗ để xe có giá bán). Chênh lệch diện tích khi đo thực tế hoặc phần sở hữu chung không phải bán thêm diện tích.",
+      "applies_when_present": true
+    },
+    "TC_PV_GYC095_01": {
+      "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
+      "question": "Căn hộ có hạn chế về quyền sở hữu hoặc quyền sử dụng (ví dụ thế chấp, hạn chế chuyển nhượng, hạn chế đối tượng sở hữu).",
+      "applies_when_present": true
+    },
+    "TC_PV_GYC163_01": {
+      "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
+      "question": "Nhà chung cư có phần diện tích, trang thiết bị thuộc sở hữu riêng của chủ sở hữu khác ngoài bên bán và bên mua.",
+      "applies_when_present": true
+    },
+    "TC_PV_GYC187_01": {
+      "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
+      "question": "Có thỏa thuận việc thông báo phải gửi cho người nhận hoặc người đại diện nhận riêng, không phải chính bên đó.",
+      "applies_when_present": true
+    },
+    "TC_PV_GYC208_01": {
+      "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
+      "question": "Các bên có thỏa thuận ngưỡng chênh lệch diện tích được chấp nhận mà không phải điều chỉnh giá.",
+      "applies_when_present": true
+    },
+    "TC_PV_GYC209_01": {
+      "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
+      "question": "Có thỏa thuận bán thêm cho bên mua phần diện tích ngoài căn hộ (ví dụ sân, ban công, kho, chỗ để xe có giá bán). Chênh lệch diện tích khi đo thực tế hoặc phần sở hữu chung không phải bán thêm diện tích.",
+      "applies_when_present": true
+    },
+    "TC_PV_GYC210_01": {
+      "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
+      "question": "Có thỏa thuận bán thêm cho bên mua phần diện tích ngoài căn hộ (ví dụ sân, ban công, kho, chỗ để xe có giá bán). Chênh lệch diện tích khi đo thực tế hoặc phần sở hữu chung không phải bán thêm diện tích.",
+      "applies_when_present": true
+    },
+    "TC_PV_GYC211_01": {
+      "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
+      "question": "Có thỏa thuận bán thêm cho bên mua phần diện tích ngoài căn hộ (ví dụ sân, ban công, kho, chỗ để xe có giá bán). Chênh lệch diện tích khi đo thực tế hoặc phần sở hữu chung không phải bán thêm diện tích.",
+      "applies_when_present": true
+    },
+    "TC_PV_GYC223_01": {
+      "policy_id": "DRAFT_LOCAL_CONDITIONS_V1",
+      "question": "Có thỏa thuận gửi thông báo giữa các bên bằng phương thức điện tử (email, tin nhắn, ứng dụng).",
       "applies_when_present": true
     }
   },

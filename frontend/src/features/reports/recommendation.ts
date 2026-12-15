@@ -54,8 +54,18 @@ function readable(text: string): string {
  * For actions that change the contract (add, amend) the template already opens with the
  * instruction ("Bổ sung vào hợp đồng điều khoản …"); that sentence is the thing to do.
  */
-export function directAction(text: string): string {
+function directAction(text: string): string {
   return firstSentence(readable(text) || text);
+}
+
+// Actions that ask for a check, not a change to the contract (docs/contracts/integration_policy.json).
+export const VERIFICATION_ACTIONS = new Set([
+  "VERIFY", "VERIFY_REFERENCE", "REQUEST_VERIFICATION", "REQUEST_EVIDENCE",
+]);
+
+/** The one thing to do, worded the same for the client and the lawyer. */
+export function recommendedAction(kind: string, text: string): string {
+  return VERIFICATION_ACTIONS.has(kind) ? readRecommendation(text).action : directAction(text);
 }
 
 export type RecommendationView = { action: string; details: { title: string; text: string }[] };
@@ -92,9 +102,21 @@ export function readRecommendation(text: string): RecommendationView {
       title: DETAIL_TITLES[p.label!]!,
       text:
         p.label === UNBOUND_DRAFT
-          ? "Chưa soạn được câu sửa vì thiếu dữ kiện từ hợp đồng; chuyên viên soạn trực tiếp."
+          ? "Chưa soạn được câu sửa vì thiếu dữ kiện từ hợp đồng; luật sư soạn trực tiếp."
           : readable(p.body),
     }))
     .filter((d) => d.text);
   return { action, details };
+}
+
+/** "…thể hiện đúng yêu cầu: <what the rule asks>" → "…thể hiện đúng yêu cầu trên." */
+export function withoutRepeat(action: string, asked: string[]): string {
+  const at = action.indexOf(": ");
+  if (at < 0) return action;
+  const bare = (text: string) => text.replace(/[\s.]+/g, " ").trim().toLowerCase();
+  const rest = bare(action.slice(at + 2));
+  // The action keeps the first sentence only, so it may hold the beginning of the request.
+  return rest && asked.some((text) => bare(text).startsWith(rest))
+    ? `${action.slice(0, at)} trên.`
+    : action;
 }

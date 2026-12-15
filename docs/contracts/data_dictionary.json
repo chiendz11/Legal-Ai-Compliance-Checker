@@ -628,6 +628,13 @@
       "source": "explicit criterion-bound backend/reviewer attestation with reference",
       "missing": "UNKNOWN; never default zero/false or fabricate review"
     },
+    "submission_deadline_agreed": {
+      "type": "boolean",
+      "producer": "compliance.source_bindings",
+      "consumer": "compliance.numeric_rules",
+      "source": "filing deadline written in the draft (certificate_filing_days); not proof of filing",
+      "missing": "UNKNOWN; application_submitted is then required"
+    },
     "submission_elapsed_days": {
       "type": "nonnegative Decimal; money denominator strictly positive",
       "producer": "person_2_extraction_then_person_4_verification",
@@ -762,7 +769,8 @@
       "submission_start",
       "submission_event",
       "buyer_voluntarily_self_files",
-      "application_submitted"
+      "application_submitted",
+      "submission_deadline_agreed"
     ]
   },
   "numeric_group_semantics": "SAFE_SUPERSET: conditional/legacy fields and shared numeric_target require criterion binding by person 4. This is not an assertion that every listed field applies to every criterion.",
@@ -788,6 +796,24 @@
     "person_5": "composition/run lifecycle/review/report/API/UI"
   },
   "verification_control_fields": {
+    "assessment_mode": {
+      "type": "DRAFT_REVIEW",
+      "producer": "person_4_backend_verifier",
+      "source": "caller-selected review mode recorded in the review scope receipt",
+      "consumers": [
+        "criterion_reasoner"
+      ],
+      "missing": "Performance rules keep requiring external evidence"
+    },
+    "performance_wording_reviewed": {
+      "type": "strict boolean",
+      "producer": "person_4_backend_verifier",
+      "source": "draft wording that itself agrees to a breach of a registered performance rule",
+      "consumers": [
+        "criterion_reasoner"
+      ],
+      "missing": "The rule stays outside a draft review"
+    },
     "evaluation_target": {
       "type": "CONTRACT_CONTENT | PERFORMANCE",
       "producer": "person_4_backend_verifier",
@@ -1370,6 +1396,11 @@
       "type": "boolean",
       "default": false,
       "source": "Caller declaration of contract/annex set; does not prove absence"
+    },
+    "declared_facts": {
+      "type": "object {muc_dich_giao_dich, ben_ban_la_chu_dau_tu} | absent when empty",
+      "owner": "person_5",
+      "source": "Caller declaration persisted in C01; scope only, where C02 is silent; never contract evidence"
     },
     "moc_ap_dung": {
       "type": "ISO date | null",

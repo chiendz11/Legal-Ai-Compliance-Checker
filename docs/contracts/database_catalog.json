@@ -3905,6 +3905,17 @@
           "default": false
         }
       ]
+    },
+    {
+      "table": "runtime.ca_danh_gia",
+      "migration": "backend/src/legal_checker/migrations/versions/0010_case_declared_facts.py",
+      "columns": [
+        {
+          "name": "declared_facts",
+          "sql_type": "JSONB",
+          "default": {}
+        }
+      ]
     }
   ]
 }

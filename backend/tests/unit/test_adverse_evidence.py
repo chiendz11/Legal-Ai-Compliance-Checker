@@ -105,3 +105,41 @@ def test_adverse_recheck_receives_surrounding_chunk_context_and_repairs_once(rea
     assert "surrounding_chunk_context" in recheck_payload
     assert "CHUNK_1" in recheck_payload["surrounding_chunk_context"]
     assert "ADVERSE_EVIDENCE_NOT_SUPPORTED" in client.calls[2][1]["instructions"]
+
+
+def test_recheck_asks_whether_the_criterion_itself_is_breached():
+    """Most VIOLATED rules end with a sentence shared by a whole group of criteria; a breach
+    named there must still contradict the criterion's own proposition."""
+    from legal_checker.modules.compliance.adverse_evidence import INSTRUCTIONS, PROMPT
+
+    assert PROMPT == "C07_ADVERSE_EVIDENCE_V6"
+    text = " ".join(INSTRUCTIONS.split())
+    assert "quyết định là trái chính mệnh đề đó" in text
+    assert "phạm vi của tiêu chí theo đúng ghi chú đó" in text
+    assert "vẫn xét SUPPORTED" in text  # General consumer-protection rules keep their reach.
+
+
+def test_the_second_reader_checks_the_finding_not_the_proposed_fix(reasoning_case):
+    knowledge, data = reasoning_case
+    client = FakeClient(
+        [
+            semantic(
+                data,
+                proposed_finding="VIOLATED",
+                giai_thich="Điều 6 buộc trả đủ trước khi cấp giấy. Gợi ý sửa: sửa Điều 6.",
+            ),
+            {
+                "verdict": "SUPPORTED",
+                "supporting_quote_ids": ["E1"],
+                "explanation": "Đoạn gốc xác nhận.",
+            },
+        ]
+    )
+    batch = LLMObservationProvider(client, verify_adverse_evidence=True).analyze(
+        ReasoningRequest.model_validate(data), knowledge
+    )
+    asked = client.calls[1][1]["payload"]["proposed_explanation"]
+    assert asked == "Điều 6 buộc trả đủ trước khi cấp giấy."
+    assert batch.observations[0].giai_thich.endswith(
+        "Gợi ý sửa: sửa Điều 6."
+    )  # kept for the report

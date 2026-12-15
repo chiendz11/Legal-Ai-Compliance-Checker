@@ -50,12 +50,51 @@
           "default": false,
           "title": "Document Set Complete",
           "type": "boolean"
+        },
+        "declared_facts": {
+          "$ref": "#/$defs/DeclaredFacts"
         }
       },
       "required": [
         "ngay_danh_gia"
       ],
       "title": "AssessmentTiming",
+      "type": "object"
+    },
+    "DeclaredFacts": {
+      "additionalProperties": false,
+      "description": "What the uploader says about the deal; null means not answered. Never contract evidence.",
+      "properties": {
+        "muc_dich_giao_dich": {
+          "anyOf": [
+            {
+              "enum": [
+                "TIEU_DUNG_KHONG_THUONG_MAI",
+                "KINH_DOANH"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Muc Dich Giao Dich"
+        },
+        "ben_ban_la_chu_dau_tu": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ben Ban La Chu Dau Tu"
+        }
+      },
+      "title": "DeclaredFacts",
       "type": "object"
     },
     "DeploymentPin": {

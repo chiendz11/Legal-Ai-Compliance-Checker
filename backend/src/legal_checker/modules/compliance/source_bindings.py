@@ -2,10 +2,15 @@
 
 import re
 from datetime import date
-from decimal import localcontext
+from decimal import Decimal, localcontext
 
 from legal_checker.modules.compliance.decision_rules import load_decision_rule
-from legal_checker.modules.compliance.numeric_rules import NumericInputError, number
+from legal_checker.modules.compliance.numeric_rules import (
+    PERCENT_OF_PRICE,
+    NumericInputError,
+    number,
+)
+from legal_checker.modules.compliance.review_scope import PERFORMANCE_WORDING, WORDED_BREACHES
 from legal_checker.modules.retrieval.fact_evidence import fold
 
 _SEPARATE_MAINT_RE = re.compile(
@@ -38,6 +43,22 @@ def bind_maintenance_ratio(record, criterion, sources, knowledge):
     is_new_2024 = numeric.get("separate_from_sale_price") is True
     if not (is_legacy_2014 or is_new_2024):
         return
+    if is_new_2024 and "maintenance_stated_percent" in sources:
+        # The law fixes one share. A contract that states another breaks it whatever the base
+        # and however it is billed; the right share still needs the checks below.
+        stated = number(sources["maintenance_stated_percent"][0], "stated maintenance percent")
+        if stated != number(numeric["maintenance_ratio"], "maintenance ratio") * 100:
+            record.facts.update(
+                numeric_scope=numeric["scope"],
+                maintenance_base="100",
+                maintenance_base_unit=PERCENT_OF_PRICE,
+                maintenance_base_kind="APARTMENT_OR_SOLD_AREA_VALUE",
+                maintenance_amount=str(stated),
+                maintenance_amount_unit=PERCENT_OF_PRICE,
+                numeric_fact_source="maintenance_stated_percent",
+                numeric_binding_authority="BACKEND_SOURCE_CHECK_DRAFT_ONLY",
+            )
+            return
     required = {
         "gia_ban",
         "maintenance_amount",
@@ -121,6 +142,124 @@ def bind_maintenance_ratio(record, criterion, sources, knowledge):
         maintenance_amount=str(amount),
         maintenance_amount_unit=unit,
         separate_from_sale_price=has_sep,
+        numeric_binding_authority="BACKEND_SOURCE_CHECK_DRAFT_ONLY",
+    )
+
+
+# The contract price may add the 2% upkeep fee to the price the instalments share out, so a
+# share this close above a limit could still be within it.
+_PRICE_BASE_MARGIN = Decimal("1.02")
+_PAYMENT_LIMITS = {
+    "first_payment_including_deposit_lte_ratio": (
+        "payment_first_percent",
+        "first_payment_excluding_deposit",
+        None,
+    ),
+    "prehandover_cumulative_lte_ratio": (
+        "payment_before_handover_percent",
+        "cumulative_payment",
+        "before_handover",
+    ),
+    "before_certificate_cumulative_lte_ratio": (
+        "payment_before_certificate_percent",
+        "cumulative_payment",
+        "before_certificate",
+    ),
+}
+
+
+def bind_payment_limits(record, criterion, sources, profile, knowledge):
+    """Keep a payment limit of Điều 25 in review only when the agreed schedule is over it.
+
+    Shares of one price need no currency. The lower limit for a foreign-owned seller applies
+    only when the contract states that ownership. Within the limit nothing is concluded: what
+    is really collected is not in a draft.
+    """
+    if record.facts.get("performance_wording_reviewed") is not True:
+        return
+    _, conditions, issues = load_decision_rule(criterion["tieu_chi_id"], "VIOLATED", knowledge)
+    numeric = conditions.get("numeric_rule") or {}
+    kind = next((k for k in _PAYMENT_LIMITS if k in numeric), None)
+    if kind is None:
+        return
+    p = profile.profile
+    source, amount_name, moment = _PAYMENT_LIMITS[kind]
+    foreign = p.ben_ban_co_von_nuoc_ngoai
+    limit = number(numeric[kind], kind) * 100
+    if moment == "before_handover" and foreign is True:
+        limit = number(numeric["foreign_seller_art10_4_lte_ratio"], "foreign limit") * 100
+    share = number(sources[source][0], source)
+    deposit = None
+    if moment is None and "payment_deposit_extra_percent" in sources:
+        deposit = number(sources["payment_deposit_extra_percent"][0], "deposit percent")
+    total = share + (deposit or 0)
+    if (
+        issues
+        or numeric.get("scope") != "FUTURE_COMMERCIAL"
+        or p.tinh_trang_tai_san != "HINH_THANH_TRONG_TUONG_LAI"
+        or p.la_nha_o_xa_hoi is True
+        or total <= limit
+    ):
+        del record.facts["performance_wording_reviewed"]
+        return
+    if total <= limit * _PRICE_BASE_MARGIN:
+        record.facts["numeric_binding_issue"] = "Share too close to the limit to fix its base"
+        return
+    record.facts.update(
+        {
+            "numeric_scope": numeric["scope"],
+            "contract_price": "100",
+            "contract_price_unit": PERCENT_OF_PRICE,
+            amount_name: str(share),
+            f"{amount_name}_unit": PERCENT_OF_PRICE,
+            "numeric_fact_source": source,
+            "numeric_binding_authority": "BACKEND_SOURCE_CHECK_DRAFT_ONLY",
+        }
+    )
+    if moment:
+        record.facts[moment] = True
+    if deposit is not None:
+        record.facts.update(deposit=str(deposit), deposit_unit=PERCENT_OF_PRICE)
+    if foreign is not None:
+        record.facts["foreign_seller_art10_4"] = foreign
+
+
+def bind_worded_breach(record, criterion, sources):
+    """Name the fact that states a breach in full, for the backend to conclude on."""
+    key = criterion["tieu_chi_id"]
+    if key in WORDED_BREACHES and record.facts.get("performance_wording_reviewed") is True:
+        (fact,) = PERFORMANCE_WORDING[key]
+        if sources[fact][0] is True:
+            record.facts["numeric_fact_source"] = fact
+
+
+def bind_filing_deadline(record, criterion, sources, knowledge):
+    """Keep the 50-day filing rule in review only when the contract agrees to a longer time.
+
+    A deadline within the limit concludes nothing: whether the seller files in time is not in
+    a draft.
+    """
+    if (
+        record.facts.get("performance_wording_reviewed") is not True
+        or "certificate_filing_days" not in sources
+    ):
+        return
+    _, conditions, issues = load_decision_rule(criterion["tieu_chi_id"], "VIOLATED", knowledge)
+    numeric = conditions.get("numeric_rule") or {}
+    if "application_submission_max_days" not in numeric:
+        return
+    days = number(sources["certificate_filing_days"][0], "certificate_filing_days")
+    if issues or days <= number(numeric["application_submission_max_days"], "filing limit"):
+        del record.facts["performance_wording_reviewed"]
+        return
+    record.facts.update(
+        submission_elapsed_days=str(days),
+        submission_unit="DAY",
+        submission_start="HANDOVER",
+        submission_event="APPLICATION_SUBMISSION",
+        submission_deadline_agreed=True,
+        buyer_voluntarily_self_files=False,
+        numeric_fact_source="certificate_filing_days",
         numeric_binding_authority="BACKEND_SOURCE_CHECK_DRAFT_ONLY",
     )
 

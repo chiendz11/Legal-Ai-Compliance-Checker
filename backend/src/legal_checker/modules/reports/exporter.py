@@ -10,7 +10,6 @@ import json
 import os
 import re
 from collections import Counter
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -18,8 +17,35 @@ from legal_checker.modules.reports.assessment_status import (
     criterion_display_status,
     requirement_display_status,
 )
+from legal_checker.modules.reports.document import (
+    STAMP_ROWS,
+    Document,
+    add_banners,
+    quotes,
+    snapshot_text,
+    stamp_value,
+)
+from legal_checker.modules.reports.legal_basis import ReportNames
 from legal_checker.modules.reports.presentation import build_presentation
+from legal_checker.modules.reports.summary import Cover, summary_document
+from legal_checker.modules.reports.wording import (
+    NO_DATA,
+    REVIEW_TARGETS,
+    criterion_reason,
+    criterion_status,
+    label,
+    profile_rows,
+    recommendation_text,
+    requirement_reason,
+    requirement_status,
+    review_value,
+    vi_date,
+)
 from legal_checker.shared.contracts.report import FinalReport
+
+# Raised when the wording or layout of the files changes, so a file rendered before is not
+# served again for the same report.
+LAYOUT = "4"
 
 MEDIA_TYPES = {
     "pdf": "application/pdf",
@@ -35,31 +61,6 @@ class ReportExporter(Protocol):
 
 class ExportUnavailable(RuntimeError):
     """The renderer for this format is not installed/configured on this server."""
-
-
-@dataclass
-class Document:
-    blocks: list[tuple] = field(default_factory=list)
-
-    def heading(self, text: str, level: int = 1):
-        self.blocks.append(("heading", level, text))
-
-    def paragraph(self, text: str, *, emphasis: bool = False):
-        self.blocks.append(("paragraph", text, emphasis))
-
-    def table(self, headers: list[str], rows: list[list[str]]):
-        self.blocks.append(("table", headers, rows))
-
-    def quote(self, text: str, caption: str):
-        self.blocks.append(("quote", text, caption))
-
-
-def _v(value) -> str:
-    if value is None:
-        return "chưa có"
-    if isinstance(value, bool):
-        return "Có" if value else "Không"
-    return str(value)
 
 
 def verification_stamp(
@@ -104,219 +105,268 @@ def verification_stamp(
     }
 
 
-STAMP_ROWS = [
-    ("Mã báo cáo", "bao_cao_id"),
-    ("Phiên bản", "phien_ban_bao_cao"),
-    ("Trạng thái", "report_status"),
-    ("Review", "review_status"),
-    ("Run", "run_id"),
-    ("Review revision", "review_revision"),
-    ("SHA-256 báo cáo", "report_sha256"),
-    ("SHA-256 hợp đồng gốc", "source_sha256"),
-    ("Snapshot tri thức", "knowledge_snapshot_sha256"),
-    ("Rule", "rule_version"),
-    ("Tri thức pháp lý", "legal_knowledge_version"),
-    ("Phát hành bởi", "published_by"),
-    ("Phát hành lúc", "published_at"),
-    ("Xuất bởi", "exported_by"),
-    ("Xuất lúc", "exported_at"),
-]
+# Requirements to act on come first: unmet ones, then any with a failed check.
+_RESULT_ORDER = ("NON_COMPLIANT", "PARTIAL", "INSUFFICIENT", "COMPLIANT")
+_NOT_ASSESSED = ("OUTSIDE_REVIEW_SCOPE", "NOT_TRIGGERED")
 
 
-def report_document(report: FinalReport, stamp: dict[str, Any] | None = None) -> Document:
+def _counts(kind: str, codes) -> str:
+    counted = Counter(codes)
+    return ", ".join(f"{label(kind, code)}: {n}" for code, n in counted.items()) or "0"
+
+
+def report_document(
+    report: FinalReport,
+    stamp: dict[str, Any] | None = None,
+    names: ReportNames | None = None,
+) -> Document:
+    """The report as a reader's document. Codes are worded (wording.py), never recomputed.
+
+    `names` gives the requirement and law names of the pinned knowledge snapshot. Without it
+    the text stored with each result is used, and the code where none was stored.
+    """
+    names = names or ReportNames()
     content = report.report_json
     presentation = build_presentation(content)
     case = content.case
-    doc = Document()
-    doc.heading(f"Báo cáo đánh giá hợp đồng {case.hop_dong_id}")
-    if content.audit.get("evidence_mode") == "SYNTHETIC":
-        doc.paragraph(
-            "SYNTHETIC / ĐỒ ÁN: có dữ kiện và chứng từ hư cấu; kết quả được "
-            "tính theo kịch bản đã ghi trong audit.",
-            emphasis=True,
-        )
-    if report.report_status != "PUBLISHED":
-        doc.paragraph(
-            f"{report.report_status} / review {report.review_status}: kết quả máy, chưa được "
-            "chuyên viên xác nhận. Không dùng như kết luận pháp lý đã duyệt.",
-            emphasis=True,
-        )
-    if content.audit.get("module_source") == "MODULES_DI_REFERENCE":
-        doc.paragraph(
-            "MODULES_DI_REFERENCE: bước 3–7 do module đánh giá tính; hồ sơ và đoạn văn hợp đồng "
-            "(bước 1–2) lấy từ dataset tham chiếu vì tệp PDF gốc không có trên máy chủ.",
-            emphasis=True,
-        )
-    if content.audit.get("module_source") == "REFERENCE_REPLAY":
-        doc.paragraph(
-            "REFERENCE_REPLAY: dữ liệu tham chiếu QA được phát lại để kiểm thử tích hợp, "
-            "không phải output của các module đánh giá.",
-            emphasis=True,
-        )
-    context = content.audit.get("context", {})
-    doc.table(
-        ["Mục", "Giá trị"],
-        [
-            ["Mã báo cáo", report.bao_cao_id],
-            ["Phiên bản", report.phien_ban_bao_cao],
-            ["Ca", case.ca_id],
-            ["Run", _v(context.get("run_id"))],
-            ["Ngày đánh giá", _v(case.assessment_context.ngay_danh_gia)],
-            [
-                "Mốc áp dụng",
-                f"{_v(case.assessment_context.moc_ap_dung)} "
-                f"({_v(case.assessment_context.loai_moc_ap_dung)})",
-            ],
-            ["Rule", case.deployment.rule_version],
-            ["Tri thức pháp lý", case.deployment.legal_knowledge_version],
-            ["Snapshot tri thức", _v(context.get("knowledge_snapshot_sha256"))],
-        ],
-    )
-
     compliance = content.compliance
+    doc = Document()
+    doc.heading("Báo cáo rà soát hợp đồng")
+    add_banners(doc, report)
+    timing = case.assessment_context
+    info = [
+        ["Mã hợp đồng", case.hop_dong_id],
+        ["Mã báo cáo", report.bao_cao_id],
+        ["Ngày đánh giá", vi_date(timing.ngay_danh_gia)],
+    ]
+    if timing.moc_ap_dung:
+        info.append(["Ngày làm mốc áp dụng", vi_date(timing.moc_ap_dung)])
+    doc.table(["Mục", "Giá trị"], info)
+
     doc.heading("Tổng quan", 2)
-    requirement_counts = Counter(
-        requirement_display_status(r) for r in compliance.requirement_results
-    )
-    finding_counts = Counter(criterion_display_status(c) for c in compliance.criterion_results)
-    citation_counts = Counter(f.status for f in content.citation_validation.findings)
+    risks = content.risks
     doc.table(
         ["Nhóm", "Số lượng theo trạng thái"],
         [
-            ["Yêu cầu (C08)", ", ".join(f"{k}: {n}" for k, n in requirement_counts.items())],
-            ["Tiêu chí (C07)", ", ".join(f"{k}: {n}" for k, n in finding_counts.items())],
-            ["Viện dẫn (C09)", ", ".join(f"{k}: {n}" for k, n in citation_counts.items())],
             [
-                "Rủi ro (C10)",
-                f"COMPLIANCE: {len(content.risks.compliance)}, CITATION: "
-                f"{len(content.risks.citation)}, VERIFICATION: {len(content.risks.verification)}",
+                "Quy định",
+                _counts(
+                    "requirement",
+                    (requirement_display_status(r) for r in compliance.requirement_results),
+                ),
             ],
-            ["Khuyến nghị (C11)", str(len(content.recommendations))],
-        ],
-    )
-    doc.paragraph("Không có điểm tuân thủ tổng: chỉ đếm theo trạng thái đã lưu.")
-
-    doc.heading("Hồ sơ hợp đồng", 2)
-    doc.table(
-        ["Trường", "Giá trị"],
-        [[k, _v(v)] for k, v in content.contract_profile.profile.model_dump(mode="json").items()],
-    )
-
-    doc.heading("Phạm vi pháp lý", 2)
-    doc.table(
-        ["Yêu cầu", "Phạm vi", "Phiên bản", "Áp dụng", "Mốc"],
-        [
             [
-                r.requirement_id,
-                r.scope_status,
-                presentation.applicability_versions[r.yeu_cau_ca_id],
-                r.applicability_status,
-                f"{_v(r.loai_moc)} {_v(r.moc_ap_dung)}",
-            ]
-            for r in content.applicable_legal_scope
+                "Điểm kiểm tra",
+                _counts(
+                    "criterion",
+                    (criterion_display_status(c) for c in compliance.criterion_results),
+                ),
+            ],
+            [
+                "Viện dẫn",
+                _counts("citation", (f.status for f in content.citation_validation.findings)),
+            ],
+            [
+                "Rủi ro",
+                f"Tuân thủ: {len(risks.compliance)}, Viện dẫn: {len(risks.citation)}, "
+                f"Cần xác minh: {len(risks.verification)}",
+            ],
+            ["Khuyến nghị", str(len(content.recommendations))],
         ],
     )
+    doc.paragraph("Báo cáo không chấm điểm tổng, chỉ đếm theo từng trạng thái.")
+
+    doc.heading("Thông tin hợp đồng", 2)
+    doc.table(
+        ["Thông tin", "Nội dung"],
+        profile_rows(content.contract_profile.profile.model_dump(mode="json")),
+    )
+
+    applicable = {r.yeu_cau_ca_id: r for r in content.applicable_legal_scope}
+
+    def requirement_title(requirement) -> str:
+        row = applicable.get(requirement.yeu_cau_ca_id)
+        return (
+            (names.requirements.get(row.requirement_id) if row else None)
+            or snapshot_text(
+                requirement.requirement_snapshot_json, "version", "requirement_version"
+            )
+            or requirement.yeu_cau_ca_id
+        )
 
     doc.heading("Kết quả tuân thủ", 2)
     criteria_by_requirement: dict[str, list] = {}
     for criterion in compliance.criterion_results:
         criteria_by_requirement.setdefault(criterion.yeu_cau_ca_id, []).append(criterion)
-    for requirement in compliance.requirement_results:
-        version = requirement.requirement_snapshot_json.get("version", {})
-        doc.heading(
-            f"[{requirement_display_status(requirement)}; C08={requirement.status}] "
-            f"{version.get('noi_dung') or requirement.yeu_cau_ca_id}",
-            3,
+
+    def rank(requirement) -> tuple[bool, int]:
+        shown = requirement_display_status(requirement)
+        failed = shown in ("NON_COMPLIANT", "PARTIAL") or any(
+            criterion_display_status(c) in ("VIOLATED", "MISSING")
+            for c in criteria_by_requirement.get(requirement.yeu_cau_ca_id, [])
         )
+        order = _RESULT_ORDER.index(shown) if shown in _RESULT_ORDER else len(_RESULT_ORDER)
+        return (not failed, order)
+
+    skipped = [
+        r for r in compliance.requirement_results if requirement_display_status(r) in _NOT_ASSESSED
+    ]
+    assessed = [
+        r
+        for r in compliance.requirement_results
+        if requirement_display_status(r) not in _NOT_ASSESSED
+    ]
+    for requirement in sorted(assessed, key=rank):
+        title = requirement_title(requirement)
+        doc.heading(f"[{requirement_status(requirement)}] {title}", 3)
         doc.paragraph(
-            f"{requirement.giai_thich} (đã đánh giá {requirement.so_tieu_chi_da_danh_gia}/"
-            f"{requirement.so_tieu_chi_ap_dung}, chưa xác định {requirement.so_unknown})"
+            requirement_reason(requirement, applicable.get(requirement.yeu_cau_ca_id))
+            + _coverage_note(presentation.requirements[requirement.tuan_thu_id])
         )
-        doc.paragraph(presentation.requirements[requirement.tuan_thu_id].coverage.explanation)
         for criterion in criteria_by_requirement.get(requirement.yeu_cau_ca_id, []):
-            crit_view = presentation.criteria.get(criterion.ket_qua_id)
-            crit_text = (
-                crit_view.explanation
-                if crit_view and crit_view.explanation
-                else criterion.giai_thich
+            view = presentation.criteria.get(criterion.ket_qua_id)
+            reason = criterion_reason(
+                criterion, (view.explanation if view else None) or criterion.giai_thich
             )
-            text = criterion.tieu_chi_snapshot_json.get("criterion", {}).get("noi_dung")
-            doc.paragraph(
-                f"• [{criterion_display_status(criterion)}; C07={criterion.finding}] "
-                f"{text or criterion.tieu_chi_id}: {crit_text}"
+            text = (
+                snapshot_text(criterion.tieu_chi_snapshot_json, "criterion")
+                or criterion.tieu_chi_id
             )
-            for evidence in criterion.evidence:
-                doc.quote(
-                    evidence.trich_dan,
-                    f"{evidence.doan_id}, ký tự {evidence.ky_tu_bat_dau}–{evidence.ky_tu_ket_thuc}",
-                )
+            doc.paragraph(f"• {text}\n{criterion_status(criterion)}: {reason}")
+            for quote, caption in quotes(criterion.evidence):
+                doc.quote(quote, caption)
             if criterion.legal_basis_ids:
-                doc.paragraph("Căn cứ: " + ", ".join(criterion.legal_basis_ids))
+                doc.paragraph("Căn cứ: " + "; ".join(names.laws(criterion.legal_basis_ids)))
+    if skipped:
+        doc.heading(f"Quy định không đánh giá ({len(skipped)})", 3)
+        doc.paragraph(
+            "Các quy định này cần giấy tờ về việc thực hiện hợp đồng (đã ký, thu tiền, bàn "
+            "giao…) hoặc không phát sinh điều kiện. Không được coi là đã đáp ứng."
+        )
+        doc.table(
+            ["Quy định", "Lý do"],
+            [[requirement_title(r), requirement_status(r)] for r in skipped],
+        )
 
     doc.heading("Viện dẫn trong hợp đồng", 2)
     findings: dict[str, list] = {}
     for finding in content.citation_validation.findings:
         findings.setdefault(finding.vien_dan_id, []).append(finding)
+    citations = {c.vien_dan_id: c for c in content.citation_validation.citations}
     doc.table(
         ["Viện dẫn", "Tại ngày liên quan", "Hiện tại (tham khảo)", "Lý do"],
         [
             [
                 citation.raw_text,
                 "; ".join(
-                    f"{f.status} @ {_v(f.relevant_date)}"
+                    label("citation", f.status)
+                    + (f" ({vi_date(f.relevant_date)})" if f.relevant_date else "")
                     for f in findings.get(citation.vien_dan_id, [])
                 )
-                or "chưa xác minh",
-                "; ".join(_v(f.current_status) for f in findings.get(citation.vien_dan_id, [])),
-                "; ".join(f.reason_code for f in findings.get(citation.vien_dan_id, [])),
+                or "Chưa xác minh",
+                "; ".join(
+                    label("docStatus", f.current_status)
+                    for f in findings.get(citation.vien_dan_id, [])
+                ),
+                "; ".join(
+                    label("reasonCode", f.reason_code)
+                    for f in findings.get(citation.vien_dan_id, [])
+                ),
             ]
             for citation in content.citation_validation.citations
         ],
     )
 
     doc.heading("Rủi ro", 2)
-    for title, risks in (
-        ("Tuân thủ", content.risks.compliance),
-        ("Viện dẫn", content.risks.citation),
-        ("Cần xác minh", content.risks.verification),
+    titles = {r.yeu_cau_ca_id: requirement_title(r) for r in compliance.requirement_results}
+    by_criterion = {c.ket_qua_id: titles.get(c.yeu_cau_ca_id) for c in compliance.criterion_results}
+    by_finding = {
+        f.finding_id: citations[f.vien_dan_id].raw_text
+        for f in content.citation_validation.findings
+        if f.vien_dan_id in citations
+    }
+    for title, rows in (
+        ("Tuân thủ", risks.compliance),
+        ("Viện dẫn", risks.citation),
+        ("Cần xác minh", risks.verification),
     ):
-        doc.heading(f"{title} ({len(risks)})", 3)
-        if risks:
+        doc.heading(f"{title} ({len(rows)})", 3)
+        if rows:
             doc.table(
-                ["Mức độ", "Rủi ro", "Nguồn"],
+                ["Mức độ", "Rủi ro", "Liên quan đến"],
                 [
                     [
-                        r.severity,
+                        label("severity", r.severity),
                         str(r.risk_snapshot.get("ten_rui_ro") or r.rui_ro_id),
-                        r.source.ket_qua_tieu_chi_id or r.source.citation_finding_id or "",
+                        by_criterion.get(r.source.ket_qua_tieu_chi_id)
+                        or by_finding.get(r.source.citation_finding_id)
+                        or r.source.ket_qua_tieu_chi_id
+                        or r.source.citation_finding_id
+                        or "",
                     ]
-                    for r in risks
+                    for r in rows
                 ],
             )
 
     doc.heading("Khuyến nghị", 2)
-    for recommendation in content.recommendations:
+    reviews = {r.review_status for r in content.recommendations}
+    if len(reviews) == 1:  # said once instead of after every line
+        doc.paragraph(f"Tình trạng rà soát: {label('review', *reviews).lower()}.")
+    # What needs a change to the contract first; requests for a check after it.
+    for recommendation in sorted(
+        content.recommendations, key=lambda r: r.uu_tien == "REVIEW_REQUIRED"
+    ):
+        text = presentation.recommendations[recommendation.khuyen_nghi_ca_id].text
+        suffix = (
+            f" ({label('review', recommendation.review_status).lower()})"
+            if len(reviews) > 1
+            else ""
+        )
         doc.paragraph(
-            f"• [{recommendation.uu_tien}] {recommendation.loai_hanh_dong}: "
-            f"{presentation.recommendations[recommendation.khuyen_nghi_ca_id].text} "
-            f"(review {recommendation.review_status})"
+            f"• [{label('severity', recommendation.uu_tien)}] "
+            f"{label('actionType', recommendation.loai_hanh_dong)}: "
+            f"{recommendation_text(text)}{suffix}"
         )
 
     review = content.audit.get("review")
     if review:
-        doc.heading("Rà soát của chuyên viên (C12)", 2)
-        doc.paragraph(
-            "Giá trị chuyên viên chỉnh sửa (lớp hiệu lực; kết quả máy ở trên được giữ nguyên):"
-        )
+        doc.heading("Rà soát của luật sư", 2)
         rows = [
-            [kind, target_id, ", ".join(f"{k} = {v}" for k, v in values.items())]
+            [
+                REVIEW_TARGETS.get(kind, (kind, {}))[0],
+                target_id,
+                "; ".join(review_value(kind, k, v) for k, v in values.items()),
+            ]
             for kind, targets in review.get("effective", {}).items()
             for target_id, values in targets.items()
         ]
         if rows:
-            doc.table(["Đối tượng", "Mã", "Giá trị hiệu lực"], rows)
+            doc.paragraph(
+                "Nội dung luật sư đã chỉnh sửa, có giá trị thay cho kết quả máy ở trên (kết quả "
+                "máy được giữ nguyên):"
+            )
+            doc.table(["Đối tượng", "Mã", "Giá trị sau chỉnh sửa"], rows)
         else:
-            doc.paragraph("Không có chỉnh sửa; chỉ có xác nhận/ghi chú.")
+            doc.paragraph("Không có chỉnh sửa; chỉ có xác nhận hoặc ghi chú.")
+
+    doc.heading("Phụ lục: quy định đã xét phạm vi áp dụng", 2)
+    doc.table(
+        ["Quy định", "Phạm vi", "Điều luật", "Áp dụng", "Mốc thời gian"],
+        [
+            [
+                names.requirements.get(r.requirement_id) or r.requirement_id,
+                label("scope", r.scope_status),
+                "Không cần chọn"
+                if r.applicability_status == "NOT_APPLICABLE" and not r.requirement_version_id
+                else label("version", r.version_status),
+                label("applicability", r.applicability_status),
+                f"{label('markerType', r.loai_moc)}: {vi_date(r.moc_ap_dung)}"
+                if r.loai_moc
+                else NO_DATA,
+            ]
+            for r in content.applicable_legal_scope
+        ],
+    )
 
     if stamp:
         doc.heading("Dấu xác thực", 2)
@@ -325,8 +375,18 @@ def report_document(report: FinalReport, stamp: dict[str, Any] | None = None) ->
             "báo cáo (khóa sắp xếp, UTF-8) và so với SHA-256 bên dưới. Tệp xuất JSON chứa đúng "
             "đối tượng đó."
         )
-        doc.table(["Mục", "Giá trị"], [[title, _v(stamp.get(key))] for title, key in STAMP_ROWS])
+        doc.table(
+            ["Mục", "Giá trị"], [[title, stamp_value(stamp, key)] for title, key in STAMP_ROWS]
+        )
     return doc
+
+
+def _coverage_note(view) -> str:
+    """For a requirement with a result: whether the whole contract was checked, if recorded."""
+    complete = view.coverage.full_text_complete
+    if complete is None or view.display_status == "INSUFFICIENT":
+        return ""
+    return f" {'Đã' if complete else 'Chưa'} đối chiếu toàn văn hợp đồng."
 
 
 def _docx(document: Document) -> bytes:
@@ -346,6 +406,10 @@ def _docx(document: Document) -> bytes:
             if block[2]:
                 run.bold = True
                 run.font.color.rgb = RGBColor(0x8A, 0x53, 0x00)
+        elif kind == "fact":
+            paragraph = out.add_paragraph()
+            paragraph.add_run(f"{block[1]}: ").bold = True
+            paragraph.add_run(block[2])
         elif kind == "quote":
             paragraph = out.add_paragraph(style="Intense Quote")
             paragraph.add_run(block[1])
@@ -443,6 +507,12 @@ def _pdf(document: Document) -> bytes:
                 pdf.set_text_color(138, 83, 0)
             pdf.multi_cell(width, 5, block[1], new_x="LMARGIN", new_y="NEXT")
             pdf.set_text_color(0, 0, 0)
+        elif kind == "fact":
+            pdf.set_font("Body", "B", 9)
+            pdf.write(5, f"{block[1]}: ")
+            pdf.set_font("Body", "", 9)
+            pdf.write(5, block[2])
+            pdf.ln(6)
         elif kind == "quote":
             pdf.set_font("Body", "", 9)
             pdf.set_x(pdf.l_margin + 6)
@@ -462,12 +532,24 @@ def _pdf(document: Document) -> bytes:
     return bytes(pdf.output())
 
 
-def export_report(report: FinalReport, fmt: str, stamp: dict[str, Any] | None = None) -> bytes:
+def export_report(
+    report: FinalReport,
+    fmt: str,
+    stamp: dict[str, Any] | None = None,
+    names: ReportNames | None = None,
+    *,
+    summary: Cover | None = None,
+) -> bytes:
+    """`summary` asks for the client's short file; JSON is always the exact stored report."""
     if fmt not in MEDIA_TYPES:
         raise ValueError(f"Unsupported export format {fmt}")
     if fmt == "json":
         body = {"verification": stamp, "report": report.model_dump(mode="json")}
         return json.dumps(body, ensure_ascii=False, indent=2).encode()
-    document = report_document(report, stamp)
+    document = (
+        summary_document(report, stamp, names, summary)
+        if summary
+        else report_document(report, stamp, names)
+    )
     document.blocks = [tuple(_clean(part) for part in block) for block in document.blocks]
     return _docx(document) if fmt == "docx" else _pdf(document)

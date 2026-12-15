@@ -8,14 +8,14 @@ import {
   Fields,
   LoadState,
   Notice,
-  Section,
   StatusBadge,
 } from "../../shared/components/ui";
-import { useCasesPath } from "../../shared/auth";
+import { useCasesPath, useWorkspaceMode } from "../../shared/auth";
+import { Icon } from "../../shared/components/icons";
 import { useViewMode } from "../../shared/viewMode";
 
 const STAGE_LABELS: Record<string, string> = {
-  INTAKE: "Tiếp nhận hồ sơ",
+  INTAKE: "Tiếp nhận hợp đồng",
   DOCUMENT_INTELLIGENCE: "Trích xuất hợp đồng",
   SCOPE_RESOLUTION: "Xác định phạm vi",
   TEMPORAL_RESOLUTION: "Chọn phiên bản theo thời điểm",
@@ -82,22 +82,22 @@ const STAGE_TONE: Record<string, string> = {
 const STEPS: { title: string; detail: string; stages: string[] }[] = [
   {
     title: "Đọc hợp đồng",
-    detail: "Đọc chữ trong tệp (OCR nếu là bản scan), tìm loại hợp đồng, các bên, ngày ký, giá…",
+    detail: "Tìm loại hợp đồng, các bên, ngày ký, giá…",
     stages: ["INTAKE", "DOCUMENT_INTELLIGENCE"],
   },
   {
     title: "Xác định quy định áp dụng",
-    detail: "Chọn các quy định dành cho loại hợp đồng này và điều luật có hiệu lực tại ngày ký.",
+    detail: "Chọn điều luật có hiệu lực tại ngày ký.",
     stages: ["SCOPE_RESOLUTION", "TEMPORAL_RESOLUTION"],
   },
   {
     title: "Kiểm tra từng điều khoản",
-    detail: "Tìm đoạn hợp đồng liên quan cho từng điểm kiểm tra, đối chiếu các luật hợp đồng trích dẫn.",
+    detail: "Đối chiếu hợp đồng với từng quy định.",
     stages: ["CITATION_VALIDATION", "RETRIEVAL", "COMPLIANCE"],
   },
   {
     title: "Tổng hợp rủi ro và khuyến nghị",
-    detail: "Gom kết quả thành rủi ro, gợi ý xử lý và báo cáo.",
+    detail: "Viết báo cáo.",
     stages: ["RISK_AGGREGATION", "RECOMMENDATION"],
   },
 ];
@@ -114,12 +114,13 @@ function stepStatus(stages: Stage[], codes: string[], failed: boolean) {
   return failed ? "NOT_RUN" : "PENDING";
 }
 
+/** What a step's look says: [for screen readers, tone]. */
 const STEP_STATUS: Record<string, [string, string]> = {
-  PENDING: ["Chờ", "neutral"],
-  RUNNING: ["Đang chạy…", "info"],
-  COMPLETED: ["Xong", "good"],
-  FAILED: ["Dừng ở đây", "bad"],
-  NOT_RUN: ["Không chạy", "neutral"],
+  PENDING: ["chờ", "neutral"],
+  RUNNING: ["đang chạy", "info"],
+  COMPLETED: ["xong", "good"],
+  FAILED: ["dừng ở đây", "bad"],
+  NOT_RUN: ["không chạy", "neutral"],
 };
 
 /** Run progress in plain steps; once COMPLETED it opens the run's newest report version. */
@@ -131,7 +132,8 @@ export function RunPage() {
   const navigate = useNavigate();
   const casesPath = useCasesPath();
   const startRun = useStartRun();
-  const simple = useViewMode() === "simple";
+  const client = useWorkspaceMode() === "client";
+  const simple = useViewMode() === "simple" || client;
   const cases = useCases({ q: caId, page_size: 1 });
   const name = cases.data?.items.find((i) => i.case.ca_id === caId)?.ten_tai_lieu;
   if (!status.data) return <LoadState error={status.error} />;
@@ -149,28 +151,23 @@ export function RunPage() {
       ? "Đã phân tích xong"
       : "Đang phân tích hợp đồng…";
   const retry = () => {
-    if (!window.confirm("Chạy lại phân tích hợp đồng này?\n\nViệc phân tích có thể tốn phí gọi AI (tới vài chục lượt)."))
-      return;
+    const cost = client ? "" : "\n\nViệc phân tích có thể tốn phí gọi AI (tới vài trăm lượt).";
+    if (!window.confirm(`Phân tích lại hợp đồng này?${cost}`)) return;
     startRun.mutate(caId, {
       onSuccess: (accepted) => navigate(`/cases/${caId}/runs/${accepted.context.run_id}`),
     });
   };
   return (
-    <Section
-      title={title}
-      description={
-        <>
-          <Link to={casesPath}>Hợp đồng</Link> / {name ?? caId}
-          {!failed && !completed && (
-            <>
-              {" "}
-              · Thường mất từ vài chục giây đến vài phút. Trang tự cập nhật; bạn có thể rời đi và
-              quay lại sau.
-            </>
-          )}
-        </>
-      }
-    >
+    <section className="section run-page">
+      <header className="run-head">
+        <p className="crumbs">
+          <Link to={casesPath}>{client ? "Hợp đồng của tôi" : "Hợp đồng"}</Link>
+        </p>
+        <h2>{title}</h2>
+        <p className="run-file">
+          <Icon name="file" /> {name ?? caId}
+        </p>
+      </header>
       {failed && (
         <div className="failure">
           <p className="failure-title">{help ?? "Lần phân tích dừng do lỗi."}</p>
@@ -179,7 +176,7 @@ export function RunPage() {
               Tải tệp khác
             </Link>
             <button type="button" className="button" disabled={startRun.isPending} onClick={retry}>
-              {startRun.isPending ? "Đang bắt đầu…" : "Thử chạy lại"}
+              {startRun.isPending ? "Đang bắt đầu…" : "Phân tích lại"}
             </button>
             <Link className="button ghost" to={casesPath}>
               Về danh sách hợp đồng
@@ -199,18 +196,25 @@ export function RunPage() {
           const [text, tone] = STEP_STATUS[code] ?? ["", "neutral"];
           return (
             <li key={step.title} className={`step tone-${tone}`}>
-              <span className="step-num">{code === "COMPLETED" ? "✓" : i + 1}</span>
-              <span className="step-body">
-                <strong>{step.title}</strong>
-                <span className="muted small">
-                  {code === "FAILED" && reason ? FAILURE_SHORT[reason] : step.detail}
-                </span>
+              <span className="step-num" aria-hidden="true">
+                {code === "COMPLETED" ? <Icon name="check" /> : i + 1}
               </span>
-              <span className={`badge tone-${tone}`}>{text}</span>
+              <span className="step-body">
+                <strong>
+                  {step.title}
+                  <span className="sr-only"> ({text})</span>
+                </strong>
+                {/* Only the step that matters now explains itself. */}
+                {code === "RUNNING" && <span className="muted small">{step.detail}</span>}
+                {code === "FAILED" && reason && <span className="small">{FAILURE_SHORT[reason]}</span>}
+              </span>
             </li>
           );
         })}
       </ol>
+      {!failed && !completed && (
+        <p className="run-note">Hợp đồng dài có thể mất vài phút. Bạn có thể rời trang, hệ thống vẫn chạy tiếp.</p>
+      )}
 
       {completed && (
         <>
@@ -240,7 +244,7 @@ export function RunPage() {
       )}
 
       {!simple && (
-      <Disclosure summary="Chi tiết kỹ thuật (dành cho kỹ sư)">
+      <Disclosure summary="Chi tiết kỹ thuật">
         <ol className="stages">
           {run.stages.map((s) => (
             <li key={s.stage} className={`stage tone-${STAGE_TONE[s.status] ?? "neutral"}`}>
@@ -271,6 +275,6 @@ export function RunPage() {
         )}
       </Disclosure>
       )}
-    </Section>
+    </section>
   );
 }

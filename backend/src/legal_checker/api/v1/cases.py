@@ -38,7 +38,7 @@ PageNumber = Annotated[int, Query(ge=1)]
 PageSize = Annotated[int, Query(ge=1, le=100)]
 
 
-def _case_record(row: CaseRow) -> CaseRecord:
+def _case_record(row: CaseRow, attention_count: int | None = None) -> CaseRecord:
     return CaseRecord(
         case=row.case,
         latest_run_id=row.latest_run_id,
@@ -46,6 +46,7 @@ def _case_record(row: CaseRow) -> CaseRecord:
         ten_tai_lieu=row.ten_tai_lieu,
         latest_report_id=row.latest_report_id,
         requirement_status_counts=row.requirement_status_counts,
+        attention_count=attention_count,
         review_request_status=row.review_request_status,
         latest_report_status=row.latest_report_status,
     )
@@ -101,6 +102,7 @@ def list_cases(
     date_from: date | None = None,
     date_to: date | None = None,
     sort: Literal["-recent", "ca_id", "-ngay_danh_gia", "ngay_danh_gia", "-latest_run"] = "-recent",
+    with_attention: bool = False,
 ):
     """History: the tenant's cases with their latest run/report; filter and sort server-side."""
     filters = CaseFilter(
@@ -114,8 +116,16 @@ def list_cases(
         viewer=viewer_of(services, actor),
     )
     rows, total = services.cases.list(filters, offset=(page - 1) * page_size, limit=page_size)
+    attention = (
+        services.cases.attention_counts([r.latest_report_id for r in rows if r.latest_report_id])
+        if with_attention
+        else {}
+    )
     return Page[CaseRecord](
-        items=[_case_record(row) for row in rows], page=page, page_size=page_size, total=total
+        items=[_case_record(row, attention.get(row.latest_report_id or "")) for row in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
     )
 
 
@@ -137,6 +147,7 @@ def create_case(body: CaseCreate, services: ServicesDependency, actor: ActorDepe
             loai_moc_ap_dung=body.loai_moc_ap_dung,
             review_mode=body.review_mode,
             document_set_complete=body.document_set_complete,
+            declared_facts=body.declared_facts,
         ),
         deployment,
         actor,
