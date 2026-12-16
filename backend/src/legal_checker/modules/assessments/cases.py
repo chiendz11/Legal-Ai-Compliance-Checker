@@ -367,9 +367,7 @@ class CaseRepository:
         verified_transitions: dict[str, VerifiedTransitionFact],
     ) -> CaseRow:
         """Persist lawyer triage context (declared facts, review mode, verified transitions)."""
-        transitions_json = {
-            k: v.model_dump(mode="json") for k, v in verified_transitions.items()
-        }
+        transitions_json = {k: v.model_dump(mode="json") for k, v in verified_transitions.items()}
         with connect_postgres(self.database_url) as connection:
             if review_mode is not None:
                 connection.execute(
