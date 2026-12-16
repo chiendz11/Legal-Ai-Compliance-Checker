@@ -7,7 +7,8 @@ client shared it with a review request; a hidden case is reported as not found t
 """
 
 import asyncio
-from datetime import date
+import uuid
+from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, Query, Request, Response
@@ -19,6 +20,8 @@ from legal_checker.api.v1.schemas import (
     ApiErrorDetail,
     CaseCreate,
     CaseRecord,
+    CaseTriageRequest,
+    CaseTriageResponse,
     Page,
     ReportRecord,
     RunAccepted,
@@ -27,10 +30,12 @@ from legal_checker.api.v1.schemas import (
 )
 from legal_checker.core.rate_limit import limit_for, limiter
 from legal_checker.core.security import Actor
+from legal_checker.modules.applicable_law.catalog_policy import SOCIAL_TRANSITION_FACT
 from legal_checker.modules.assessments.cases import CaseFilter, CaseRow
 from legal_checker.modules.assessments.runs import RunRecord
 from legal_checker.modules.reports.repository import StoredReport
-from legal_checker.shared.contracts.assessment import AssessmentTiming
+from legal_checker.shared.contracts.assessment import AssessmentTiming, VerifiedTransitionFact
+from legal_checker.shared.contracts.document_intelligence import SALE_ELIGIBILITY_FACT
 from legal_checker.shared.contracts.workflow import AssessmentDraft
 
 router = APIRouter(prefix="/api/v1")
@@ -158,6 +163,63 @@ def create_case(body: CaseCreate, services: ServicesDependency, actor: ActorDepe
 @router.get("/cases/{ca_id}", response_model=CaseRecord, tags=["cases"])
 def get_case(ca_id: str, services: ServicesDependency, actor: ActorDependency):
     return _case_record(accessible_case(services, actor, ca_id))
+
+
+@router.post("/cases/{ca_id}/triage", response_model=CaseTriageResponse, tags=["cases"])
+@limiter.limit(limit_for("runs"))
+def triage_case(
+    request: Request,
+    ca_id: str,
+    body: CaseTriageRequest,
+    services: ServicesDependency,
+    actor: ActorDependency,
+):
+    """Lawyer-confirmed deal context & transition decisions; optionally starts a fast rerun."""
+    existing = accessible_case(services, actor, ca_id)
+    require_role(actor, "reviewer", "Updating case triage context")
+    verified_transitions = dict(existing.case.assessment_context.verified_transitions)
+    now = datetime.now(timezone.utc)
+    transition_inputs = (
+        (SALE_ELIGIBILITY_FACT, body.future_sale_eligible_before_20240801),
+        (SOCIAL_TRANSITION_FACT, body.housing_social_process_before_20240801),
+    )
+    for field_name, decision in transition_inputs:
+        if decision is None:
+            continue
+        if decision.value is None:
+            verified_transitions.pop(field_name, None)
+            continue
+        note = (decision.basis_note or "").strip()
+        if len(note) < 3:
+            raise ApiProblem(
+                "VALIDATION_ERROR",
+                "Basis note (at least 3 characters) is required when verifying a transition fact",
+                [{"field": field_name}],
+            )
+        verified_transitions[field_name] = VerifiedTransitionFact(
+            value=decision.value,
+            basis_note=note,
+            verified_by=actor.actor_id,
+            verified_at=now,
+        )
+    updated = services.cases.update_triage(
+        ca_id,
+        declared_facts=body.declared_facts,
+        review_mode=body.review_mode,
+        verified_transitions=verified_transitions,
+    )
+    run_accepted = None
+    if body.rerun:
+        record = services.assessment_service.start_run(ca_id, f"triage-{uuid.uuid4().hex}")
+        if services.review_requests is not None:
+            services.review_requests.rebind_run(ca_id, record.run_id)
+        base = f"/api/v1/cases/{ca_id}/runs/{record.run_id}"
+        run_accepted = RunAccepted(
+            context=record.context,
+            status_url=f"{base}/status",
+            results_url=f"{base}/results",
+        )
+    return CaseTriageResponse(case=_case_record(updated), run=run_accepted)
 
 
 @router.post("/cases/{ca_id}/runs", response_model=RunAccepted, status_code=202, tags=["runs"])

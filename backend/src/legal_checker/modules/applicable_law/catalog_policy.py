@@ -5,11 +5,13 @@ Legacy prose stays readable; only the explicitly versioned JSON activates this p
 """
 
 import json
+from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Literal
 
 from pydantic import ConfigDict, Field
 
+from legal_checker.shared.contracts.assessment import VerifiedTransitionFact
 from legal_checker.shared.contracts.common import Model
 from legal_checker.shared.contracts.document_intelligence import (
     SALE_ELIGIBILITY_FACT,
@@ -82,8 +84,57 @@ def verified_boolean(profile: ContractProfile, name: str) -> bool | None:
     return values.pop() if len(values) == 1 else None
 
 
+def resolve_transition_fact(
+    profile: ContractProfile,
+    name: str,
+    verified_transitions: Mapping[str, VerifiedTransitionFact] | None = None,
+) -> tuple[bool | None, VerifiedTransitionFact | None]:
+    """Use evidenced C02 fact first; fall back to lawyer-verified C01 transition when absent."""
+    contract_value = verified_boolean(profile, name)
+    if contract_value is not None:
+        return contract_value, None
+    if verified_transitions and name in verified_transitions:
+        entry = verified_transitions[name]
+        return entry.value, entry
+    return None, None
+
+
+def used_transition_fact(
+    profile: ContractProfile,
+    day: date,
+    policies: list[LegalVersionPolicy],
+    verified_transitions: Mapping[str, VerifiedTransitionFact] | None = None,
+) -> tuple[str, VerifiedTransitionFact] | None:
+    """Return the lawyer-verified transition fact actually used for this family, if any."""
+    if not verified_transitions:
+        return None
+    if (
+        day >= CUTOFF
+        and any(p.transition == "HOUSING_198" for p in policies)
+        and profile.profile.la_nha_o_xa_hoi is True
+    ):
+        value, used = resolve_transition_fact(profile, SOCIAL_TRANSITION_FACT, verified_transitions)
+        if value is not None and used is not None:
+            return SOCIAL_TRANSITION_FACT, used
+    if (
+        day < CUTOFF
+        or not any(p.transition == "KDBDS_83" for p in policies)
+        or profile.profile.tinh_trang_tai_san != "HINH_THANH_TRONG_TUONG_LAI"
+        or all("ART_VBPL005_6" in p.source_article_ids for p in policies)
+    ):
+        return None
+    value, used = resolve_transition_fact(profile, ELIGIBILITY_FACT, verified_transitions)
+    if value is not None and used is not None:
+        return ELIGIBILITY_FACT, used
+    return None
+
+
 def selection_date(
-    profile: ContractProfile, day: date, policies: list[LegalVersionPolicy]
+    profile: ContractProfile,
+    day: date,
+    policies: list[LegalVersionPolicy],
+    *,
+    verified_transitions: Mapping[str, VerifiedTransitionFact] | None = None,
 ) -> tuple[date, str | None]:
     """Apply the documented Article 83(5) grandfathering guard, not a date fallback.
 
@@ -96,7 +147,9 @@ def selection_date(
         and any(p.transition == "HOUSING_198" for p in policies)
         and profile.profile.la_nha_o_xa_hoi is True
     ):
-        prior_process = verified_boolean(profile, SOCIAL_TRANSITION_FACT)
+        prior_process, _ = resolve_transition_fact(
+            profile, SOCIAL_TRANSITION_FACT, verified_transitions
+        )
         if prior_process is None:
             return day, f"transition fact required: {SOCIAL_TRANSITION_FACT} (Article 198(5)(e))"
         if prior_process:
@@ -110,7 +163,7 @@ def selection_date(
     # Article 6 disclosure is expressly subject to the new law, even for old eligible stock.
     if all("ART_VBPL005_6" in p.source_article_ids for p in policies):
         return day, None
-    eligible = verified_boolean(profile, ELIGIBILITY_FACT)
+    eligible, _ = resolve_transition_fact(profile, ELIGIBILITY_FACT, verified_transitions)
     if eligible is None:
         return day, f"transition fact required: {ELIGIBILITY_FACT} (Article 83(5))"
     if eligible and not all(p.grandfathering == "SALE_PROCEDURE_ONLY" for p in policies):

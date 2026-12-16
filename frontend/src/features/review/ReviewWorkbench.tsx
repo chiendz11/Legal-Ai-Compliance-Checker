@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -14,7 +14,9 @@ import {
   useBulkConfirm,
   usePublishReport,
   useRebuildReport,
+  useReviewRequest,
   useReviewState,
+  useTriageCase,
 } from "../../shared/api/queries";
 import { useCan } from "../../shared/auth";
 import { Dialog } from "../../shared/components/Dialog";
@@ -27,7 +29,9 @@ import {
   StatusBadge,
 } from "../../shared/components/ui";
 import { label, type LabelKind } from "../../shared/labels";
+import { profileValue, SALE_ELIGIBILITY_FACT } from "../../shared/profileValues";
 import { AiSuggestionNote } from "../assessments/compliance/ComplianceSection";
+import { INTAKE_DOC_LABEL } from "./PortalPanels";
 import { type TabTarget, useReportNav } from "../reports/nav";
 import {
   criterionText,
@@ -46,7 +50,7 @@ import {
   requirementDisplayStatus,
   type ReportPresentation,
 } from "../reports/assessmentStatus";
-import { SCAN_INCOMPLETE, notRead, scanIncomplete } from "../reports/explain";
+import { SCAN_INCOMPLETE, notRead, scanIncomplete, viDate } from "../reports/explain";
 import { recommendedAction } from "../reports/recommendation";
 import { IssueBody } from "../reports/SimpleReport";
 
@@ -374,6 +378,7 @@ export function ReviewWorkbench({ record }: { record: ReportRecord }) {
       title="Rà soát và phát hành"
       description="Mỗi dòng là một vấn đề: xem điều khoản và căn cứ, xác nhận hoặc sửa kết luận của máy, rồi phát hành. Mọi quyết định được lưu lại; kết quả gốc của máy vẫn giữ nguyên."
     >
+      <TriagePanel record={record} locked={locked} />
       <PublishPanel
         record={record}
         revision={revision}
@@ -471,6 +476,347 @@ export function ReviewWorkbench({ record }: { record: ReportRecord }) {
 }
 
 const NO_TARGETS: TargetReviewState[] = [];
+
+const boolSelect = (value: boolean | null | undefined): "" | "true" | "false" =>
+  value === true ? "true" : value === false ? "false" : "";
+
+const parseBoolSelect = (value: string): boolean | null =>
+  value === "true" ? true : value === "false" ? false : null;
+
+/**
+ * Lawyer triage panel (B2B): confirm client-declared context and verify Article 83(5)
+ * regime transitions once, then re-evaluate quickly from cached document chunks.
+ */
+function TriagePanel({ record, locked }: { record: ReportRecord; locked: boolean }) {
+  const can = useCan();
+  const navigate = useNavigate();
+  const content = record.report.report_json;
+  const kase = content.case;
+  const caId = kase.ca_id;
+  const { data: request } = useReviewRequest(caId, true);
+  const triage = useTriageCase(caId);
+
+  const ctx = kase.assessment_context;
+  const intake = request?.client_intake;
+  const pv = content.contract_profile.profile;
+  const pvMap = pv as Record<string, unknown>;
+  const existingK83 = ctx.verified_transitions?.[SALE_ELIGIBILITY_FACT];
+
+  const [purpose, setPurpose] = useState<string>(
+    ctx.declared_facts?.muc_dich_giao_dich ?? intake?.muc_dich_giao_dich ?? "",
+  );
+  const [sellerCdt, setSellerCdt] = useState<string>(
+    boolSelect(ctx.declared_facts?.ben_ban_la_chu_dau_tu ?? intake?.ben_ban_la_chu_dau_tu),
+  );
+  const [newHouse, setNewHouse] = useState<string>(
+    boolSelect(ctx.declared_facts?.la_nha_xay_moi ?? intake?.la_nha_xay_moi),
+  );
+  const [assetStatus, setAssetStatus] = useState<string>(
+    ctx.declared_facts?.tinh_trang_tai_san ?? intake?.tinh_trang_tai_san ?? "",
+  );
+  const [socialHousing, setSocialHousing] = useState<string>(
+    boolSelect(ctx.declared_facts?.la_nha_o_xa_hoi ?? intake?.la_nha_o_xa_hoi),
+  );
+  const [reviewMode, setReviewMode] = useState<"DRAFT_REVIEW" | "FULL_ASSESSMENT">(
+    ctx.review_mode ?? "DRAFT_REVIEW",
+  );
+  const [k83Choice, setK83Choice] = useState<"" | "true" | "false">(boolSelect(existingK83?.value));
+  const [basisNote, setBasisNote] = useState<string>(existingK83?.basis_note ?? "");
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const hydrated = useRef(false);
+
+  useEffect(() => {
+    if (!intake || hydrated.current) return;
+    hydrated.current = true;
+    const declared = ctx.declared_facts;
+    if (!declared?.muc_dich_giao_dich && intake.muc_dich_giao_dich)
+      setPurpose((cur) => cur || intake.muc_dich_giao_dich || "");
+    if (declared?.ben_ban_la_chu_dau_tu == null && intake.ben_ban_la_chu_dau_tu != null)
+      setSellerCdt((cur) => cur || boolSelect(intake.ben_ban_la_chu_dau_tu));
+    if (declared?.la_nha_xay_moi == null && intake.la_nha_xay_moi != null)
+      setNewHouse((cur) => cur || boolSelect(intake.la_nha_xay_moi));
+    if (!declared?.tinh_trang_tai_san && intake.tinh_trang_tai_san)
+      setAssetStatus((cur) => cur || intake.tinh_trang_tai_san || "");
+    if (declared?.la_nha_o_xa_hoi == null && intake.la_nha_o_xa_hoi != null)
+      setSocialHousing((cur) => cur || boolSelect(intake.la_nha_o_xa_hoi));
+  }, [intake, ctx.declared_facts]);
+
+  const k83Pending = useMemo(
+    () =>
+      content.applicable_legal_scope.filter((r) => {
+        if (r.applicability_status !== "UNKNOWN") return false;
+        const reason = (r.reason ?? {}) as Record<string, unknown>;
+        return `${reason.version ?? ""} ${reason.summary ?? ""}`.includes(
+          "future_sale_eligible_before_20240801",
+        );
+      }).length,
+    [content.applicable_legal_scope],
+  );
+
+  const clientChips: string[] = [];
+  if (intake) {
+    if (intake.da_ky_hop_dong != null)
+      clientChips.push(intake.da_ky_hop_dong ? "Khách báo: Đã ký kết" : "Khách báo: Dự thảo sắp ký");
+    if (intake.da_dat_coc_hoac_dong_tien != null)
+      clientChips.push(
+        intake.da_dat_coc_hoac_dong_tien ? "Khách báo: Đã đặt cọc/đóng tiền" : "Khách báo: Chưa đóng tiền",
+      );
+    for (const docId of intake.giay_to_kem_theo ?? [])
+      clientChips.push(INTAKE_DOC_LABEL[docId] ?? docId);
+    if (intake.muc_dich_giao_dich)
+      clientChips.push(`Mục đích (khách khai): ${profileValue("muc_dich_giao_dich", intake.muc_dich_giao_dich, pvMap)}`);
+    if (intake.ben_ban_la_chu_dau_tu != null)
+      clientChips.push(
+        intake.ben_ban_la_chu_dau_tu ? "Khách khai: Mua từ CĐT" : "Khách khai: Mua chuyển nhượng",
+      );
+    if (intake.tinh_trang_tai_san)
+      clientChips.push(`Tình trạng (khách khai): ${profileValue("tinh_trang_tai_san", intake.tinh_trang_tai_san, pvMap)}`);
+  }
+
+  const basisRequired = k83Choice !== "" && basisNote.trim().length < 3;
+  const editable = !locked && can("reviewer");
+
+  const save = (rerun: boolean) => {
+    setSavedNotice(null);
+    triage.mutate(
+      {
+        declared_facts: {
+          muc_dich_giao_dich:
+            purpose === "TIEU_DUNG_KHONG_THUONG_MAI" || purpose === "KINH_DOANH" ? purpose : null,
+          ben_ban_la_chu_dau_tu: parseBoolSelect(sellerCdt),
+          la_nha_xay_moi: parseBoolSelect(newHouse),
+          tinh_trang_tai_san:
+            assetStatus === "CO_SAN" || assetStatus === "HINH_THANH_TRONG_TUONG_LAI"
+              ? assetStatus
+              : null,
+          la_nha_o_xa_hoi: parseBoolSelect(socialHousing),
+        },
+        review_mode: reviewMode,
+        future_sale_eligible_before_20240801: {
+          value: parseBoolSelect(k83Choice),
+          basis_note: basisNote.trim() || null,
+        },
+        rerun,
+      },
+      {
+        onSuccess: (res) => {
+          if (res.run) {
+            navigate(`/cases/${encodeURIComponent(caId)}/runs/${encodeURIComponent(res.run.context.run_id)}`);
+          } else {
+            setSavedNotice("Đã lưu bối cảnh hồ sơ.");
+          }
+        },
+      },
+    );
+  };
+
+  return (
+    <details className="card-flat triage-card" open={k83Pending > 0 || clientChips.length > 0 || undefined}>
+      <summary className="triage-head">
+        <div>
+          <strong>Chốt bối cảnh giao dịch &amp; Chuyển tiếp Điều 83(5)</strong>
+          <span className="small muted block">
+            Xác nhận lời khai của khách và chốt điều kiện chuyển tiếp trước khi rà soát để gạt các
+            mục chưa áp dụng.
+          </span>
+        </div>
+        {k83Pending > 0 ? (
+          <span className="badge tone-warn">{k83Pending} quy định chờ chốt Điều 83(5)</span>
+        ) : existingK83 ? (
+          <span className="badge tone-good">Đã chốt Điều 83(5)</span>
+        ) : (
+          <span className="badge tone-neutral">Bối cảnh</span>
+        )}
+      </summary>
+
+      <div className="triage-body">
+        {clientChips.length > 0 && (
+          <div className="triage-intake">
+            <span className="small muted">Thông tin khách hàng tự khai khi gửi yêu cầu:</span>
+            <div className="intake-chips">
+              {clientChips.map((chip) => (
+                <span key={chip} className="badge tone-neutral">
+                  {chip}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="triage-grid">
+          <label className="field">
+            <span>
+              Mục đích giao dịch{" "}
+              {pv.muc_dich_giao_dich && (
+                <small className="muted">
+                  (HĐ đã ghi: {profileValue("muc_dich_giao_dich", pv.muc_dich_giao_dich, pvMap)})
+                </small>
+              )}
+            </span>
+            <select value={purpose} disabled={!editable || triage.isPending} onChange={(e) => setPurpose(e.target.value)}>
+              <option value="">Chưa chốt</option>
+              <option value="TIEU_DUNG_KHONG_THUONG_MAI">Mua để ở (tiêu dùng)</option>
+              <option value="KINH_DOANH">Mua để kinh doanh</option>
+            </select>
+          </label>
+
+          <label className="field">
+            <span>
+              Bên bán là Chủ đầu tư{" "}
+              {pv.ben_ban_la_chu_dau_tu != null && (
+                <small className="muted">
+                  (HĐ đã ghi: {pv.ben_ban_la_chu_dau_tu ? "Có" : "Không"})
+                </small>
+              )}
+            </span>
+            <select value={sellerCdt} disabled={!editable || triage.isPending} onChange={(e) => setSellerCdt(e.target.value)}>
+              <option value="">Chưa chốt</option>
+              <option value="true">Có — là Chủ đầu tư</option>
+              <option value="false">Không — bên bán lại</option>
+            </select>
+          </label>
+
+          <label className="field">
+            <span>
+              Nhà xây mới{" "}
+              {pv.la_nha_xay_moi != null && (
+                <small className="muted">(HĐ đã ghi: {pv.la_nha_xay_moi ? "Có" : "Không"})</small>
+              )}
+            </span>
+            <select value={newHouse} disabled={!editable || triage.isPending} onChange={(e) => setNewHouse(e.target.value)}>
+              <option value="">Chưa chốt</option>
+              <option value="true">Có — nhà xây mới</option>
+              <option value="false">Không</option>
+            </select>
+          </label>
+
+          <label className="field">
+            <span>
+              Tình trạng căn hộ{" "}
+              {pv.tinh_trang_tai_san && (
+                <small className="muted">
+                  (HĐ đã ghi: {profileValue("tinh_trang_tai_san", pv.tinh_trang_tai_san, pvMap)})
+                </small>
+              )}
+            </span>
+            <select value={assetStatus} disabled={!editable || triage.isPending} onChange={(e) => setAssetStatus(e.target.value)}>
+              <option value="">Chưa chốt</option>
+              <option value="HINH_THANH_TRONG_TUONG_LAI">Hình thành trong tương lai</option>
+              <option value="CO_SAN">Nhà có sẵn</option>
+            </select>
+          </label>
+
+          <label className="field">
+            <span>
+              Nhà ở xã hội{" "}
+              {pv.la_nha_o_xa_hoi != null && (
+                <small className="muted">(HĐ đã ghi: {pv.la_nha_o_xa_hoi ? "Có" : "Không"})</small>
+              )}
+            </span>
+            <select value={socialHousing} disabled={!editable || triage.isPending} onChange={(e) => setSocialHousing(e.target.value)}>
+              <option value="">Chưa chốt</option>
+              <option value="false">Không (nhà ở thương mại)</option>
+              <option value="true">Có (nhà ở xã hội)</option>
+            </select>
+          </label>
+
+          <label className="field">
+            <span>Phạm vi đánh giá</span>
+            <select
+              value={reviewMode}
+              disabled={!editable || triage.isPending}
+              onChange={(e) => setReviewMode(e.target.value as typeof reviewMode)}
+            >
+              <option value="DRAFT_REVIEW">Rà soát dự thảo trước khi ký</option>
+              <option value="FULL_ASSESSMENT">Đánh giá cả việc ký kết và thực hiện</option>
+            </select>
+          </label>
+        </div>
+
+        <fieldset className="triage-k83">
+          <legend>Chốt chuyển tiếp Điều 83 khoản 5 Luật KDBĐS 2023 (dành riêng cho Luật sư)</legend>
+          {existingK83 && (
+            <p className="small muted">
+              Đã xác minh bởi <b>{existingK83.verified_by}</b> ngày{" "}
+              {viDate(existingK83.verified_at.slice(0, 10))}: “{existingK83.basis_note}”
+            </p>
+          )}
+          <div className="scope-list">
+            <label className="check">
+              <input
+                type="radio"
+                name={`k83-${caId}`}
+                checked={k83Choice === ""}
+                disabled={!editable || triage.isPending}
+                onChange={() => setK83Choice("")}
+              />
+              <span>Chưa chốt (giữ trạng thái chờ hồ sơ dự án)</span>
+            </label>
+            <label className="check">
+              <input
+                type="radio"
+                name={`k83-${caId}`}
+                checked={k83Choice === "false"}
+                disabled={!editable || triage.isPending}
+                onChange={() => setK83Choice("false")}
+              />
+              <span>Chưa đủ điều kiện bán trước 01/08/2024 → áp dụng Luật KDBĐS 2023</span>
+            </label>
+            <label className="check">
+              <input
+                type="radio"
+                name={`k83-${caId}`}
+                checked={k83Choice === "true"}
+                disabled={!editable || triage.isPending}
+                onChange={() => setK83Choice("true")}
+              />
+              <span>Đã đủ điều kiện bán trước 01/08/2024 → chế độ chuyển tiếp (rà theo thủ tục cũ)</span>
+            </label>
+          </div>
+          {k83Choice !== "" && (
+            <label className="field">
+              <span>Căn cứ xác minh của luật sư (bắt buộc)</span>
+              <input
+                type="text"
+                maxLength={1000}
+                value={basisNote}
+                disabled={!editable || triage.isPending}
+                placeholder="Ví dụ: Đã kiểm tra Thông báo số 123/SXD ngày 15/06/2024 của Sở Xây dựng."
+                onChange={(e) => setBasisNote(e.target.value)}
+              />
+            </label>
+          )}
+        </fieldset>
+
+        {triage.error && (
+          <Notice tone="bad">{apiErrorMessage(triage.error) ?? "Không lưu được bối cảnh. Thử lại."}</Notice>
+        )}
+        {savedNotice && <Notice tone="info">{savedNotice}</Notice>}
+
+        {editable && (
+          <div className="actions">
+            <button
+              type="button"
+              className="button primary"
+              disabled={triage.isPending || basisRequired}
+              onClick={() => save(true)}
+            >
+              {triage.isPending ? "Đang cập nhật…" : "Lưu bối cảnh & Chạy lại phân tích"}
+            </button>
+            <button
+              type="button"
+              className="button"
+              disabled={triage.isPending || basisRequired}
+              onClick={() => save(false)}
+            >
+              Chỉ lưu bối cảnh
+            </button>
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
 
 /** One requirement with its findings; the cards are built only once it is opened. */
 function SubjectRow({

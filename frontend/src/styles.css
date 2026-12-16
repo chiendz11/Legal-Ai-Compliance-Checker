@@ -5682,6 +5682,120 @@ a.recent-card:hover {
   height: 28px;
 }
 
+/* ---------- Client open summary card, dynamic intake & lawyer triage ---------- */
+.client-open-card {
+  margin: 14px 0 4px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--frame);
+}
+
+.client-open-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.client-open-head h4 {
+  margin: 0 0 4px;
+  font-size: 15.5px;
+}
+
+.client-open-head p {
+  margin: 0;
+}
+
+.intake-detected {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--r);
+  background: var(--blue-50);
+  color: var(--blue-ink);
+  font-size: 13px;
+}
+
+.intake-group {
+  display: grid;
+  gap: 10px;
+}
+
+.intake-docs {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+.intake-docs legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.triage-card {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+}
+
+.triage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.triage-head::-webkit-details-marker {
+  display: none;
+}
+
+.triage-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.triage-intake {
+  display: grid;
+  gap: 6px;
+}
+
+.intake-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.triage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 12px;
+}
+
+.triage-k83 {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--row);
+}
+
+.triage-k83 legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 /* Phone: long words must not widen the column, and a badge goes under the title it belongs to. */
 @media (max-width: 700px) {
   .split-layout,

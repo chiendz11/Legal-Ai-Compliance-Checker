@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { Bucket, BucketRow } from "./buckets";
+import { visibleIntakeQuestions } from "../review/PortalPanels";
+import { type Bucket, type BucketRow, bucketRows } from "./buckets";
+import type { ReportIndex } from "./reportIndex";
 import { explainApplicable, readableReason, scanIncomplete } from "./explain";
 import { distinctQuotes, readerFix, readerNote, readerQuotes } from "./plainText";
 import { withoutRepeat } from "./recommendation";
@@ -145,4 +147,58 @@ it("knows when the whole-contract scan did not finish", () => {
       report([{ module: "C07", code: "INVALID_RESPONSE_JSON", step: "FULL_DOCUMENT_REVIEW" }]),
     ),
   ).toBe(true);
+});
+
+describe("B2C dynamic intake and client open grouping", () => {
+  it("hides intake questions already extracted by C02", () => {
+    expect(
+      visibleIntakeQuestions({
+        muc_dich_giao_dich: "TIEU_DUNG_KHONG_THUONG_MAI",
+        ben_ban_la_chu_dau_tu: true,
+        la_nha_xay_moi: true,
+        tinh_trang_tai_san: null,
+      } as never),
+    ).toEqual({
+      askPurpose: false,
+      askSellerType: false,
+      askAssetStatus: true,
+    });
+    expect(visibleIntakeQuestions({} as never)).toEqual({
+      askPurpose: true,
+      askSellerType: true,
+      askAssetStatus: true,
+    });
+  });
+
+  it("collapses unresolved buckets into a single open group for client view", () => {
+    const req = (id: string, status: string) => ({
+      yeu_cau_ca_id: id,
+      tuan_thu_id: `TT_${id}`,
+      status,
+      requirement_snapshot_json: {},
+    });
+    const content = {
+      compliance: {
+        requirement_results: [
+          req("R_OK", "COMPLIANT"),
+          req("R_UNK_1", "INSUFFICIENT"),
+          req("R_UNK_2", "INSUFFICIENT"),
+        ],
+        criterion_results: [],
+      },
+      risks: { compliance: [], citation: [], verification: [] },
+      citation_validation: { findings: [] },
+      recommendations: { items: [] },
+      applicable_legal_scope: [],
+    } as unknown as Parameters<typeof bucketRows>[0];
+    const index = {
+      applicableById: new Map(),
+      criteriaByRequirement: new Map(),
+      risksByFinding: new Map(),
+      findingById: new Map(),
+      requirementById: new Map(),
+    } as unknown as ReportIndex;
+    const clientBuckets = bucketRows(content, index, true).map((r) => r.bucket);
+    expect(clientBuckets).toEqual(["ok", "open", "open"]);
+  });
 });

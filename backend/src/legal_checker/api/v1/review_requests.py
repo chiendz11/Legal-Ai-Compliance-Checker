@@ -26,6 +26,7 @@ from legal_checker.modules.review_requests.service import (
     RequestNotFound,
     ReviewRequest,
 )
+from legal_checker.shared.contracts.assessment import ClientIntake
 from legal_checker.shared.contracts.common import Model
 
 router = APIRouter(prefix="/api/v1", tags=["review-requests"])
@@ -38,6 +39,7 @@ class ReviewRequestCreate(Model):
     run_id: str | None = Field(default=None, min_length=1)
     client_note: str = Field(default="", max_length=2000)
     consent_shared: bool
+    client_intake: ClientIntake = Field(default_factory=ClientIntake)
 
 
 class ReviewRequestRecord(Model):
@@ -48,6 +50,7 @@ class ReviewRequestRecord(Model):
     requested_by: str
     client_note: str
     consent_shared: bool
+    client_intake: ClientIntake = Field(default_factory=ClientIntake)
     assigned_reviewer_id: str | None = None
     conflict_check_note: str | None = None
     conflict_checked_by: str | None = None
@@ -129,7 +132,12 @@ def submit_review_request(
         )
     try:
         request = services.review_requests.submit(
-            ca_id, row.case.tenant_id or actor.tenant_id, actor, body.run_id, body.client_note
+            ca_id,
+            row.case.tenant_id or actor.tenant_id,
+            actor,
+            body.run_id,
+            body.client_note,
+            body.client_intake.model_dump(mode="json", exclude_none=True),
         )
     except ConflictError as error:
         raise ApiProblem("CONFLICT", str(error)) from error

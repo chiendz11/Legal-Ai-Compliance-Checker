@@ -542,6 +542,11 @@ def _facts(content: Any) -> list[list[str]]:
         rows.append([title, text if text != wording.NO_DATA else "Chưa đọc được"])
     if notice := sale_notice(content.contract_profile):
         rows.append([wording.field_label(SALE_ELIGIBILITY_FACT), notice])
+    for name, fact in (content.case.assessment_context.verified_transitions or {}).items():
+        if name == SALE_ELIGIBILITY_FACT and notice:
+            continue
+        verdict = "Đã đủ điều kiện" if fact.value else "Chưa đủ điều kiện"
+        rows.append([wording.field_label(name), f"{verdict} (luật sư xác minh: {fact.basis_note})"])
     # What the uploader declared, where the contract itself does not say.
     declared = content.case.assessment_context.declared_facts.model_dump(exclude_none=True)
     for name, value in declared.items():

@@ -3,7 +3,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useParams } from "react-router-dom";
 
 import type { AssessmentCase, ReportRecord } from "../../shared/api/client";
-import { useCases, useLegalBasis, useReport, useRequirementNames, useRunResults } from "../../shared/api/queries";
+import {
+  useCases,
+  useLegalBasis,
+  useReport,
+  useRequirementNames,
+  useReviewRequest,
+  useRunResults,
+} from "../../shared/api/queries";
 import { Icon } from "../../shared/components/icons";
 import { LoadState, MachineText, Notice } from "../../shared/components/ui";
 import { useWorkspaceMode } from "../../shared/auth";
@@ -446,7 +453,23 @@ function ReportBody({ record, report }: { record: ReportRecord; report: ReportRe
   const client = useWorkspaceMode() === "client";
   // Clients always read the plain-language report; the technical views are the office's.
   const simple = useViewMode() === "simple" || client;
-  const status = client ? <ClientReviewPanel record={record} unread={notRead(content)} /> : null;
+  const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
+  const unread = notRead(content);
+  const reviewRequest = useReviewRequest(content.case.ca_id, client && !mockEnabled);
+  const canRequestReview =
+    client &&
+    !mockEnabled &&
+    !unread &&
+    report.report_status !== "PUBLISHED" &&
+    (!reviewRequest.data || reviewRequest.data.status === "DECLINED");
+  const status = client ? (
+    <ClientReviewPanel
+      record={record}
+      unread={unread}
+      dialogOpen={reviewDialogOpen}
+      onDialogOpenChange={setReviewDialogOpen}
+    />
+  ) : null;
   // The conclusion comes first, except on a draft a lawyer's official report has replaced.
   const replaced = useOfficialReportId(record, client) !== null;
   return (
@@ -461,7 +484,11 @@ function ReportBody({ record, report }: { record: ReportRecord; report: ReportRe
       )}
       {simple ? (
         <div className="report-content simple">
-          <SimpleReport report={report} status={replaced ? null : status} />
+          <SimpleReport
+            report={report}
+            status={replaced ? null : status}
+            onRequestReview={canRequestReview ? () => setReviewDialogOpen(true) : undefined}
+          />
         </div>
       ) : (
       <div className="report-layout">

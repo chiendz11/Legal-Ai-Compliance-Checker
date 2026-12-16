@@ -63,6 +63,21 @@ class CaseCreate(Model):
     )
 
 
+class TransitionDecisionInput(Model):
+    """Lawyer-verified transition input; non-null value requires a short basis note."""
+
+    value: bool | None = Field(default=None, strict=True)
+    basis_note: str | None = Field(default=None, max_length=1000)
+
+
+class CaseTriageRequest(Model):
+    declared_facts: DeclaredFacts = Field(default_factory=DeclaredFacts)
+    review_mode: Literal["FULL_ASSESSMENT", "DRAFT_REVIEW"] | None = None
+    future_sale_eligible_before_20240801: TransitionDecisionInput | None = None
+    housing_social_process_before_20240801: TransitionDecisionInput | None = None
+    rerun: bool = True
+
+
 class ContractRecord(Model):
     hop_dong_id: str = Field(min_length=1)
     ten_tai_lieu: str = Field(min_length=1)
@@ -75,6 +90,11 @@ class RunAccepted(Model):
     status: Literal["QUEUED"] = "QUEUED"
     status_url: str
     results_url: str
+
+
+class CaseTriageResponse(Model):
+    case: CaseRecord
+    run: RunAccepted | None = None
 
 
 class StageProgress(Model):

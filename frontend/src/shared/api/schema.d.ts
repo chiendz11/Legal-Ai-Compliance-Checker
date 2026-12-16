@@ -754,6 +754,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/{ca_id}/triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update lawyer triage context and optionally rerun assessment from cached chunks
+         * @description reviewer. Updates declared_facts, review_mode and lawyer-verified transition facts (e.g. Article 83(5)), optionally starts a new assessment run reusing cached document chunks and rebinds any open review request.
+         */
+        post: operations["triageCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -869,6 +889,10 @@ export interface components {
              */
             document_set_complete: boolean;
             declared_facts?: components["schemas"]["DeclaredFacts"];
+            /** Verified Transitions */
+            verified_transitions?: {
+                [key: string]: components["schemas"]["VerifiedTransitionFact"];
+            };
         };
         /** CaseRecord */
         CaseRecord: {
@@ -2780,6 +2804,7 @@ export interface components {
             client_note: string;
             /** Consent Shared */
             consent_shared: boolean;
+            client_intake?: components["schemas"]["ClientIntake"];
         };
         /** ReviewRequestRecord */
         Output_ReviewRequestRecord: {
@@ -2800,6 +2825,7 @@ export interface components {
             client_note: string;
             /** Consent Shared */
             consent_shared: boolean;
+            client_intake?: components["schemas"]["ClientIntake"];
             /** Assigned Reviewer Id */
             assigned_reviewer_id?: string | null;
             /** Conflict Check Note */
@@ -2852,6 +2878,7 @@ export interface components {
             client_note: string;
             /** Consent Shared */
             consent_shared: boolean;
+            client_intake?: components["schemas"]["ClientIntake"];
             /** Assigned Reviewer Id */
             assigned_reviewer_id?: string | null;
             /** Conflict Check Note */
@@ -2974,6 +3001,7 @@ export interface components {
             client_note: string;
             /** Consent Shared */
             consent_shared: boolean;
+            client_intake?: components["schemas"]["ClientIntake"];
             /** Assigned Reviewer Id */
             assigned_reviewer_id?: string | null;
             /** Conflict Check Note */
@@ -3227,6 +3255,111 @@ export interface components {
             muc_dich_giao_dich?: ("TIEU_DUNG_KHONG_THUONG_MAI" | "KINH_DOANH") | null;
             /** Ben Ban La Chu Dau Tu */
             ben_ban_la_chu_dau_tu?: boolean | null;
+            /** La Nha Xay Moi */
+            la_nha_xay_moi?: boolean | null;
+            /** Tinh Trang Tai San */
+            tinh_trang_tai_san?: ("CO_SAN" | "HINH_THANH_TRONG_TUONG_LAI") | null;
+            /** La Nha O Xa Hoi */
+            la_nha_o_xa_hoi?: boolean | null;
+        };
+        /**
+         * ClientIntake
+         * @description Structured just-in-time intake answers submitted with a client review request.
+         */
+        ClientIntake: {
+            /** Muc Dich Giao Dich */
+            muc_dich_giao_dich?: ("TIEU_DUNG_KHONG_THUONG_MAI" | "KINH_DOANH") | null;
+            /** Ben Ban La Chu Dau Tu */
+            ben_ban_la_chu_dau_tu?: boolean | null;
+            /** La Nha Xay Moi */
+            la_nha_xay_moi?: boolean | null;
+            /** Tinh Trang Tai San */
+            tinh_trang_tai_san?: ("CO_SAN" | "HINH_THANH_TRONG_TUONG_LAI") | null;
+            /** La Nha O Xa Hoi */
+            la_nha_o_xa_hoi?: boolean | null;
+            /** Da Ky Hop Dong */
+            da_ky_hop_dong?: boolean | null;
+            /** Da Dat Coc Hoac Dong Tien */
+            da_dat_coc_hoac_dong_tien?: boolean | null;
+            /** Giay To Kem Theo */
+            giay_to_kem_theo?: ("THONG_BAO_DU_DIEU_KIEN_BAN" | "THU_BAO_LANH_NGAN_HANG" | "PHIEU_DAT_COC_BIEN_NHAN" | "PHU_LUC_HOP_DONG" | "CHUA_CO_GIAY_TO")[];
+        };
+        /**
+         * VerifiedTransitionFact
+         * @description Lawyer-verified regime-transition fact (e.g. Article 83(5)); never raw contract text.
+         */
+        VerifiedTransitionFact: {
+            /** Value */
+            value: boolean;
+            /** Basis Note */
+            basis_note: string;
+            /** Verified By */
+            verified_by: string;
+            /**
+             * Verified At
+             * Format: date-time
+             */
+            verified_at: string;
+        };
+        /**
+         * TransitionDecisionInput
+         * @description Lawyer-verified transition input; non-null value requires a short basis note.
+         */
+        TransitionDecisionInput: {
+            /** Value */
+            value?: boolean | null;
+            /** Basis Note */
+            basis_note?: string | null;
+        };
+        /** CaseTriageRequest */
+        CaseTriageRequest: {
+            declared_facts?: components["schemas"]["DeclaredFacts"];
+            /** Review Mode */
+            review_mode?: ("FULL_ASSESSMENT" | "DRAFT_REVIEW") | null;
+            future_sale_eligible_before_20240801?: components["schemas"]["TransitionDecisionInput"] | null;
+            housing_social_process_before_20240801?: components["schemas"]["TransitionDecisionInput"] | null;
+            /**
+             * Rerun
+             * @default true
+             */
+            rerun: boolean;
+        };
+        /** CaseTriageResponse */
+        CaseTriageResponse: {
+            case: components["schemas"]["CaseRecord"];
+            run?: components["schemas"]["RunAccepted"] | null;
+        };
+        /** CaseTriageRequest */
+        Input_CaseTriageRequest: {
+            declared_facts?: components["schemas"]["DeclaredFacts"];
+            /** Review Mode */
+            review_mode?: ("FULL_ASSESSMENT" | "DRAFT_REVIEW") | null;
+            future_sale_eligible_before_20240801?: components["schemas"]["TransitionDecisionInput"] | null;
+            housing_social_process_before_20240801?: components["schemas"]["TransitionDecisionInput"] | null;
+            /**
+             * Rerun
+             * @default true
+             */
+            rerun: boolean;
+        };
+        /** CaseTriageResponse */
+        Output_CaseTriageResponse: {
+            case: components["schemas"]["CaseRecord"];
+            run?: components["schemas"]["RunAccepted"] | null;
+        };
+        /** RunAccepted */
+        RunAccepted: {
+            context: components["schemas"]["Context"];
+            /**
+             * Status
+             * @default QUEUED
+             * @constant
+             */
+            status: "QUEUED";
+            /** Status Url */
+            status_url: string;
+            /** Results Url */
+            results_url: string;
         };
     };
     responses: never;
@@ -5858,6 +5991,77 @@ export interface operations {
             };
             /** @description Object not found in the caller's permitted scope */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+        };
+    };
+    triageCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ca_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Input_CaseTriageRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Output_CaseTriageResponse"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description No permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Object not found in the caller's permitted scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Input_ApiError"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

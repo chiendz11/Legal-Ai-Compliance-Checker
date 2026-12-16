@@ -18,14 +18,16 @@ from legal_checker.core.security import Actor
 from legal_checker.shared.contracts.assessment import (
     AssessmentCase,
     AssessmentTiming,
+    DeclaredFacts,
     SourceDocument,
+    VerifiedTransitionFact,
 )
 from legal_checker.shared.contracts.common import DeploymentPin
 
 _CASE_QUERY = """
 SELECT c.ca_id, c.hop_dong_id, c.ngay_danh_gia, c.moc_ap_dung, c.loai_moc_ap_dung,
        c.phien_ban_id, c.rule_version, c.legal_knowledge_version, c.tenant_id, c.created_by,
-       c.review_mode, c.document_set_complete, c.declared_facts,
+       c.review_mode, c.document_set_complete, c.declared_facts, c.verified_transitions,
        coalesce(h.ten_tai_lieu, c.hop_dong_id) AS ten_tai_lieu,
        t.tep_id, t.url_nguon, t.object_uri, t.mime_type, t.sha256,
        r.run_id AS latest_run_id, r.status AS latest_run_status, r.created_at AS latest_run_at,
@@ -212,6 +214,7 @@ def _case(row) -> CaseRow:
                 review_mode=row["review_mode"],
                 document_set_complete=row["document_set_complete"],
                 declared_facts=row["declared_facts"],
+                verified_transitions=row.get("verified_transitions") or {},
             ),
             deployment=DeploymentPin(
                 phien_ban_id=row["phien_ban_id"],
@@ -351,6 +354,47 @@ class CaseRepository:
                     Jsonb(timing.declared_facts.model_dump(mode="json", exclude_none=True)),
                 ),
             )
+        row = self.get(ca_id)
+        assert row is not None
+        return row
+
+    def update_triage(
+        self,
+        ca_id: str,
+        *,
+        declared_facts: DeclaredFacts,
+        review_mode: str | None,
+        verified_transitions: dict[str, VerifiedTransitionFact],
+    ) -> CaseRow:
+        """Persist lawyer triage context (declared facts, review mode, verified transitions)."""
+        transitions_json = {k: v.model_dump(mode="json") for k, v in verified_transitions.items()}
+        with connect_postgres(self.database_url) as connection:
+            if review_mode is not None:
+                connection.execute(
+                    """UPDATE runtime.ca_danh_gia
+                       SET declared_facts = %s,
+                           verified_transitions = %s,
+                           review_mode = %s
+                       WHERE ca_id = %s""",
+                    (
+                        Jsonb(declared_facts.model_dump(mode="json", exclude_none=True)),
+                        Jsonb(transitions_json),
+                        review_mode,
+                        ca_id,
+                    ),
+                )
+            else:
+                connection.execute(
+                    """UPDATE runtime.ca_danh_gia
+                       SET declared_facts = %s,
+                           verified_transitions = %s
+                       WHERE ca_id = %s""",
+                    (
+                        Jsonb(declared_facts.model_dump(mode="json", exclude_none=True)),
+                        Jsonb(transitions_json),
+                        ca_id,
+                    ),
+                )
         row = self.get(ca_id)
         assert row is not None
         return row

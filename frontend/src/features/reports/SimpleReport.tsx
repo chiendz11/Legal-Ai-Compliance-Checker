@@ -56,7 +56,15 @@ const CITATION_WORDS: Record<string, string> = {
  * advanced view and never recomputes one; it only shows fewer of them. Order: conclusion, where
  * the file stands (`status`), what to fix, then everything that is only there to look up.
  */
-export function SimpleReport({ report, status }: { report: FinalReport; status?: ReactNode }) {
+export function SimpleReport({
+  report,
+  status,
+  onRequestReview,
+}: {
+  report: FinalReport;
+  status?: ReactNode;
+  onRequestReview?: () => void;
+}) {
   const content = report.report_json;
   const index = useReportIndex();
   const client = useWorkspaceMode() === "client";
@@ -199,7 +207,15 @@ export function SimpleReport({ report, status }: { report: FinalReport; status?:
         </p>
       )}
 
-      {!unread && <TopicMap content={content} only={only} onOnly={setOnly} />}
+      {!unread && (
+        <TopicMap
+          content={content}
+          only={only}
+          onOnly={setOnly}
+          published={report.report_status === "PUBLISHED"}
+          onRequestReview={onRequestReview}
+        />
+      )}
 
       <div className="simple-extra">
         {findings.length > 0 && (
@@ -279,6 +295,16 @@ function ContractFacts({ content }: { content: ReportContent }) {
   for (const [field, declared] of Object.entries(content.case.assessment_context.declared_facts ?? {}))
     if (declared != null && profile[field] == null)
       rows.push([fieldLabel(field), `${profileValue(field, declared, {})} (người tải lên khai)`]);
+  // Lawyer-verified regime transitions (e.g. Article 83(5)).
+  for (const [field, verified] of Object.entries(
+    content.case.assessment_context.verified_transitions ?? {},
+  )) {
+    if (field === SALE_ELIGIBILITY_FACT && sale) continue;
+    rows.push([
+      fieldLabel(field),
+      `${verified.value ? "Đã đủ điều kiện" : "Chưa đủ điều kiện"} (luật sư xác minh: ${verified.basis_note})`,
+    ]);
+  }
   const unread = rows.filter(([, text]) => !text).length;
   return (
     <details className="simple-more">

@@ -5,6 +5,8 @@ import {
   api,
   type BulkConfirmRequest,
   type CaseCreate,
+  type CaseTriageRequest,
+  type ClientIntake,
   type ReviewCreate,
   type RunProgress,
   unwrap,
@@ -397,7 +399,12 @@ function invalidatePortal(client: ReturnType<typeof useQueryClient>) {
 export function useSubmitReviewRequest(caId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { run_id?: string; client_note: string; consent_shared: boolean }) =>
+    mutationFn: async (body: {
+      run_id?: string;
+      client_note: string;
+      consent_shared: boolean;
+      client_intake?: ClientIntake;
+    }) =>
       unwrap(
         await api.POST("/api/v1/cases/{ca_id}/review-requests", {
           params: { path: { ca_id: caId } },
@@ -405,6 +412,23 @@ export function useSubmitReviewRequest(caId: string) {
         }),
       ),
     onSuccess: () => invalidatePortal(client),
+  });
+}
+
+export function useTriageCase(caId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: CaseTriageRequest) =>
+      unwrap(
+        await api.POST("/api/v1/cases/{ca_id}/triage", {
+          params: { path: { ca_id: caId } },
+          body,
+        }),
+      ),
+    onSuccess: () => {
+      invalidatePortal(client);
+      void client.invalidateQueries({ queryKey: ["report"] });
+    },
   });
 }
 

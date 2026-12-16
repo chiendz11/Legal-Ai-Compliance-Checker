@@ -177,6 +177,16 @@ class RunRepository:
             ).fetchone()
         return AssessmentDraft.model_validate(row["draft_json"]) if row else None
 
+    def latest_completed_draft(self, ca_id: str) -> AssessmentDraft | None:
+        with connect_postgres(self.database_url) as connection:
+            row = connection.execute(
+                "SELECT draft_json FROM runtime.workflow_runs "
+                "WHERE ca_id=%s AND status='COMPLETED' AND draft_json IS NOT NULL "
+                "ORDER BY updated_at DESC, run_id DESC LIMIT 1",
+                (ca_id,),
+            ).fetchone()
+        return AssessmentDraft.model_validate(row["draft_json"]) if row else None
+
     def recoverable(self, queued_for: timedelta, lease: timedelta) -> list[tuple[str, str]]:
         """Runs whose job was probably lost: QUEUED too long, or RUNNING past its lease."""
         with connect_postgres(self.database_url) as connection:

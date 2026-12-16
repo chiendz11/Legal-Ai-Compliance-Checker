@@ -15,6 +15,7 @@ from legal_checker.modules.applicable_law.declared_facts import DeclaredFactsSco
 from legal_checker.modules.applicable_law.scope_resolver import CatalogScopeResolver
 from legal_checker.modules.applicable_law.temporal_resolver import CatalogTemporalResolver
 from legal_checker.modules.assessments.cases import CaseRepository
+from legal_checker.modules.assessments.runs import RunRepository
 from legal_checker.modules.citation_validation.service import CatalogCitationValidator
 from legal_checker.modules.compliance import state_form
 from legal_checker.modules.compliance.content_verifier import admit_content, content_candidates
@@ -43,7 +44,10 @@ from legal_checker.modules.retrieval.service import (
 )
 from legal_checker.shared.contracts.assessment import AssessmentCase, SourceDocument
 from legal_checker.shared.contracts.common import Context
-from legal_checker.shared.contracts.document_intelligence import DocumentReadCoverage
+from legal_checker.shared.contracts.document_intelligence import (
+    DocumentIntelligenceResult,
+    DocumentReadCoverage,
+)
 from legal_checker.shared.contracts.reasoning import (
     ExternalEvidenceRegistration,
     Observation,
@@ -424,7 +428,36 @@ class IntegratedModulesSource:
 
         def extract(item):
             nonlocal read_coverage
-            if self.allow_reference_documents and not self.has_local_bytes(item.source):
+            cached_draft = (
+                RunRepository(self.database_url).latest_completed_draft(item.ca_id)
+                if self.database_url
+                else None
+            )
+            if (
+                cached_draft is not None
+                and cached_draft.case.source.sha256 == item.source.sha256
+                and cached_draft.chunks
+            ):
+                result = DocumentIntelligenceResult(
+                    contract_profile=cached_draft.contract_profile,
+                    chunks=cached_draft.chunks,
+                    citations=cached_draft.extracted_citations,
+                )
+                read_coverage = DocumentReadCoverage(
+                    hop_dong_id=item.hop_dong_id,
+                    source_sha256=item.source.sha256,
+                    extraction_version="REUSED_CACHED",
+                    page_count=max((c.page_end for c in cached_draft.chunks), default=1),
+                    unreadable_pages=[],
+                )
+                diagnostics.append(
+                    {
+                        "module": "C02",
+                        "code": "REUSED_CACHED_CHUNKS",
+                        "source_run_id": cached_draft.context.run_id,
+                    }
+                )
+            elif self.allow_reference_documents and not self.has_local_bytes(item.source):
                 result = self._reference(item)
                 diagnostics.append({"module": "C02", "code": "REFERENCE_DOCUMENT_USED"})
             else:

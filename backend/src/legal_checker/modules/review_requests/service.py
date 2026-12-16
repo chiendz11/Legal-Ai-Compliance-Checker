@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from psycopg.errors import UniqueViolation
+from psycopg.types.json import Jsonb
 
 from legal_checker.core.exceptions import ConflictError
 from legal_checker.core.postgres import connect_postgres
@@ -43,6 +44,7 @@ class ReviewRequest:
     published_bao_cao_id: str | None
     created_at: datetime
     updated_at: datetime
+    client_intake: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -93,7 +95,12 @@ class _Notice:
 
 
 def _request(row) -> ReviewRequest:
-    return ReviewRequest(**{name: row[name] for name in ReviewRequest.__dataclass_fields__})
+    return ReviewRequest(
+        **{
+            name: (row.get(name) or {} if name == "client_intake" else row[name])
+            for name in ReviewRequest.__dataclass_fields__
+        }
+    )
 
 
 _LATEST_REPORT = """
@@ -217,7 +224,13 @@ class ReviewRequestService:
     # Transitions ---------------------------------------------------------------------------
 
     def submit(
-        self, ca_id: str, tenant_id: str, actor: Actor, run_id: str | None, client_note: str
+        self,
+        ca_id: str,
+        tenant_id: str,
+        actor: Actor,
+        run_id: str | None,
+        client_note: str,
+        client_intake: dict | None = None,
     ) -> ReviewRequest:
         """Share the case with the office: needs a COMPLETED run and no open request."""
         with connect_postgres(self.database_url) as connection:
@@ -246,8 +259,8 @@ class ReviewRequestService:
                 row = connection.execute(
                     """INSERT INTO runtime.review_requests
                        (request_id, ca_id, run_id, tenant_id, requested_by, status, client_note,
-                        consent_shared)
-                       VALUES (%s, %s, %s, %s, %s, 'SUBMITTED', %s, TRUE) RETURNING *""",
+                        consent_shared, client_intake)
+                       VALUES (%s, %s, %s, %s, %s, 'SUBMITTED', %s, TRUE, %s) RETURNING *""",
                     (
                         f"RR_{uuid.uuid4().hex[:16].upper()}",
                         ca_id,
@@ -255,6 +268,7 @@ class ReviewRequestService:
                         tenant_id,
                         actor.actor_id,
                         client_note.strip(),
+                        Jsonb(client_intake or {}),
                     ),
                 ).fetchone()
             except UniqueViolation as error:  # concurrent submit of the same case
@@ -384,6 +398,16 @@ class ReviewRequestService:
                 ),
             )
         return Publication(request, notification, pending)
+
+    def rebind_run(self, ca_id: str, run_id: str) -> None:
+        """Point any open review request of `ca_id` at the new run triggered by lawyer triage."""
+        with connect_postgres(self.database_url) as connection:
+            connection.execute(
+                """UPDATE runtime.review_requests
+                   SET run_id=%s, updated_at=now()
+                   WHERE ca_id=%s AND status = ANY(%s)""",
+                (run_id, ca_id, list(OPEN)),
+            )
 
     # Helpers -------------------------------------------------------------------------------
 

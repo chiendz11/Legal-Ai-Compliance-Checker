@@ -4175,6 +4175,113 @@
           }
         ]
       }
+    },
+    "/api/v1/cases/{ca_id}/triage": {
+      "post": {
+        "operationId": "triageCase",
+        "tags": [
+          "cases"
+        ],
+        "summary": "Update lawyer triage context and optionally rerun assessment from cached chunks",
+        "description": "reviewer. Updates declared_facts, review_mode and lawyer-verified transition facts (e.g. Article 83(5)), optionally starts a new assessment run reusing cached document chunks and rebinds any open review request.",
+        "x-implementation-status": "IMPLEMENTED",
+        "x-contract-status": "IMPLEMENTED",
+        "x-module-contracts": [
+          "C01",
+          "C05"
+        ],
+        "security": [
+          {
+            "CookieAuth": []
+          },
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ca_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Input_CaseTriageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Output_CaseTriageResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Object not found in the caller's permitted scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Input_ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4469,6 +4576,13 @@
           },
           "declared_facts": {
             "$ref": "#/components/schemas/DeclaredFacts"
+          },
+          "verified_transitions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VerifiedTransitionFact"
+            },
+            "type": "object",
+            "title": "Verified Transitions"
           }
         },
         "additionalProperties": false,
@@ -4544,7 +4658,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -9944,6 +10058,9 @@
           "consent_shared": {
             "type": "boolean",
             "title": "Consent Shared"
+          },
+          "client_intake": {
+            "$ref": "#/components/schemas/ClientIntake"
           }
         },
         "additionalProperties": false,
@@ -9988,6 +10105,9 @@
           "consent_shared": {
             "type": "boolean",
             "title": "Consent Shared"
+          },
+          "client_intake": {
+            "$ref": "#/components/schemas/ClientIntake"
           },
           "assigned_reviewer_id": {
             "anyOf": [
@@ -10152,6 +10272,9 @@
           "consent_shared": {
             "type": "boolean",
             "title": "Consent Shared"
+          },
+          "client_intake": {
+            "$ref": "#/components/schemas/ClientIntake"
           },
           "assigned_reviewer_id": {
             "anyOf": [
@@ -10439,6 +10562,9 @@
           "consent_shared": {
             "type": "boolean",
             "title": "Consent Shared"
+          },
+          "client_intake": {
+            "$ref": "#/components/schemas/ClientIntake"
           },
           "assigned_reviewer_id": {
             "anyOf": [
@@ -11232,17 +11358,15 @@
         "title": "RegisterRequest"
       },
       "DeclaredFacts": {
-        "additionalProperties": false,
-        "description": "What the uploader says about the deal; null means not answered. Never contract evidence.",
         "properties": {
           "muc_dich_giao_dich": {
             "anyOf": [
               {
+                "type": "string",
                 "enum": [
                   "TIEU_DUNG_KHONG_THUONG_MAI",
                   "KINH_DOANH"
-                ],
-                "type": "string"
+                ]
               },
               {
                 "type": "null"
@@ -11260,10 +11384,397 @@
               }
             ],
             "title": "Ben Ban La Chu Dau Tu"
+          },
+          "la_nha_xay_moi": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "La Nha Xay Moi"
+          },
+          "tinh_trang_tai_san": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "CO_SAN",
+                  "HINH_THANH_TRONG_TUONG_LAI"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tinh Trang Tai San"
+          },
+          "la_nha_o_xa_hoi": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "La Nha O Xa Hoi"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "title": "DeclaredFacts",
-        "type": "object"
+        "description": "What the uploader says about the deal; null means not answered. Never contract evidence."
+      },
+      "ClientIntake": {
+        "properties": {
+          "muc_dich_giao_dich": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "TIEU_DUNG_KHONG_THUONG_MAI",
+                  "KINH_DOANH"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muc Dich Giao Dich"
+          },
+          "ben_ban_la_chu_dau_tu": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ben Ban La Chu Dau Tu"
+          },
+          "la_nha_xay_moi": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "La Nha Xay Moi"
+          },
+          "tinh_trang_tai_san": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "CO_SAN",
+                  "HINH_THANH_TRONG_TUONG_LAI"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tinh Trang Tai San"
+          },
+          "la_nha_o_xa_hoi": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "La Nha O Xa Hoi"
+          },
+          "da_ky_hop_dong": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Da Ky Hop Dong"
+          },
+          "da_dat_coc_hoac_dong_tien": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Da Dat Coc Hoac Dong Tien"
+          },
+          "giay_to_kem_theo": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "THONG_BAO_DU_DIEU_KIEN_BAN",
+                "THU_BAO_LANH_NGAN_HANG",
+                "PHIEU_DAT_COC_BIEN_NHAN",
+                "PHU_LUC_HOP_DONG",
+                "CHUA_CO_GIAY_TO"
+              ]
+            },
+            "type": "array",
+            "title": "Giay To Kem Theo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ClientIntake",
+        "description": "Structured just-in-time intake answers submitted with a client review request."
+      },
+      "VerifiedTransitionFact": {
+        "properties": {
+          "value": {
+            "type": "boolean",
+            "title": "Value"
+          },
+          "basis_note": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Basis Note"
+          },
+          "verified_by": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Verified By"
+          },
+          "verified_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Verified At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "basis_note",
+          "verified_by",
+          "verified_at"
+        ],
+        "title": "VerifiedTransitionFact",
+        "description": "Lawyer-verified regime-transition fact (e.g. Article 83(5)); never raw contract text."
+      },
+      "TransitionDecisionInput": {
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "basis_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TransitionDecisionInput",
+        "description": "Lawyer-verified transition input; non-null value requires a short basis note."
+      },
+      "CaseTriageRequest": {
+        "properties": {
+          "declared_facts": {
+            "$ref": "#/components/schemas/DeclaredFacts"
+          },
+          "review_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "FULL_ASSESSMENT",
+                  "DRAFT_REVIEW"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Mode"
+          },
+          "future_sale_eligible_before_20240801": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransitionDecisionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "housing_social_process_before_20240801": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransitionDecisionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rerun": {
+            "type": "boolean",
+            "title": "Rerun",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CaseTriageRequest"
+      },
+      "CaseTriageResponse": {
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/CaseRecord"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunAccepted"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "case"
+        ],
+        "title": "CaseTriageResponse"
+      },
+      "Input_CaseTriageRequest": {
+        "properties": {
+          "declared_facts": {
+            "$ref": "#/components/schemas/DeclaredFacts"
+          },
+          "review_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "FULL_ASSESSMENT",
+                  "DRAFT_REVIEW"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Mode"
+          },
+          "future_sale_eligible_before_20240801": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransitionDecisionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "housing_social_process_before_20240801": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransitionDecisionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rerun": {
+            "type": "boolean",
+            "title": "Rerun",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CaseTriageRequest"
+      },
+      "Output_CaseTriageResponse": {
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/CaseRecord"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunAccepted"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "case"
+        ],
+        "title": "CaseTriageResponse"
+      },
+      "RunAccepted": {
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/Context"
+          },
+          "status": {
+            "type": "string",
+            "const": "QUEUED",
+            "title": "Status",
+            "default": "QUEUED"
+          },
+          "status_url": {
+            "type": "string",
+            "title": "Status Url"
+          },
+          "results_url": {
+            "type": "string",
+            "title": "Results Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "context",
+          "status_url",
+          "results_url"
+        ],
+        "title": "RunAccepted"
       }
     }
   },
@@ -11377,6 +11888,18 @@
     },
     "Output_TargetReviewState": {
       "$ref": "#/components/schemas/Output_TargetReviewState"
+    },
+    "ClientIntake": {
+      "$ref": "#/components/schemas/ClientIntake"
+    },
+    "VerifiedTransitionFact": {
+      "$ref": "#/components/schemas/VerifiedTransitionFact"
+    },
+    "Input_CaseTriageRequest": {
+      "$ref": "#/components/schemas/Input_CaseTriageRequest"
+    },
+    "Output_CaseTriageResponse": {
+      "$ref": "#/components/schemas/Output_CaseTriageResponse"
     }
   }
 }
