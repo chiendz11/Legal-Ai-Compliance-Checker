@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import type { ReportContent } from "../../shared/api/client";
+import { useWorkspaceMode } from "../../shared/auth";
 import { useOpenEvidence } from "../assessments/evidence/EvidenceViewer";
 import {
   type Bucket,
@@ -162,12 +163,17 @@ export function TopicMap({
   content,
   only,
   onOnly,
+  published = false,
+  onRequestReview,
 }: {
   content: ReportContent;
   only: Bucket | null;
   onOnly: (bucket: Bucket | null) => void;
+  published?: boolean;
+  onRequestReview?: () => void;
 }) {
   const all = useBuckets(content);
+  const client = useWorkspaceMode() === "client";
   const index = useReportIndex();
   const groupOf = useRequirementGroup();
   const nameOf = useRequirementName();
@@ -191,19 +197,29 @@ export function TopicMap({
     setRestOpen(true); // it may be in the folded part
   }, [focusGroups, focus]);
 
-  const groups = new Map<string, BucketRow[]>();
-  for (const row of all) {
-    if (only && row.bucket !== only) continue;
-    const key = groupKey(row);
-    groups.set(key, [...(groups.get(key) ?? []), row]);
-  }
-  const ordered = [...groups].sort((a, b) => topicOrder(a[0]) - topicOrder(b[0]));
-  const largest = Math.max(1, ...ordered.map(([, rows]) => rows.length));
+  const groupRows = (source: BucketRow[]) => {
+    const map = new Map<string, BucketRow[]>();
+    for (const row of source) {
+      const key = groupKey(row);
+      map.set(key, [...(map.get(key) ?? []), row]);
+    }
+    return [...map].sort((a, b) => topicOrder(a[0]) - topicOrder(b[0]));
+  };
+
+  const openRows = client && !only ? all.filter((r) => r.bucket === "open") : [];
+  const mainSource = only
+    ? all.filter((r) => r.bucket === only)
+    : client
+      ? all.filter((r) => r.bucket !== "open")
+      : all;
+  const ordered = groupRows(mainSource);
+  const openOrdered = groupRows(openRows);
+  const largest = Math.max(1, ...groupRows(all).map(([, rows]) => rows.length));
   const points = (rows: BucketRow[]) => countBuckets(rows).attention;
   const shown = only
     ? ordered
     : ordered.filter(([, rows]) => rows.some(answered)).sort((a, b) => points(b[1]) - points(a[1]));
-  const rest = only ? [] : ordered.filter(([, rows]) => !rows.some(answered));
+  const rest = only || client ? [] : ordered.filter(([, rows]) => !rows.some(answered));
 
   return (
     <section className="topic-map" id="topic-map" aria-label="Kết quả theo từng nội dung">
@@ -216,6 +232,37 @@ export function TopicMap({
         )}
       </header>
       {shown.map(topic)}
+      {openRows.length > 0 && (
+        <div className="client-open-card">
+          <div className="client-open-head">
+            <div>
+              <h4>
+                {published
+                  ? `${openRows.length} điều kiện đặc thù phụ thuộc hồ sơ ngoài hợp đồng`
+                  : `Có ${openRows.length} điều kiện đặc thù cần luật sư đối chiếu theo đúng trường hợp của bạn`}
+              </h4>
+              <p className="muted small">
+                Các mục này phụ thuộc hồ sơ pháp lý bên ngoài (thông báo đủ điều kiện bán, bảo lãnh
+                ngân hàng…) hoặc tình huống riêng chưa ghi trong hợp đồng — không phải lỗi vi phạm của
+                hợp đồng.
+              </p>
+            </div>
+            {!published && onRequestReview && (
+              <button type="button" className="button primary nowrap" onClick={onRequestReview}>
+                Gửi luật sư thẩm định
+              </button>
+            )}
+          </div>
+          <details
+            className="topic-rest"
+            open={restOpen || shown.length === 0}
+            onToggle={(event) => setRestOpen(event.currentTarget.open)}
+          >
+            <summary>Xem chi tiết {openRows.length} mục chưa có kết luận</summary>
+            {openOrdered.map(topic)}
+          </details>
+        </div>
+      )}
       {rest.length > 0 && (
         <details
           className="topic-rest"

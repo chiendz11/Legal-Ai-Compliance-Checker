@@ -4,7 +4,12 @@ from collections.abc import Mapping
 from datetime import date
 from typing import Any, Protocol
 
-from legal_checker.modules.applicable_law.catalog_policy import MARKERS, read_policy, selection_date
+from legal_checker.modules.applicable_law.catalog_policy import (
+    MARKERS,
+    read_policy,
+    selection_date,
+    used_transition_fact,
+)
 from legal_checker.modules.legal_knowledge.models import KnowledgeSnapshot
 from legal_checker.shared.contracts.common import Context
 from legal_checker.shared.contracts.document_intelligence import ContractProfile, ProfileTimeMarker
@@ -165,6 +170,10 @@ class CatalogTemporalResolver:
         policy_issue = declared_conflict
         policies = []
         basis_day = day
+        verified_transitions = (
+            self.case.assessment_context.verified_transitions if self.case else None
+        )
+        lawyer_transition = None
         try:
             policies = [p for v in candidates if (p := read_policy(v)) is not None]
             if policies and (
@@ -173,14 +182,33 @@ class CatalogTemporalResolver:
             ):
                 policy_issue = "inconsistent versioned legal policy within family"
             elif policies and day is not None:
-                basis_day, selection_issue = selection_date(profile, day, policies)
+                basis_day, selection_issue = selection_date(
+                    profile, day, policies, verified_transitions=verified_transitions
+                )
                 policy_issue = policy_issue or selection_issue
+                lawyer_transition = used_transition_fact(
+                    profile, day, policies, verified_transitions
+                )
         except (ValueError, TypeError):
             policy_issue = "invalid or unsupported versioned legal policy"
 
         version: dict | None = None
         version_status, applicability = "UNKNOWN", "UNKNOWN"
         details: dict[str, str] = {}
+        lawyer_transition_payload: dict[str, Any] | None = None
+        if lawyer_transition is not None:
+            t_name, t_fact = lawyer_transition
+            lawyer_transition_payload = {
+                "fact": t_name,
+                "value": t_fact.value,
+                "basis_note": t_fact.basis_note,
+                "verified_by": t_fact.verified_by,
+                "verified_at": t_fact.verified_at.isoformat(),
+            }
+            details["lawyer_verified_transition"] = (
+                f"{t_name}={t_fact.value} (verified_by={t_fact.verified_by}, "
+                f"verified_at={t_fact.verified_at.isoformat()}): {t_fact.basis_note}"
+            )
         if item.scope_status == "NO_MATCH":
             applicability = "NOT_APPLICABLE"
             details["version"] = "not resolved: scope is NO_MATCH"
@@ -305,6 +333,11 @@ class CatalogTemporalResolver:
                 "version_group": pointer.get("nhom_phien_ban") if pointer else None,
                 "marker_evidence": marker.trich_xuat_id if marker else None,
                 **({"assessment_marker": declared} if declared else {}),
+                **(
+                    {"lawyer_verified_transition": lawyer_transition_payload}
+                    if lawyer_transition_payload
+                    else {}
+                ),
                 "legal_policy_id": policies[0].policy_id if policies else None,
                 "regime_selection_date": basis_day.isoformat() if policies and basis_day else None,
                 "version_basis": (

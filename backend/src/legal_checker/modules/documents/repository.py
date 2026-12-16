@@ -25,7 +25,7 @@ Q10_INTAKE = """
 SELECT ca.ca_id, ca.hop_dong_id, ca.tenant_id, ca.created_by,
        ca.ngay_danh_gia, ca.moc_ap_dung, ca.loai_moc_ap_dung,
        ca.phien_ban_id, ca.rule_version, ca.legal_knowledge_version,
-       ca.review_mode, ca.document_set_complete, ca.declared_facts,
+       ca.review_mode, ca.document_set_complete, ca.declared_facts, ca.verified_transitions,
        t.tep_id, t.object_uri, t.url_nguon, t.mime_type, t.sha256
 FROM runtime.ca_danh_gia ca
 JOIN runtime.hop_dong h ON h.hop_dong_id = ca.hop_dong_id
@@ -110,6 +110,7 @@ def case_from_row(row: dict) -> AssessmentCase:
             "review_mode": row.get("review_mode", "FULL_ASSESSMENT"),
             "document_set_complete": row.get("document_set_complete", False),
             "declared_facts": row.get("declared_facts") or {},
+            "verified_transitions": row.get("verified_transitions") or {},
         },
         deployment=DeploymentPin(
             phien_ban_id=row["phien_ban_id"],

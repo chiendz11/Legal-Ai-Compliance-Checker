@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { apiErrorMessage, type ReportRecord, type ReviewRequestRecord } from "../../shared/api/client";
+import {
+  apiErrorMessage,
+  type ClientIntake,
+  type ContractProfile,
+  type ReportRecord,
+  type ReviewRequestRecord,
+} from "../../shared/api/client";
 import {
   useAcceptReviewRequest,
   useDeclineReviewRequest,
@@ -47,16 +53,40 @@ export function useOfficialReportId(record: ReportRecord, enabled: boolean): str
   return id && id !== report.bao_cao_id ? id : null;
 }
 
+export const INTAKE_DOCS: { id: NonNullable<ClientIntake["giay_to_kem_theo"]>[number]; label: string }[] = [
+  { id: "THONG_BAO_DU_DIEU_KIEN_BAN", label: "Thông báo đủ điều kiện bán của Sở Xây dựng" },
+  { id: "THU_BAO_LANH_NGAN_HANG", label: "Thư bảo lãnh ngân hàng" },
+  { id: "PHIEU_DAT_COC_BIEN_NHAN", label: "Phiếu đặt cọc / biên nhận đã đóng tiền" },
+  { id: "PHU_LUC_HOP_DONG", label: "Phụ lục hoặc văn bản thỏa thuận kèm theo" },
+  { id: "CHUA_CO_GIAY_TO", label: "Chưa có giấy tờ nào đi kèm" },
+];
+
+export const INTAKE_DOC_LABEL: Record<string, string> = Object.fromEntries(
+  INTAKE_DOCS.map((d) => [d.id, d.label]),
+);
+
 /**
  * Client side of the report, one block: where the file stands and the one thing to do next
  * (send to a lawyer, wait, or take the official result with the lawyer's note).
  */
-export function ClientReviewPanel({ record, unread = false }: { record: ReportRecord; unread?: boolean }) {
+export function ClientReviewPanel({
+  record,
+  unread = false,
+  dialogOpen,
+  onDialogOpenChange,
+}: {
+  record: ReportRecord;
+  unread?: boolean;
+  dialogOpen?: boolean;
+  onDialogOpenChange?: (open: boolean) => void;
+}) {
   const report = record.report;
   const caId = report.report_json.case.ca_id;
   const published = report.report_status === "PUBLISHED";
   const { data: request, error, isPending } = useReviewRequest(caId, !mockEnabled);
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = dialogOpen ?? internalOpen;
+  const setOpen = onDialogOpenChange ?? setInternalOpen;
   const startRun = useStartRun();
   const navigate = useNavigate();
   if (mockEnabled) return null;
@@ -182,9 +212,25 @@ export function ClientReviewPanel({ record, unread = false }: { record: ReportRe
           )}
         </>
       )}
-      <SubmitDialog open={open} onClose={() => setOpen(false)} caId={caId} runId={record.run_id} />
+      <SubmitDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        caId={caId}
+        runId={record.run_id}
+        profile={report.report_json.contract_profile}
+      />
     </section>
   );
+}
+
+/** Whether C02 left this fact undecided so the client intake should ask it in plain Vietnamese. */
+export function visibleIntakeQuestions(profileValues: ContractProfile["profile"]) {
+  return {
+    askPurpose: profileValues.muc_dich_giao_dich == null,
+    askSellerType:
+      profileValues.ben_ban_la_chu_dau_tu == null || profileValues.la_nha_xay_moi == null,
+    askAssetStatus: profileValues.tinh_trang_tai_san == null,
+  };
 }
 
 function SubmitDialog({
@@ -192,30 +238,89 @@ function SubmitDialog({
   onClose,
   caId,
   runId,
+  profile,
 }: {
   open: boolean;
   onClose: () => void;
   caId: string;
   runId: string;
+  profile: ContractProfile;
 }) {
   const submit = useSubmitReviewRequest(caId);
+  const pv = profile.profile;
+  const needed = visibleIntakeQuestions(pv);
+  const [purpose, setPurpose] = useState<"" | "TIEU_DUNG_KHONG_THUONG_MAI" | "KINH_DOANH">("");
+  const [sellerKind, setSellerKind] = useState<"" | "CDT_MOI" | "CHUYEN_NHUONG">("");
+  const [assetStatus, setAssetStatus] = useState<"" | "HINH_THANH_TRONG_TUONG_LAI" | "CO_SAN">("");
+  const [signed, setSigned] = useState<"" | "DRAFT" | "SIGNED">("");
+  const [deposited, setDeposited] = useState<"" | "YES" | "NO">("");
+  const [docs, setDocs] = useState<NonNullable<ClientIntake["giay_to_kem_theo"]>>([]);
   const [note, setNote] = useState("");
   const [consent, setConsent] = useState(false);
+
+  const toggleDoc = (id: NonNullable<ClientIntake["giay_to_kem_theo"]>[number]) => {
+    setDocs((prev) => {
+      if (id === "CHUA_CO_GIAY_TO") {
+        return prev.includes(id) ? [] : ["CHUA_CO_GIAY_TO"];
+      }
+      const next = prev.filter((item) => item !== "CHUA_CO_GIAY_TO");
+      return next.includes(id) ? next.filter((item) => item !== id) : [...next, id];
+    });
+  };
+
+  const resetForm = () => {
+    setPurpose("");
+    setSellerKind("");
+    setAssetStatus("");
+    setSigned("");
+    setDeposited("");
+    setDocs([]);
+    setNote("");
+    setConsent(false);
+  };
+
   const close = () => {
     submit.reset();
     onClose();
   };
+
+  const buildIntake = (): ClientIntake => {
+    const intake: ClientIntake = {};
+    if (needed.askPurpose && purpose) intake.muc_dich_giao_dich = purpose;
+    if (needed.askSellerType && sellerKind) {
+      intake.ben_ban_la_chu_dau_tu = sellerKind === "CDT_MOI";
+      intake.la_nha_xay_moi = sellerKind === "CDT_MOI";
+    }
+    if (needed.askAssetStatus && assetStatus) intake.tinh_trang_tai_san = assetStatus;
+    if (signed) intake.da_ky_hop_dong = signed === "SIGNED";
+    if (deposited) intake.da_dat_coc_hoac_dong_tien = deposited === "YES";
+    if (docs.length > 0) intake.giay_to_kem_theo = docs;
+    return intake;
+  };
+
   const send = () =>
     submit.mutate(
-      { run_id: runId, client_note: note.trim(), consent_shared: consent },
+      {
+        run_id: runId,
+        client_note: note.trim(),
+        consent_shared: consent,
+        client_intake: buildIntake(),
+      },
       {
         onSuccess: () => {
-          setNote("");
-          setConsent(false);
+          resetForm();
           onClose();
         },
       },
     );
+
+  const detectedFacts = [
+    pv.muc_dich_giao_dich && `Mục đích: ${profileValue("muc_dich_giao_dich", pv.muc_dich_giao_dich, pv)}`,
+    pv.ben_ban_la_chu_dau_tu != null &&
+      (pv.ben_ban_la_chu_dau_tu ? "Mua từ chủ đầu tư" : "Bên bán không phải chủ đầu tư"),
+    pv.tinh_trang_tai_san && `Tình trạng: ${profileValue("tinh_trang_tai_san", pv.tinh_trang_tai_san, pv)}`,
+  ].filter(Boolean);
+
   return (
     <Dialog
       open={open}
@@ -237,10 +342,93 @@ function SubmitDialog({
         </>
       }
     >
+      <p className="small muted">
+        Trả lời nhanh vài câu dưới đây (mất ~15 giây) để luật sư đối chiếu đúng quy định cho trường hợp của bạn.
+      </p>
+      {detectedFacts.length > 0 && (
+        <p className="intake-detected">
+          <b>AI đã đọc sẵn trong hợp đồng:</b> {detectedFacts.join(" · ")}
+        </p>
+      )}
+
+      <div className="intake-group">
+        {needed.askPurpose && (
+          <label className="field">
+            <span>1. Bạn mua căn hộ này để ở hay đầu tư / kinh doanh?</span>
+            <select value={purpose} onChange={(e) => setPurpose(e.target.value as typeof purpose)}>
+              <option value="">Chưa rõ / bỏ qua</option>
+              <option value="TIEU_DUNG_KHONG_THUONG_MAI">Mua để ở (tiêu dùng cá nhân)</option>
+              <option value="KINH_DOANH">Mua để đầu tư / kinh doanh</option>
+            </select>
+          </label>
+        )}
+
+        {needed.askSellerType && (
+          <label className="field">
+            <span>Bạn mua trực tiếp từ Chủ đầu tư dự án xây mới hay mua chuyển nhượng lại?</span>
+            <select
+              value={sellerKind}
+              onChange={(e) => setSellerKind(e.target.value as typeof sellerKind)}
+            >
+              <option value="">Chưa rõ / bỏ qua</option>
+              <option value="CDT_MOI">Mua trực tiếp từ Chủ đầu tư (nhà xây mới)</option>
+              <option value="CHUYEN_NHUONG">Mua chuyển nhượng lại từ cá nhân / bên khác</option>
+            </select>
+          </label>
+        )}
+
+        {needed.askAssetStatus && (
+          <label className="field">
+            <span>Căn hộ hiện đã xây xong bàn giao ngay hay đang xây (hình thành trong tương lai)?</span>
+            <select
+              value={assetStatus}
+              onChange={(e) => setAssetStatus(e.target.value as typeof assetStatus)}
+            >
+              <option value="">Chưa rõ / bỏ qua</option>
+              <option value="HINH_THANH_TRONG_TUONG_LAI">Đang xây (hình thành trong tương lai)</option>
+              <option value="CO_SAN">Đã xây xong / có sẵn</option>
+            </select>
+          </label>
+        )}
+
+        <div className="field-row">
+          <label className="field">
+            <span>Hợp đồng này bạn sắp ký hay đã ký rồi?</span>
+            <select value={signed} onChange={(e) => setSigned(e.target.value as typeof signed)}>
+              <option value="">Chưa chọn</option>
+              <option value="DRAFT">Dự thảo — sắp ký</option>
+              <option value="SIGNED">Đã ký kết</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Bạn đã đặt cọc / đóng tiền chưa?</span>
+            <select value={deposited} onChange={(e) => setDeposited(e.target.value as typeof deposited)}>
+              <option value="">Chưa chọn</option>
+              <option value="NO">Chưa đóng tiền</option>
+              <option value="YES">Đã đặt cọc / đóng tiền</option>
+            </select>
+          </label>
+        </div>
+
+        <fieldset className="intake-docs">
+          <legend>Chủ đầu tư đã gửi kèm giấy tờ pháp lý nào chưa?</legend>
+          {INTAKE_DOCS.map((doc) => (
+            <label key={doc.id} className="check">
+              <input
+                type="checkbox"
+                checked={docs.includes(doc.id)}
+                onChange={() => toggleDoc(doc.id)}
+              />
+              <span>{doc.label}</span>
+            </label>
+          ))}
+        </fieldset>
+      </div>
+
       <label className="field">
-        <span>Bạn muốn luật sư lưu ý điều gì? (tùy chọn)</span>
+        <span>Bạn muốn luật sư lưu ý thêm điều gì? (tùy chọn)</span>
         <textarea
-          rows={4}
+          rows={3}
           maxLength={2000}
           value={note}
           placeholder="Ví dụ: Tôi lo điều khoản phạt chậm bàn giao và tiến độ thanh toán."

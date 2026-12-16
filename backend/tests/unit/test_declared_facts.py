@@ -76,3 +76,20 @@ def test_cases_without_a_declaration_keep_their_stored_form():
     assert AssessmentTiming.model_validate(old).model_dump(mode="json") == old
     with pytest.raises(ValidationError):
         DeclaredFacts(ben_ban_la_chu_dau_tu="CO")
+
+
+def test_extended_declared_facts_and_strict_booleans():
+    extended = DeclaredFacts(
+        muc_dich_giao_dich=CONSUMER,
+        ben_ban_la_chu_dau_tu=True,
+        la_nha_xay_moi=True,
+        tinh_trang_tai_san="HINH_THANH_TRONG_TUONG_LAI",
+        la_nha_o_xa_hoi=False,
+    )
+    assert extended.la_nha_xay_moi is True
+    assert extended.tinh_trang_tai_san == "HINH_THANH_TRONG_TUONG_LAI"
+    assert extended.la_nha_o_xa_hoi is False
+    with pytest.raises(ValidationError):
+        DeclaredFacts(la_nha_xay_moi="CO")
+    with pytest.raises(ValidationError):
+        DeclaredFacts(la_nha_o_xa_hoi=1)

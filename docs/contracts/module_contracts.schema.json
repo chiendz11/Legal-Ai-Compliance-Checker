@@ -252,6 +252,13 @@
         },
         "declared_facts": {
           "$ref": "#/$defs/DeclaredFacts"
+        },
+        "verified_transitions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/VerifiedTransitionFact"
+          },
+          "title": "Verified Transitions",
+          "type": "object"
         }
       },
       "required": [
@@ -1030,6 +1037,46 @@
           ],
           "default": null,
           "title": "Ben Ban La Chu Dau Tu"
+        },
+        "la_nha_xay_moi": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "La Nha Xay Moi"
+        },
+        "tinh_trang_tai_san": {
+          "anyOf": [
+            {
+              "enum": [
+                "CO_SAN",
+                "HINH_THANH_TRONG_TUONG_LAI"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tinh Trang Tai San"
+        },
+        "la_nha_o_xa_hoi": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "La Nha O Xa Hoi"
         }
       },
       "title": "DeclaredFacts",
@@ -3182,6 +3229,41 @@
         "scope"
       ],
       "title": "TemporalInput",
+      "type": "object"
+    },
+    "VerifiedTransitionFact": {
+      "additionalProperties": false,
+      "description": "Lawyer-verified regime-transition fact (e.g. Article 83(5)); never raw contract text.",
+      "properties": {
+        "value": {
+          "title": "Value",
+          "type": "boolean"
+        },
+        "basis_note": {
+          "maxLength": 1000,
+          "minLength": 3,
+          "title": "Basis Note",
+          "type": "string"
+        },
+        "verified_by": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Verified By",
+          "type": "string"
+        },
+        "verified_at": {
+          "format": "date-time",
+          "title": "Verified At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "basis_note",
+        "verified_by",
+        "verified_at"
+      ],
+      "title": "VerifiedTransitionFact",
       "type": "object"
     }
   },

@@ -99,6 +99,10 @@ export type NotificationRecord = Schemas["Output_NotificationRecord"];
 export type NotificationList = Schemas["Output_NotificationList"];
 export type BulkConfirmRequest = Schemas["Input_BulkConfirmRequest"];
 export type BulkConfirmResult = Schemas["Output_BulkConfirmResult"];
+export type ClientIntake = Schemas["ClientIntake"];
+export type VerifiedTransitionFact = Schemas["VerifiedTransitionFact"];
+export type CaseTriageRequest = Schemas["Input_CaseTriageRequest"];
+export type CaseTriageResponse = Schemas["Output_CaseTriageResponse"];
 export type Page<T> = { items: T[]; page: number; page_size: number; total: number };
 
 export class ApiError extends Error {
