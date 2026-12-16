@@ -552,6 +552,25 @@ def _build_false_violation_claim(
     )
 
 
+def _pick_decisive_text(payload: dict[str, Any]) -> str | None:
+    """Pick the shortest verbatim violating quote text, preferring non-form sentences."""
+    texts = [
+        str(ev.get("trich_dan") or "").strip()
+        for ev in (payload.get("quotes") or {}).values()
+        if isinstance(ev, dict) and str(ev.get("trich_dan") or "").strip()
+    ]
+    if not texts:
+        return None
+    form_sentences = [
+        str(item.get("sentence") or "").strip()
+        for item in (payload.get("state_form_sentences") or [])
+        if isinstance(item, dict) and str(item.get("sentence") or "").strip()
+    ]
+    non_form = [t for t in texts if not any(t in s or s in t for s in form_sentences)]
+    pool = non_form or texts
+    return min(pool, key=len)
+
+
 @dataclass
 class CaseOracleRecorder:
     """Capture production Multi-Task C07 prompts while returning valid Gold-backed responses."""
@@ -678,6 +697,8 @@ class CaseOracleRecorder:
         adv_target = {
             "explanation": expl,
             "supporting_quote_ids": [],
+            "decisive_text": None,
+            "faulty_filled_value": None,
             "verdict": verdict,
         }
         SupportCheck.model_validate(adv_target)
@@ -782,6 +803,8 @@ class CaseOracleRecorder:
                     )
                 ),
                 "supporting_quote_ids": quote_ids if is_violated else [],
+                "decisive_text": _pick_decisive_text(payload) if is_violated else None,
+                "faulty_filled_value": None,
                 "verdict": "SUPPORTED" if is_violated else "UNSUPPORTED",
             }
             SupportCheck.model_validate(stub)
