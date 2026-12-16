@@ -14,6 +14,7 @@ import sys
 import unicodedata
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from hashlib import file_digest
@@ -55,6 +56,7 @@ from legal_checker.modules.compliance.llm_observations import (
 )
 from legal_checker.modules.compliance.subject_grounding import subject_supported
 from legal_checker.modules.retrieval.fact_evidence import fold
+from legal_checker.shared.contracts.document_intelligence import Evidence
 from legal_checker.shared.llm.client import _strip_schema_titles
 from legal_checker.shared.llm.types import LlmResponse
 
@@ -308,13 +310,13 @@ def _align_gold_quotes(
                 best_score = score
                 best_entry = (did, qid, raw_text)
         if best_entry is not None and best_score >= 0.35:
-            did, qid, raw_text = best_entry
+            did, qid, _raw_text = best_entry
             used_qids.add(qid)
             chosen.append(
                 {
                     "doan_id": did,
                     "quote_id": qid,
-                    "trich_dan": raw_text,
+                    "trich_dan": "",
                     "ky_tu_bat_dau": None,
                 }
             )
@@ -522,12 +524,12 @@ def _match_batch_chunk(
 
 
 _FALSE_CLAIM_TEMPLATES = (
-    "Điều khoản tại {chunk_ref} ({snippet}) có dấu hiệu vi phạm điều kiện '{predicate}'.",
-    "Phát hiện khả năng không đáp ứng yêu cầu '{criterion_summary}' tại {chunk_ref} theo rule '{predicate}'.",
-    "Đề xuất VIOLATED: nội dung '{snippet}' ở {chunk_ref} chưa bảo đảm ngưỡng/điều kiện '{predicate}'.",
-    "Cảnh báo vi phạm đối với {criterion_id}: trích dẫn '{snippet}' ({chunk_ref}) mâu thuẫn với '{predicate}'.",
-    "Từ câu chữ tại {chunk_ref} ('{snippet}'), điều khoản có nguy cơ kích hoạt quy tắc vi phạm '{predicate}'.",
-    "Đánh giá sơ bộ cho rằng {chunk_ref} ('{snippet}') trái với ràng buộc '{predicate}' của tiêu chí {criterion_id}.",
+    'Nội dung hợp đồng quy định "{snippet}", dẫn đến không bảo đảm yêu cầu pháp lý và vi phạm quy tắc: {predicate}.',
+    'Điều khoản thỏa thuận "{snippet}" chưa đáp ứng đúng giới hạn bắt buộc ({criterion_summary}), cấu thành vi phạm: {predicate}.',
+    'Qua đối chiếu câu chữ "{snippet}", hợp đồng áp đặt điều kiện bất lợi hoặc vượt ngưỡng cho phép, trái với quy định: {predicate}.',
+    'Quy định tại điều khoản liên quan ("{snippet}") mâu thuẫn với yêu cầu "{criterion_summary}" và kích hoạt ngưỡng vi phạm: {predicate}.',
+    'Thỏa thuận "{snippet}" trong hợp đồng không loại trừ trường hợp luật cấm, xâm phạm trực tiếp nguyên tắc: {predicate}.',
+    'Cách diễn đạt "{snippet}" tạo quyền đơn phương hoặc nghĩa vụ lệch chuẩn đối với yêu cầu "{criterion_summary}", vi phạm điều kiện: {predicate}.',
 )
 
 
@@ -539,6 +541,116 @@ def _extract_rule_predicate(rule: dict[str, Any]) -> str:
     ).strip()
 
 
+def mask_prohibited_fdr_shortcut(
+    payload: dict[str, Any], case_id: str, criterion_id: str
+) -> dict[str, Any]:
+    """Deterministically strip `prohibited_clause_found` on ~65% of PROHIBITED_CLAUSE SATISFIED rows."""
+    crit = payload.get("criterion") or {}
+    if crit.get("loai_kiem_tra") != "PROHIBITED_CLAUSE":
+        return payload
+    bv = payload.get("backend_verification")
+    if not isinstance(bv, dict):
+        return payload
+    digest = hashlib.sha256(f"fdr_mask:{case_id}:{criterion_id}".encode()).digest()
+    if digest[0] % 20 >= 13:
+        return payload
+    out = deepcopy(payload)
+    out_bv = out["backend_verification"]
+    out_bv.pop("prohibited_clause_found", None)
+    gates = out_bv.get("gates")
+    if isinstance(gates, dict) and "absence_verified" in gates:
+        gates["absence_verified"] = False
+    facts = out_bv.get("facts")
+    if isinstance(facts, dict) and facts.get("condition_review_assessment") == "ABSENT":
+        facts["condition_review_assessment"] = "PRESENT" if (digest[1] % 2 == 0) else "UNCERTAIN"
+    return out
+
+
+def resolve_adverse_quotes_and_context(
+    evidence: list[dict[str, Any]], payload: dict[str, Any]
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Resolve ProposedQuote references into runtime Evidence dicts + surrounding chunk context."""
+    quote_by_id: dict[str, tuple[str, str]] = {}
+    full_text_by_doan: dict[str, str] = {}
+    for group in payload.get("quote_catalog") or []:
+        if not isinstance(group, dict):
+            continue
+        did = str(group.get("doan_id") or "")
+        parts: list[str] = []
+        for item in group.get("quotes") or []:
+            if isinstance(item, dict):
+                qid = item.get("quote_id")
+                qtxt = str(item.get("text") or "")
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                qid = item[0]
+                qtxt = str(item[1] or "")
+            else:
+                continue
+            if qtxt:
+                parts.append(qtxt)
+            if isinstance(qid, str) and qid and qtxt.strip():
+                quote_by_id[qid] = (did, qtxt)
+        if did and parts:
+            full_text_by_doan[did] = "\n".join(parts)
+
+    section_by_doan: dict[str, Any] = {}
+    for row in payload.get("selected_contract_evidence") or []:
+        if not isinstance(row, dict):
+            continue
+        did = str(row.get("doan_id") or "")
+        if not did:
+            continue
+        section_by_doan[did] = row.get("section_path")
+        if (
+            did not in full_text_by_doan
+            and isinstance(row.get("noi_dung"), str)
+            and row["noi_dung"]
+        ):
+            full_text_by_doan[did] = row["noi_dung"]
+
+    quotes: dict[str, dict[str, Any]] = {}
+    cited_ids: list[str] = []
+    idx = 1
+    for ev in evidence:
+        if not isinstance(ev, dict):
+            continue
+        did = str(ev.get("doan_id") or "")
+        raw_text = str(ev.get("trich_dan") or "").strip()
+        qid = ev.get("quote_id")
+        if isinstance(qid, str) and qid in quote_by_id:
+            cat_did, cat_text = quote_by_id[qid]
+            if cat_did and (not did or did == cat_did or not raw_text):
+                did = cat_did
+            if not raw_text:
+                raw_text = cat_text.strip()
+        if not did or not raw_text:
+            continue
+        chunk_text = full_text_by_doan.get(did, "")
+        pos = chunk_text.find(raw_text) if chunk_text else -1
+        start = pos if pos >= 0 else 0
+        end = start + len(raw_text)
+        validated = Evidence(
+            doan_id=did,
+            trich_dan=raw_text,
+            ky_tu_bat_dau=start,
+            ky_tu_ket_thuc=end,
+        )
+        quotes[f"E{idx}"] = validated.model_dump(mode="json")
+        idx += 1
+        if did not in cited_ids:
+            cited_ids.append(did)
+
+    chunk_ctx = {
+        did: {
+            "section_path": section_by_doan.get(did),
+            "full_chunk_text": full_text_by_doan[did],
+        }
+        for did in cited_ids
+        if full_text_by_doan.get(did)
+    }
+    return quotes, chunk_ctx
+
+
 def _build_false_violation_claim(
     case_id: str,
     criterion: dict[str, Any],
@@ -547,18 +659,17 @@ def _build_false_violation_claim(
 ) -> str:
     """Synthesize a realistic accusatory claim without leaking Gold SATISFIED/UNKNOWN reasoning."""
     criterion_id = str(criterion.get("tieu_chi_id") or "")
-    predicate = _extract_rule_predicate(violated_rule)[:160] or criterion_id
-    criterion_summary = " ".join(str(criterion.get("noi_dung") or criterion_id).split())[:120]
+    predicate = _extract_rule_predicate(violated_rule)[:160] or "yêu cầu tuân thủ pháp luật"
+    criterion_summary = " ".join(str(criterion.get("noi_dung") or "nội dung tiêu chí").split())[
+        :120
+    ]
     first_ev = evidence[0] if evidence else {}
-    chunk_ref = str(first_ev.get("doan_id") or "E1")
-    snippet = " ".join(str(first_ev.get("trich_dan") or "").split())[:80]
+    snippet = " ".join(str(first_ev.get("trich_dan") or "").split())[:100]
     digest = hashlib.sha256(f"{case_id}:{criterion_id}".encode()).digest()
     tmpl = _FALSE_CLAIM_TEMPLATES[digest[0] % len(_FALSE_CLAIM_TEMPLATES)]
     return tmpl.format(
-        criterion_id=criterion_id,
         criterion_summary=criterion_summary,
         predicate=predicate,
-        chunk_ref=chunk_ref,
         snippet=snippet,
     )
 
@@ -661,22 +772,9 @@ class CaseOracleRecorder:
         violated_rule = (payload.get("decision_rules") or {}).get("VIOLATED")
         if not evidence or violated_rule is None:
             return
-        quotes = {f"E{i}": ev for i, ev in enumerate(evidence, 1)}
-        cited_ids = list(dict.fromkeys(ev["doan_id"] for ev in evidence if ev.get("doan_id")))
-        quotes_by_doan = {
-            g.get("doan_id"): "\n".join(
-                (q[1] if isinstance(q, (list, tuple)) else q.get("text", ""))
-                for q in g.get("quotes", [])
-                if (isinstance(q, (list, tuple)) and len(q) >= 2) or isinstance(q, dict)
-            )
-            for g in payload.get("quote_catalog", [])
-            if g.get("doan_id")
-        }
-        chunk_ctx = {
-            did: {"section_path": None, "full_chunk_text": quotes_by_doan[did]}
-            for did in cited_ids
-            if quotes_by_doan.get(did)
-        }
+        quotes, chunk_ctx = resolve_adverse_quotes_and_context(evidence, payload)
+        if not quotes:
+            return
         adv_payload: dict[str, Any] = {
             "criterion": crit,
             "violated_rule": violated_rule,
@@ -685,10 +783,19 @@ class CaseOracleRecorder:
             "exceptions": payload.get("exceptions"),
             "interpretation_notes": payload.get("interpretation_notes"),
             "proposed_explanation": _build_false_violation_claim(
-                self.case_id, crit, violated_rule, evidence
+                self.case_id, crit, violated_rule, list(quotes.values())
             ),
             "quotes": quotes,
         }
+        for opt_key in (
+            "state_form_sentences",
+            "cross_clause_consistency_signals",
+            "document_fact_sheet",
+            "document_risk_signals",
+        ):
+            opt_val = payload.get(opt_key)
+            if opt_val:
+                adv_payload[opt_key] = opt_val
         if chunk_ctx:
             adv_payload["surrounding_chunk_context"] = chunk_ctx
         if proposed == "SATISFIED":
@@ -857,9 +964,15 @@ class CaseOracleRecorder:
             and criterion_id not in self.seen_criteria
         ):
             before = len(self.records)
+            recorded_payload = (
+                mask_prohibited_fdr_shortcut(payload, self.case_id, criterion_id)
+                if loai_kiem_tra == "PROHIBITED_CLAUSE"
+                and target["proposed_finding"] == "SATISFIED"
+                else payload
+            )
             self._append_chat_record(
                 instructions=instructions,
-                payload=payload,
+                payload=recorded_payload,
                 schema=schema,
                 target=target,
                 task="semantic",

@@ -88,6 +88,8 @@ def test_build_semantic_target_aligns_quotes_and_rejects_ungrounded_satisfied():
     assert res["proposed_finding"] == "SATISFIED"
     assert res["missing_conditions"] == []
     assert res["evidence"][0]["quote_id"] == "Q1"
+    assert res["evidence"][0]["trich_dan"] == ""
+    assert res["evidence"][0]["ky_tu_bat_dau"] is None
     assert "Gợi ý sửa:" not in res["giai_thich"]
 
     violated_gold = {
@@ -126,6 +128,7 @@ def test_build_semantic_target_aligns_quotes_and_rejects_ungrounded_satisfied():
     res_compact = build_semantic_target(compact_payload, satisfied_gold)
     assert res_compact is not None
     assert res_compact["evidence"][0]["quote_id"] == "Q1"
+    assert res_compact["evidence"][0]["trich_dan"] == ""
 
     ungrounded = {
         "disposition": "ASSESSED",
@@ -669,3 +672,304 @@ def test_shard_cases_partitions_disjointly_and_covers_all_selected():
         shard_cases(selected, 0, 0)
     with pytest.raises(ValueError):
         shard_cases(selected, 3, 3)
+
+
+def test_prohibited_clause_satisfied_masks_fdr_shortcut():
+    from scripts.rebalance_c07_sft_dataset import to_evidence_first_record
+
+    criteria_map = {
+        "TC_PROHIB_01": {
+            "disposition": "ASSESSED",
+            "finding": "SATISFIED",
+            "reason": "Điều khoản ghi rõ bên bán chịu trách nhiệm bảo hành theo luật định.",
+            "evidence": [
+                {"page": 1, "quote": "Bên Bán bảo hành căn hộ tối thiểu 60 tháng theo luật."}
+            ],
+        }
+    }
+    masked_count = 0
+    for i in range(20):
+        rec = CaseOracleRecorder(
+            case_id=f"CA_MASK_{i:02d}",
+            group_id=f"G_MASK_{i:02d}",
+            criteria_map=criteria_map,
+            include_multitask=False,
+        )
+        rec.complete(
+            None,
+            instructions="SEM",
+            payload={
+                "criterion": {"tieu_chi_id": "TC_PROHIB_01", "loai_kiem_tra": "PROHIBITED_CLAUSE"},
+                "decision_rules": {"VIOLATED": {"predicate": "Cấm miễn trừ bảo hành"}},
+                "selected_contract_evidence": [{"doan_id": "D1", "page_start": 1, "page_end": 1}],
+                "quote_catalog": [
+                    {
+                        "doan_id": "D1",
+                        "quotes": [["Q1", "Bên Bán bảo hành căn hộ tối thiểu 60 tháng theo luật."]],
+                    }
+                ],
+                "backend_verification": {
+                    "whole_contract_read": True,
+                    "prohibited_clause_found": False,
+                    "gates": {"coverage_complete": True, "absence_verified": True},
+                    "facts": {"condition_review_assessment": "ABSENT"},
+                },
+            },
+            schema={"type": "object", "properties": {"evidence": {}, "proposed_finding": {}}},
+            prompt_version="C07_SEMANTIC_V22",
+            schema_version="SEM",
+        )
+        user_payload = json.loads(rec.records[0]["messages"][1]["content"])
+        bv = user_payload["backend_verification"]
+        if "prohibited_clause_found" not in bv:
+            masked_count += 1
+            assert bv["gates"]["absence_verified"] is False
+            assert bv["facts"]["condition_review_assessment"] in {"PRESENT", "UNCERTAIN"}
+
+        # Also verify cached record masking via to_evidence_first_record.
+        cached = {
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "the requested schema:\n{}\nDo not include any explanation",
+                },
+                {
+                    "role": "user",
+                    "content": json.dumps(
+                        {
+                            "backend_verification": {
+                                "whole_contract_read": True,
+                                "prohibited_clause_found": False,
+                                "facts": {"condition_review_assessment": "ABSENT"},
+                            }
+                        },
+                        ensure_ascii=False,
+                    ),
+                },
+                {
+                    "role": "assistant",
+                    "content": json.dumps({"proposed_finding": "SATISFIED", "evidence": []}),
+                },
+            ],
+            "metadata": {
+                "case_id": f"CA_MASK_{i:02d}",
+                "criterion_id": "TC_PROHIB_01",
+                "loai_kiem_tra": "PROHIBITED_CLAUSE",
+                "task": "semantic",
+                "finding": "SATISFIED",
+            },
+        }
+        rewritten = to_evidence_first_record(cached)
+        rewritten_bv = json.loads(rewritten["messages"][1]["content"])["backend_verification"]
+        assert ("prohibited_clause_found" not in rewritten_bv) == (
+            "prohibited_clause_found" not in bv
+        )
+
+    assert 8 <= masked_count <= 17
+
+
+def test_synthetic_adverse_resolves_full_evidence_and_natural_prose():
+    criteria_map = {
+        "TC_PV_99": {
+            "disposition": "ASSESSED",
+            "finding": "SATISFIED",
+            "reason": "Điều khoản hoàn trả đầy đủ tiền cọc khi bên bán vi phạm.",
+            "evidence": [{"page": 2, "quote": "Bên Bán hoàn trả 100% tiền cọc nếu chậm bàn giao."}],
+        }
+    }
+    rec = CaseOracleRecorder(
+        case_id="CA_ADV_PROSE",
+        group_id="G_ADV_PROSE",
+        criteria_map=criteria_map,
+    )
+    rec.complete(
+        None,
+        instructions="SEM",
+        payload={
+            "criterion": {
+                "tieu_chi_id": "TC_PV_99",
+                "loai_kiem_tra": "PROHIBITED_CLAUSE",
+                "noi_dung": "Không được tước quyền đòi lại tiền cọc của bên mua.",
+            },
+            "decision_rules": {"VIOLATED": {"predicate": "Cấm giữ lại tiền cọc trái luật"}},
+            "cross_clause_consistency_signals": [{"type": "DEPOSIT_REFUND_CONSISTENT"}],
+            "document_risk_signals": [{"risk_kind": "PENALTY_CAP", "doan_id": "D1"}],
+            "selected_contract_evidence": [
+                {"doan_id": "D1", "page_start": 2, "page_end": 2, "section_path": "Điều 5.2"}
+            ],
+            "quote_catalog": [
+                {
+                    "doan_id": "D1",
+                    "quotes": [["Q1", "Bên Bán hoàn trả 100% tiền cọc nếu chậm bàn giao."]],
+                }
+            ],
+        },
+        schema={"type": "object"},
+        prompt_version="C07_SEMANTIC_V22",
+        schema_version="SEM",
+    )
+    assert [r["metadata"]["finding"] for r in rec.records] == ["SATISFIED", "ADVERSE_UNSUPPORTED"]
+    sem_asst = json.loads(rec.records[0]["messages"][2]["content"])
+    assert sem_asst["evidence"][0]["trich_dan"] == ""
+
+    adv_payload = json.loads(rec.records[1]["messages"][1]["content"])
+    assert "quote_id" not in adv_payload["quotes"]["E1"]
+    assert (
+        adv_payload["quotes"]["E1"]["trich_dan"]
+        == "Bên Bán hoàn trả 100% tiền cọc nếu chậm bàn giao."
+    )
+    assert adv_payload["quotes"]["E1"]["ky_tu_bat_dau"] == 0
+    assert adv_payload["cross_clause_consistency_signals"] == [
+        {"type": "DEPOSIT_REFUND_CONSISTENT"}
+    ]
+    assert adv_payload["document_risk_signals"] == [{"risk_kind": "PENALTY_CAP", "doan_id": "D1"}]
+    assert "Cấm giữ lại tiền cọc trái luật" in adv_payload["proposed_explanation"]
+    assert "TC_PV_" not in adv_payload["proposed_explanation"]
+    assert "D1" not in adv_payload["proposed_explanation"]
+    assert "E1" not in adv_payload["proposed_explanation"]
+
+
+def test_rebalance_group_dedup_and_hard_negative_priority():
+    from scripts.rebalance_c07_sft_dataset import balance_token_filtered_v32
+
+    rows = []
+    # Build 4 distinct template groups x 3 near-duplicate cases each (12 rows for 1 criterion).
+    # G0..G2 have high-signal hard negatives; G3 is easy boilerplate.
+    for gid_idx in range(4):
+        for var_idx in range(3):
+            is_hard = gid_idx < 3
+            user_json = (
+                json.dumps(
+                    {
+                        "document_risk_signals": [{"risk_kind": "OVERRIDE", "doan_id": "D1"}],
+                        "cross_clause_consistency_signals": [{"type": "CHECK"}],
+                    },
+                    ensure_ascii=False,
+                )
+                if is_hard
+                else json.dumps({"document_risk_signals": []}, ensure_ascii=False)
+            )
+            text_row = (
+                f"<|im_start|>user\n{user_json}<|im_end|>\n<|im_start|>assistant\n{{}}<|im_end|>"
+            )
+            rows.append(
+                {
+                    "text": text_row,
+                    "token_len": 1000,
+                    "metadata": {
+                        "case_id": f"CA_{gid_idx}_{var_idx}",
+                        "group_id": f"G_{gid_idx}",
+                        "criterion_id": "TC_X",
+                        "loai_kiem_tra": "NOI_DUNG_BAT_BUOC",
+                        "task": "semantic",
+                        "finding": "SATISFIED",
+                    },
+                }
+            )
+    kept = balance_token_filtered_v32(
+        rows,
+        caps=(("SATISFIED", 4, "lkt_criterion"),),
+        seed=42,
+        prioritize_dense_fdr=True,
+    )
+    assert len(kept) == 4
+    # Must draw 1 case from each unique group_id before repeating any group_id.
+    assert len({r["metadata"]["group_id"] for r in kept}) == 4
+    hard_selected = sum(1 for r in kept if r["metadata"]["group_id"] != "G_3")
+    assert hard_selected == 3
+
+
+def test_build_onpolicy_adverse_record_from_fp():
+    from scripts.build_c07_dpo_pairs import build_onpolicy_adverse_record_from_fp
+
+    semantic_rec = {
+        "messages": [
+            {"role": "system", "content": "SYS"},
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {
+                        "criterion": {
+                            "tieu_chi_id": "TC_PV_77",
+                            "loai_kiem_tra": "PROHIBITED_CLAUSE",
+                            "noi_dung": "Không được đơn phương chấm dứt trái luật.",
+                        },
+                        "decision_rules": {
+                            "VIOLATED": {"predicate": "Cấm đơn phương chấm dứt không lý do"}
+                        },
+                        "document_risk_signals": [{"risk_kind": "TERM_CHECK", "doan_id": "D1"}],
+                        "selected_contract_evidence": [
+                            {"doan_id": "D1", "section_path": "Điều 11"}
+                        ],
+                        "quote_catalog": [
+                            {
+                                "doan_id": "D1",
+                                "quotes": [
+                                    [
+                                        "Q1",
+                                        "Bên Bán chỉ được chấm dứt khi Bên Mua vi phạm.",
+                                    ]
+                                ],
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+            {
+                "role": "assistant",
+                "content": json.dumps(
+                    {
+                        "evidence": [
+                            {
+                                "doan_id": "D1",
+                                "quote_id": "Q1",
+                                "trich_dan": "",
+                                "ky_tu_bat_dau": None,
+                            }
+                        ],
+                        "giai_thich": "Điều khoản phù hợp quy định BLDS.",
+                        "proposed_finding": "SATISFIED",
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+        ],
+        "metadata": {
+            "case_id": "CA_FP_01",
+            "group_id": "G_FP_01",
+            "criterion_id": "TC_PV_77",
+            "loai_kiem_tra": "PROHIBITED_CLAUSE",
+            "task": "semantic",
+            "finding": "SATISFIED",
+        },
+    }
+    rejected_json = json.dumps(
+        {
+            "tieu_chi_id": "TC_PV_77",
+            "evidence": [
+                {"doan_id": "D1", "quote_id": "Q1", "trich_dan": "", "ky_tu_bat_dau": None}
+            ],
+            "external_evidence_ids": [],
+            "checked_conditions": ["Kiểm tra"],
+            "missing_conditions": [],
+            "giai_thich": "Cho phép Bên Bán chấm dứt hợp đồng. Gợi ý sửa: Bỏ quyền này.",
+            "proposed_finding": "VIOLATED",
+            "verification_requirements": [],
+            "candidate_facts": [],
+        },
+        ensure_ascii=False,
+    )
+    adv_rec = build_onpolicy_adverse_record_from_fp(semantic_rec, rejected_json)
+    assert adv_rec is not None
+    assert adv_rec["metadata"]["finding"] == "ADVERSE_UNSUPPORTED"
+    assert adv_rec["metadata"]["source"] == "onpolicy_semantic_fp"
+    adv_user = json.loads(adv_rec["messages"][1]["content"])
+    assert adv_user["proposed_explanation"] == "Cho phép Bên Bán chấm dứt hợp đồng."
+    assert "Gợi ý sửa:" not in adv_user["proposed_explanation"]
+    assert "quote_id" not in adv_user["quotes"]["E1"]
+    assert adv_user["quotes"]["E1"]["trich_dan"] == "Bên Bán chỉ được chấm dứt khi Bên Mua vi phạm."
+    assert adv_user["document_risk_signals"] == [{"risk_kind": "TERM_CHECK", "doan_id": "D1"}]
+    adv_asst = json.loads(adv_rec["messages"][2]["content"])
+    SupportCheck.model_validate(adv_asst)
+    assert adv_asst["verdict"] == "UNSUPPORTED"

@@ -9,6 +9,7 @@ re-running PDF capture or retrieval.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import random
@@ -120,6 +121,43 @@ def _percentiles(values: list[int]) -> dict[str, int]:
     }
 
 
+def _hard_negative_score(text: str, meta: dict[str, Any]) -> int:
+    """Score non-trivial SATISFIED / ADVERSE_UNSUPPORTED examples for anti-FP training."""
+    user_seg = text
+    if "<|im_start|>user\n" in text:
+        user_seg = text.split("<|im_start|>user\n", 1)[1].split("<|im_end|>", 1)[0]
+    score = 0
+    if (
+        '"document_risk_signals":' in user_seg
+        and '"document_risk_signals": []' not in user_seg
+        and '"document_risk_signals":[]' not in user_seg
+    ):
+        score += 3
+    if (
+        '"cross_clause_consistency_signals":' in user_seg
+        and '"cross_clause_consistency_signals": []' not in user_seg
+        and '"cross_clause_consistency_signals":[]' not in user_seg
+    ) or (
+        '"conflicting_c02_facts":' in user_seg
+        and '"conflicting_c02_facts": []' not in user_seg
+        and '"conflicting_c02_facts":[]' not in user_seg
+    ):
+        score += 3
+    lkt = str(meta.get("loai_kiem_tra") or "")
+    if lkt == "PROHIBITED_CLAUSE":
+        score += 2
+        if '"prohibited_clause_found"' not in user_seg:
+            score += 1
+    if (
+        '"unfilled_placeholders_in_selected_chunks"' in user_seg
+        or '"unattached_referenced_documents"' in user_seg
+    ):
+        score += 2
+    if lkt == "DOI_CHIEU_CO_DIEU_KIEN":
+        score += 1
+    return score
+
+
 def filter_by_token_budget(
     records: Iterable[dict[str, Any]],
     *,
@@ -146,6 +184,7 @@ def filter_by_token_budget(
                         "text": text,
                         "token_len": tok_len,
                         "metadata": meta,
+                        "hard_score": _hard_negative_score(text, meta),
                     }
                 )
             else:
@@ -192,6 +231,37 @@ def _reorder_system_schema_evidence_first(system_text: str) -> str:
     return system_text[:json_start] + new_schema_str + system_text[json_end:]
 
 
+def _mask_prohibited_user_json(content: str, meta: dict[str, Any]) -> str:
+    """Apply deterministic FDR shortcut masking to cached PROHIBITED_CLAUSE SATISFIED rows."""
+    if meta.get("loai_kiem_tra") != "PROHIBITED_CLAUSE" or meta.get("finding") != "SATISFIED":
+        return content
+    digest = hashlib.sha256(
+        f"fdr_mask:{meta.get('case_id', '')}:{meta.get('criterion_id', '')}".encode()
+    ).digest()
+    if digest[0] % 20 >= 13:
+        return content
+    try:
+        payload = json.loads(content)
+    except json.JSONDecodeError:
+        return content
+    if not isinstance(payload, dict):
+        return content
+    bv = payload.get("backend_verification")
+    if not isinstance(bv, dict):
+        return content
+    facts = bv.get("facts")
+    has_abs = isinstance(facts, dict) and facts.get("condition_review_assessment") == "ABSENT"
+    if "prohibited_clause_found" not in bv and not has_abs:
+        return content
+    bv.pop("prohibited_clause_found", None)
+    gates = bv.get("gates")
+    if isinstance(gates, dict) and "absence_verified" in gates:
+        gates["absence_verified"] = False
+    if has_abs:
+        facts["condition_review_assessment"] = "PRESENT" if (digest[1] % 2 == 0) else "UNCERTAIN"
+    return json.dumps(payload, ensure_ascii=False, allow_nan=False)
+
+
 def to_evidence_first_record(rec: dict[str, Any]) -> dict[str, Any]:
     """Rewrite semantic SFT record so quotes (`evidence`) precede reasoning and verdict."""
     meta = rec.get("metadata", {})
@@ -206,6 +276,8 @@ def to_evidence_first_record(rec: dict[str, Any]) -> dict[str, Any]:
         content = msg.get("content", "")
         if role == "system" and isinstance(content, str):
             new_msgs.append({**msg, "content": _reorder_system_schema_evidence_first(content)})
+        elif role == "user" and isinstance(content, str):
+            new_msgs.append({**msg, "content": _mask_prohibited_user_json(content, meta)})
         elif role == "assistant" and isinstance(content, str):
             try:
                 parsed = json.loads(content)
@@ -226,6 +298,54 @@ def _fdr_present_item_count(row: dict[str, Any]) -> int:
     text = row.get("text", "")
     asst = text.split("<|im_start|>assistant\n")[-1]
     return asst.count('"PRESENT"') + asst.count('"UNCERTAIN"')
+
+
+def _order_lkt_criterion_bucket(
+    bucket: list[dict[str, Any]],
+    *,
+    label: str,
+    prioritize_hard: bool,
+    rng: random.Random,
+) -> list[dict[str, Any]]:
+    """Deduplicate by group_id wave-by-wave and prioritize hard negatives within each wave."""
+    by_gid: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in bucket:
+        meta = row.get("metadata", {})
+        gid = str(meta.get("group_id") or meta.get("case_id") or id(row))
+        by_gid[gid].append(row)
+
+    def _score(r: dict[str, Any]) -> int:
+        if "hard_score" in r:
+            return int(r["hard_score"])
+        return _hard_negative_score(r.get("text", ""), r.get("metadata", {}))
+
+    for sub in by_gid.values():
+        rng.shuffle(sub)
+        if prioritize_hard and label in {"SATISFIED", "ADVERSE_UNSUPPORTED", "UNKNOWN"}:
+            sub.sort(key=_score, reverse=True)
+
+    max_waves = max((len(sub) for sub in by_gid.values()), default=0)
+    ordered: list[dict[str, Any]] = []
+    gid_keys = list(by_gid.keys())
+    for wave_idx in range(max_waves):
+        wave = [by_gid[g][wave_idx] for g in gid_keys if wave_idx < len(by_gid[g])]
+        rng.shuffle(wave)
+        if prioritize_hard and label in {"SATISFIED", "ADVERSE_UNSUPPORTED"}:
+            hard = sorted([r for r in wave if _score(r) > 0], key=_score, reverse=True)
+            easy = [r for r in wave if _score(r) == 0]
+            mixed: list[dict[str, Any]] = []
+            hi, ei = 0, 0
+            while hi < len(hard) or ei < len(easy):
+                for _ in range(3):
+                    if hi < len(hard):
+                        mixed.append(hard[hi])
+                        hi += 1
+                if ei < len(easy):
+                    mixed.append(easy[ei])
+                    ei += 1
+            wave = mixed
+        ordered.extend(wave)
+    return ordered
 
 
 def balance_token_filtered_v32(
@@ -250,10 +370,18 @@ def balance_token_filtered_v32(
         by_key: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in pool:
             by_key[_strat_key(row.get("metadata", {}), trim_key)].append(row)
-        for bucket in by_key.values():
-            rng.shuffle(bucket)
-            if prioritize_dense_fdr and label == "FDR_PRESENT":
-                bucket.sort(key=_fdr_present_item_count, reverse=True)
+        for k, bucket in by_key.items():
+            if trim_key == "lkt_criterion":
+                by_key[k] = _order_lkt_criterion_bucket(
+                    bucket,
+                    label=label,
+                    prioritize_hard=prioritize_dense_fdr,
+                    rng=rng,
+                )
+            else:
+                rng.shuffle(bucket)
+                if prioritize_dense_fdr and label == "FDR_PRESENT":
+                    bucket.sort(key=_fdr_present_item_count, reverse=True)
         keys = sorted(by_key)
         rng.shuffle(keys)
         taken = 0
