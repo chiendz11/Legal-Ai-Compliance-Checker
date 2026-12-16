@@ -562,7 +562,14 @@ def test_full_document_review_splits_prohibited_clause_into_smaller_batches(
 
 
 def test_semantic_instructions_disallow_satisfied_on_unfilled_placeholders():
-    assert PROMPT_VERSION == "C07_SEMANTIC_V26"
+    from legal_checker.modules.compliance.llm_observations import (
+        INSTRUCTIONS_CONDITIONAL_DEFAULT,
+        INSTRUCTIONS_MANDATORY_CONTENT,
+        INSTRUCTIONS_PROHIBITED_CLAUSE,
+        instructions_for_criterion,
+    )
+
+    assert PROMPT_VERSION == "C07_SEMANTIC_V27"
     # A problem outside the criterion never changes its answer, in any of the four findings.
     assert "PHẠM VI TIÊU CHÍ" in INSTRUCTIONS
     assert "EVIDENCE-FIRST" in INSTRUCTIONS
@@ -572,6 +579,18 @@ def test_semantic_instructions_disallow_satisfied_on_unfilled_placeholders():
     assert "mới không đề xuất SATISFIED" in INSTRUCTIONS
     assert "chỉ đánh giá nội dung điều khoản đang xét" in INSTRUCTIONS
     assert "ô trống ở trường điền khác" in INSTRUCTIONS
+    assert (
+        instructions_for_criterion({"loai_kiem_tra": "PROHIBITED_CLAUSE"})
+        is INSTRUCTIONS_PROHIBITED_CLAUSE
+    )
+    assert (
+        instructions_for_criterion({"loai_kiem_tra": "NOI_DUNG_BAT_BUOC"})
+        is INSTRUCTIONS_MANDATORY_CONTENT
+    )
+    assert (
+        instructions_for_criterion({"loai_kiem_tra": "DOI_CHIEU_CO_DIEU_KIEN"})
+        is INSTRUCTIONS_CONDITIONAL_DEFAULT
+    )
 
 
 @pytest.mark.parametrize(

@@ -68,28 +68,33 @@ def select_fdr_absent_fallbacks(
     *,
     client_configured: bool,
     escalation_configured: bool = False,
+    risk_signal_cids: set[str] | None = None,
+    consistency_signal_cids: set[str] | None = None,
 ) -> tuple[dict[str, Observation], dict[str, Observation]]:
-    """Defer FDR ABSENT observations that have selected C06 witnesses to semantic verification."""
+    """Defer FDR ABSENT observations with C06 witnesses or risk/consistency signals to C07."""
     fdr_absent_predicates = {
         cid
         for cid, dec in (fdr_decisions or {}).items()
         if dec.get("review_target") == "LEGAL_PREDICATE" and dec.get("assessment") == "ABSENT"
     }
+    signal_cids = (risk_signal_cids or set()) | (consistency_signal_cids or set())
+    defer_cids = selected_cids | signal_cids
     prohibited_fallbacks = {}
     if client_configured or escalation_configured:
         prohibited_fallbacks = {
             o.tieu_chi_id: o
             for o in document_observations
             if o.proposed_finding == "SATISFIED"
-            and o.tieu_chi_id in selected_cids
+            and o.tieu_chi_id in defer_cids
             and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra") == "PROHIBITED_CLAUSE"
         }
     mandatory_fallbacks = {}
-    if client_configured:
+    if client_configured or escalation_configured:
+        mandatory_cids = defer_cids if client_configured else signal_cids
         mandatory_fallbacks = {
             o.tieu_chi_id: o
             for o in document_observations
-            if o.tieu_chi_id in selected_cids
+            if o.tieu_chi_id in mandatory_cids
             and o.tieu_chi_id in fdr_absent_predicates
             and o.prompt_version != "VISUAL_SOURCE_INSPECTION_20261108"
             and knowledge.criteria[o.tieu_chi_id].get("loai_kiem_tra") != "PROHIBITED_CLAUSE"
@@ -120,6 +125,8 @@ def resolve_fdr_fallback_observation(
     row_err: str | None,
     prohibited_fallbacks: dict[str, Observation],
     mandatory_fallbacks: dict[str, Observation],
+    risk_signal_cids: set[str] | None = None,
+    consistency_signal_cids: set[str] | None = None,
 ) -> Observation:
     """Keep grounded semantic findings on deferred FDR criteria; fall back to FDR otherwise.
 
@@ -130,8 +137,13 @@ def resolve_fdr_fallback_observation(
     deferred = obs.tieu_chi_id in prohibited_fallbacks or obs.tieu_chi_id in mandatory_fallbacks
     if deferred and row_err is not None and row_err not in CONTENT_WAS_FOUND:
         return obs
+    has_adverse_signal = obs.tieu_chi_id in (
+        (risk_signal_cids or set()) | (consistency_signal_cids or set())
+    )
     if obs.tieu_chi_id in prohibited_fallbacks:
         if row_err is None and obs.proposed_finding in {"VIOLATED", "UNKNOWN"}:
+            return obs
+        if row_err == "ADVERSE_EVIDENCE_NOT_SUPPORTED" and has_adverse_signal:
             return obs
         return _explained_by(prohibited_fallbacks[obs.tieu_chi_id], obs, row_err)
     if obs.tieu_chi_id in mandatory_fallbacks:
@@ -652,6 +664,7 @@ class IntegratedModulesSource:
             )
 
             consistency_candidates: dict[tuple[str, str], list[str]] = {}
+            consistency_signal_cids: set[str] = set()
             chunk_map = {c.doan_id: c for c in chunks}
             stub_request = ReasoningRequest(
                 **ctx.model_dump(),
@@ -675,13 +688,16 @@ class IntegratedModulesSource:
                 for crit in knowledge.criteria_for(req.requirement_version_id):
                     cid = crit["tieu_chi_id"]
                     sel_ids = selected_by_key.get((req.yeu_cau_ca_id, cid), {})
-                    _, _, _, _, extra_ids = build_consistency_context(
+                    _, scoped_conflicts, _, matched_signals, extra_ids = build_consistency_context(
                         stub_request, profile, sel_ids, crit
                     )
+                    if scoped_conflicts or matched_signals:
+                        consistency_signal_cids.add(cid)
                     room = max(0, 10 - len(sel_ids))
                     add_ids = [d for d in extra_ids if d in chunk_map and d not in sel_ids][:room]
                     if add_ids:
                         consistency_candidates[(req.yeu_cau_ca_id, cid)] = add_ids
+            prepared["consistency_signal_cids"] = consistency_signal_cids
             if consistency_candidates:
                 retrieval = add_review_candidates(
                     ctx,
@@ -757,6 +773,8 @@ class IntegratedModulesSource:
             selected_cids = {
                 r.tieu_chi_id for r in retrieval if r.duoc_chon and r.giai_doan == "FINAL"
             }
+            risk_signal_cids = set((prepared.get("document_risk_signals") or {}).keys())
+            consistency_signal_cids = set(prepared.get("consistency_signal_cids") or ())
             prohibited_fallbacks, mandatory_fallbacks = select_fdr_absent_fallbacks(
                 document_observations,
                 selected_cids,
@@ -764,6 +782,8 @@ class IntegratedModulesSource:
                 knowledge,
                 client_configured=client is not None,
                 escalation_configured=escalation_client is not None,
+                risk_signal_cids=risk_signal_cids,
+                consistency_signal_cids=consistency_signal_cids,
             )
             deferred_to_semantic = set(prohibited_fallbacks) | set(mandatory_fallbacks)
             if deferred_to_semantic:
@@ -904,6 +924,8 @@ class IntegratedModulesSource:
                         row_err=row_err,
                         prohibited_fallbacks=prohibited_fallbacks,
                         mandatory_fallbacks=mandatory_fallbacks,
+                        risk_signal_cids=risk_signal_cids,
+                        consistency_signal_cids=consistency_signal_cids,
                     )
                 )
             from legal_checker.modules.compliance.language_check import apply_language_check

@@ -6,7 +6,6 @@ from copy import deepcopy
 import pytest
 from legal_checker.modules.compliance.criterion_reasoner import reason
 from legal_checker.modules.compliance.llm_observations import (
-    INSTRUCTIONS,
     LLMObservationProvider,
 )
 from legal_checker.modules.compliance.reviewed_observations import (
@@ -462,9 +461,13 @@ def test_model_prompt_injection_is_passed_only_as_untrusted_chunk_data(reasoning
         "external_evidence_ids": [],
         "candidate_facts": [],
     }
+    from legal_checker.modules.compliance.llm_observations import instructions_for_criterion
+
     client = FakeClient([proposal])
     batch = LLMObservationProvider(client).analyze(ReasoningRequest.model_validate(data), knowledge)
-    assert client.calls[0][1]["instructions"] == INSTRUCTIONS
+    assert client.calls[0][1]["instructions"] == instructions_for_criterion(
+        knowledge.criteria["CRITERION_1"]
+    )
     assert client.calls[0][1]["payload"]["selected_contract_evidence"][0]["noi_dung"] == instruction
     assert not batch.observations[0].gates.source_verified
 
