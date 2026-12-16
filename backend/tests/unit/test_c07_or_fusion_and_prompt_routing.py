@@ -133,9 +133,7 @@ def test_resolve_fdr_fallback_keeps_unknown_on_unsupported_prohibited_when_signa
 
     # Without risk/consistency signals: keeps baseline revert to FDR SATISFIED.
     assert (
-        resolve_fdr_fallback_observation(
-            sem_open, row_err="ADVERSE_EVIDENCE_NOT_SUPPORTED", **kw
-        )
+        resolve_fdr_fallback_observation(sem_open, row_err="ADVERSE_EVIDENCE_NOT_SUPPORTED", **kw)
         is fdr_prohib
     )
     # With risk_signal_cids: stays UNKNOWN for lawyer review instead of hiding a flagged risk.
