@@ -27,11 +27,11 @@ from scripts.rebalance_c07_sft_dataset import (
 )
 
 DPO_TRAIN_POOL_CAPS: tuple[tuple[str, int, str], ...] = (
-    ("SATISFIED", 420, "lkt_criterion"),
+    ("SATISFIED", 480, "lkt_criterion"),
     ("UNKNOWN", 360, "lkt_criterion"),
     ("VIOLATED", 360, "lkt_criterion"),
     ("MISSING", 100, "lkt_criterion"),
-    ("ADVERSE_UNSUPPORTED", 100, "lkt_criterion"),
+    ("ADVERSE_UNSUPPORTED", 180, "lkt_criterion"),
     ("ADVERSE_SUPPORTED", 100, "lkt_criterion"),
     ("ADVERSE_UNCERTAIN", 40, "lkt_criterion"),
 )
@@ -99,13 +99,33 @@ def _extract_pred_verdict(task: str, text: str) -> tuple[str | None, bool]:
     return None, False
 
 
+_PRIORITY_0_TRANSITIONS = frozenset(
+    {
+        "SATISFIED->VIOLATED",
+        "UNKNOWN->VIOLATED",
+        "MISSING->VIOLATED",
+        "VIOLATED->SATISFIED",
+        "UNSUPPORTED->SUPPORTED",
+        "SUPPORTED->UNSUPPORTED",
+    }
+)
+_PRIORITY_1_TRANSITIONS = frozenset(
+    {
+        "VIOLATED->UNKNOWN",
+        "VIOLATED->MISSING",
+        "UNCERTAIN->SUPPORTED",
+        "SUPPORTED->UNCERTAIN",
+    }
+)
+
+
 def select_best_rejected(
     task: str,
     gold_verdict: str,
     candidates: list[str],
 ) -> tuple[str | None, str]:
-    """Pick the highest-signal wrong on-policy candidate (preferring valid-JSON wrong verdicts)."""
-    valid_wrong: list[tuple[str, str]] = []
+    """Pick the highest-signal wrong on-policy candidate, prioritizing VIOLATED FP/FN mistakes."""
+    valid_wrong: list[tuple[int, str, str]] = []
     invalid_wrong: list[str] = []
     for cand in candidates:
         cand_s = (cand or "").strip()
@@ -113,12 +133,19 @@ def select_best_rejected(
             continue
         pred, ok = _extract_pred_verdict(task, cand_s)
         if ok and pred != gold_verdict:
-            valid_wrong.append((cand_s, f"{gold_verdict}->{pred}"))
+            trans = f"{gold_verdict}->{pred}"
+            prio = (
+                0
+                if trans in _PRIORITY_0_TRANSITIONS
+                else (1 if trans in _PRIORITY_1_TRANSITIONS else 2)
+            )
+            valid_wrong.append((prio, cand_s, trans))
         elif not ok:
             invalid_wrong.append(cand_s)
     if valid_wrong:
-        # Prefer boundary confusions between SATISFIED/UNKNOWN/VIOLATED over generic errors.
-        return valid_wrong[0]
+        valid_wrong.sort(key=lambda item: item[0])
+        _, cand_s, trans = valid_wrong[0]
+        return cand_s, trans
     if invalid_wrong:
         return invalid_wrong[0], f"{gold_verdict}->INVALID_JSON"
     return None, "ALL_CORRECT"
@@ -208,7 +235,7 @@ def main() -> None:
     parser.add_argument("--api-key", required=True)
     parser.add_argument("--model", default="legal-c07-v33")
     parser.add_argument("--tokenizer", default="Qwen/Qwen3-14B")
-    parser.add_argument("--max-prompt-tokens", type=int, default=14500)
+    parser.add_argument("--max-prompt-tokens", type=int, default=14000)
     parser.add_argument("--n-samples", type=int, default=3)
     parser.add_argument("--temperature", type=float, default=0.6)
     parser.add_argument("--max-tokens", type=int, default=2048)

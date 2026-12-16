@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import hashlib
 import json
 import math
 import os
@@ -220,8 +221,12 @@ def main() -> None:
     eval_items = _tokenize_pairs(eval_rows, text_tok, args.max_seq_length)
     assert len(train_items) >= 50, f"Too few DPO train items: {len(train_items)}"
 
-    # 1. Precompute exact LoRA v3.3 reference log-probs (cached to Drive for instant resume!)
-    ref_cache_dir = args.pairs_dir / "_ref_cache_v33"
+    # 1. Precompute exact SFT reference log-probs (cached per adapter SHA-256 prefix)
+    h = hashlib.sha256()
+    with (args.base_adapter_dir / "adapter_model.safetensors").open("rb") as fh:
+        for chunk in iter(lambda: fh.read(4 * 1024 * 1024), b""):
+            h.update(chunk)
+    ref_cache_dir = args.pairs_dir / f"_ref_cache_{h.hexdigest()[:12]}"
     train_refs = _precompute_ref(
         model, train_items, args.max_seq_length, device, ref_cache_dir / "train_refs.json", "TRAIN"
     )

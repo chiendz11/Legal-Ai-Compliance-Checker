@@ -200,6 +200,13 @@ def test_instructions_for_criterion_routes_compact_few_shot_prompts():
         assert "VÍ DỤ ĐỐI CHIẾU" in prompt
         assert "VIOLATED" in prompt and "SATISFIED" in prompt
         assert not re.search(r"\bTC_PV_", prompt)
+        examples = re.findall(r"-> (\{.*?\n.*?\[\]\})", prompt, flags=re.DOTALL)
+        assert examples
+        from legal_checker.modules.compliance.llm_contracts import SemanticProposal
+
+        for raw_json in examples:
+            parsed = SemanticProposal.model_validate_json(raw_json)
+            assert parsed.evidence and parsed.evidence[0].doan_id == "D1"
 
 
 def test_provider_analyze_and_repair_send_routed_instructions(reasoning_case):

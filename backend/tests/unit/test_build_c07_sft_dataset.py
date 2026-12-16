@@ -88,6 +88,27 @@ def test_build_semantic_target_aligns_quotes_and_rejects_ungrounded_satisfied():
     assert res["proposed_finding"] == "SATISFIED"
     assert res["missing_conditions"] == []
     assert res["evidence"][0]["quote_id"] == "Q1"
+    assert "Gợi ý sửa:" not in res["giai_thich"]
+
+    violated_gold = {
+        "disposition": "ASSESSED",
+        "finding": "VIOLATED",
+        "reason": "Điều khoản cho phép Bên Bán tự ý thay đổi giá bán căn hộ.",
+        "evidence": [{"page": 3, "quote": "Bên Bán không được tự ý thay đổi giá bán căn hộ"}],
+    }
+    res_vio = build_semantic_target(
+        {
+            **payload,
+            "decision_rules": {
+                "SATISFIED": {"conditions": {"predicate": "Không tự ý tăng giá bán căn hộ"}}
+            },
+        },
+        violated_gold,
+    )
+    assert res_vio is not None
+    assert res_vio["proposed_finding"] == "VIOLATED"
+    assert res_vio["missing_conditions"] == []
+    assert "Gợi ý sửa:" in res_vio["giai_thich"]
 
     # Compact ORDERED_QUOTE_LINES_V1 shape: [[quote_id, text], [None, "..."]]
     compact_payload = {

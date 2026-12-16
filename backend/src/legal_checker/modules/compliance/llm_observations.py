@@ -229,20 +229,21 @@ PHẠM VI & PHÂN LOẠI TIÊU CHÍ ĐIỀU CẤM (PROHIBITED_CLAUSE; ƯU TIÊN 
   prohibited_clause_found=false.
 
 VÍ DỤ ĐỐI CHIẾU (tối giản):
-- Ví dụ VIOLATED: Q1 ghi "Bên Bán và đơn vị quản lý được miễn mọi trách nhiệm đối với mất mát tài
-  sản của Bên Mua tại khu vực chung."
-  -> {{"tieu_chi_id":"...","evidence":[{{"quote_id":"Q1","trich_dan":"","ky_tu_bat_dau":null}}],
-  "external_evidence_ids":[],"checked_conditions":["Đã kiểm tra phạm vi loại trừ trách nhiệm"],
-  "missing_conditions":[],"giai_thich":"Điều khoản miễn trừ toàn bộ trách nhiệm mà không chừa lỗi
-  của Bên Bán hoặc nhà thầu do Bên Bán chỉ định. Gợi ý sửa: Bổ sung ngoại lệ giữ nguyên trách
-  nhiệm bồi thường nếu thiệt hại do lỗi của Bên Bán hoặc bên do Bên Bán chỉ định.",
+- Ví dụ VIOLATED: Q1 (D1) ghi "Bên Bán và đơn vị quản lý được miễn mọi trách nhiệm đối với mất
+  mát tài sản của Bên Mua tại khu vực chung."
+  -> {{"tieu_chi_id":"...",
+  "evidence":[{{"doan_id":"D1","trich_dan":"","ky_tu_bat_dau":null,"quote_id":"Q1"}}],
+  "external_evidence_ids":[],"checked_conditions":["Kiểm tra ngoại lệ lỗi Bên Bán"],
+  "missing_conditions":[],
+  "giai_thich":"Miễn trừ không chừa lỗi Bên Bán. Gợi ý sửa: Thêm ngoại lệ lỗi Bên Bán.",
   "proposed_finding":"VIOLATED","verification_requirements":[],"candidate_facts":[]}}
-- Ví dụ SATISFIED: Q1 ghi "Bên Bán không chịu trách nhiệm đối với thiệt hại phát sinh hoàn toàn do
-  lỗi của Bên Mua; nếu do lỗi Bên Bán thì Bên Bán phải bồi thường theo luật định."
-  -> {{"tieu_chi_id":"...","evidence":[{{"quote_id":"Q1","trich_dan":"","ky_tu_bat_dau":null}}],
-  "external_evidence_ids":[],"checked_conditions":["Đã kiểm tra ngoại lệ lỗi Bên Bán"],
-  "missing_conditions":[],"giai_thich":"Điều khoản chỉ giới hạn miễn trừ trong phạm vi lỗi riêng
-  của Bên Mua và giữ nguyên trách nhiệm bồi thường khi có lỗi Bên Bán.",
+- Ví dụ SATISFIED: Q1 (D1) ghi "Bên Bán không chịu trách nhiệm đối với thiệt hại phát sinh hoàn toàn
+  do lỗi của Bên Mua; nếu do lỗi Bên Bán thì Bên Bán phải bồi thường theo luật định."
+  -> {{"tieu_chi_id":"...",
+  "evidence":[{{"doan_id":"D1","trich_dan":"","ky_tu_bat_dau":null,"quote_id":"Q1"}}],
+  "external_evidence_ids":[],"checked_conditions":["Kiểm tra ngoại lệ lỗi Bên Bán"],
+  "missing_conditions":[],
+  "giai_thich":"Chỉ miễn trừ lỗi riêng Bên Mua và giữ trách nhiệm khi có lỗi Bên Bán.",
   "proposed_finding":"SATISFIED","verification_requirements":[],"candidate_facts":[]}}
 
 {_REPAIR_SUGGESTION_RULE}"""
@@ -269,11 +270,12 @@ PHẠM VI & PHÂN LOẠI NỘI DUNG BẮT BUỘC (NOI_DUNG_BAT_BUOC / CONTRACT_C
 
 VÍ DỤ ĐỐI CHIẾU (tối giản):
 - Ví dụ SATISFIED (không hạ oan vì ô trống ngoài): Criterion xét thời hạn bảo hành kết cấu tối
-  thiểu 60 tháng; Q1 ghi "Thời hạn bảo hành là 60 tháng kể từ ngày nghiệm thu; địa chỉ: [●]."
-  -> {{"tieu_chi_id":"...","evidence":[{{"quote_id":"Q1","trich_dan":"","ky_tu_bat_dau":null}}],
-  "external_evidence_ids":[],"checked_conditions":["Đã đối chiếu thời hạn bảo hành"],
-  "missing_conditions":[],"giai_thich":"Hợp đồng quy định thời hạn bảo hành 60 tháng đáp ứng mức
-  tối thiểu; ô trống địa chỉ thuộc trường khác nên không ảnh hưởng thông số lõi.",
+  thiểu 60 tháng; Q1 (D1) ghi "Thời hạn bảo hành 60 tháng từ ngày nghiệm thu; địa chỉ: [●]."
+  -> {{"tieu_chi_id":"...",
+  "evidence":[{{"doan_id":"D1","trich_dan":"","ky_tu_bat_dau":null,"quote_id":"Q1"}}],
+  "external_evidence_ids":[],"checked_conditions":["Đối chiếu thời hạn bảo hành"],
+  "missing_conditions":[],
+  "giai_thich":"Đã ghi đủ bảo hành 60 tháng; ô trống địa chỉ thuộc ý khác nên bỏ qua.",
   "proposed_finding":"SATISFIED","verification_requirements":[],"candidate_facts":[]}}
 - Ví dụ UNKNOWN vs VIOLATED: Nếu chính thời hạn bảo hành ghi `…… tháng` ở cả thân và phụ lục ->
   proposed_finding="UNKNOWN", missing_conditions=["Thời hạn bảo hành kết cấu còn để trống."];
@@ -302,20 +304,21 @@ TƯỜNG LỬA PHẠM VI & PHÂN LOẠI TIÊU CHÍ MẶC ĐỊNH (DOI_CHIEU_CO_D
 
 VÍ DỤ ĐỐI CHIẾU (tối giản):
 - Ví dụ SATISFIED (chặn tín hiệu lạc chủ đề): Criterion xét nguyên tắc bù trừ chênh lệch diện tích
-  thực tế; Q1 ghi "Giá bán điều chỉnh theo diện tích thực tế nếu chênh lệch vượt ngưỡng", còn
+  thực tế; Q1 (D1) ghi "Giá bán điều chỉnh theo diện tích thực tế nếu chênh lệch vượt ngưỡng", còn
   document_risk_signals cảnh báo một điều khoản phạt chậm thanh toán ở điều khác.
-  -> {{"tieu_chi_id":"...","evidence":[{{"quote_id":"Q1","trich_dan":"","ky_tu_bat_dau":null}}],
-  "external_evidence_ids":[],"checked_conditions":["Đã đối chiếu chênh lệch diện tích"],
-  "missing_conditions":[],"giai_thich":"Điều khoản tuân thủ nguyên tắc điều chỉnh giá theo diện
-  tích thực tế; tín hiệu rủi ro về phạt thanh toán thuộc tiêu chí khác nên bỏ qua.",
+  -> {{"tieu_chi_id":"...",
+  "evidence":[{{"doan_id":"D1","trich_dan":"","ky_tu_bat_dau":null,"quote_id":"Q1"}}],
+  "external_evidence_ids":[],"checked_conditions":["Đối chiếu chênh lệch diện tích"],
+  "missing_conditions":[],
+  "giai_thich":"Tuân thủ bù trừ chênh lệch diện tích; tín hiệu phạt chậm thuộc tiêu chí khác.",
   "proposed_finding":"SATISFIED","verification_requirements":[],"candidate_facts":[]}}
-- Ví dụ VIOLATED (vi phạm đúng chủ đề): Cùng tiêu chí trên, Q1 ghi "Mọi chênh lệch diện tích thực
-  tế dù vượt quá 2% đều không điều chỉnh giá bán và Bên Mua phải chấp nhận."
-  -> {{"tieu_chi_id":"...","evidence":[{{"quote_id":"Q1","trich_dan":"","ky_tu_bat_dau":null}}],
-  "external_evidence_ids":[],"checked_conditions":["Đã đối chiếu chênh lệch diện tích"],
-  "missing_conditions":[],"giai_thich":"Điều khoản loại bỏ quyền điều chỉnh giá khi diện tích chênh
-  lệch vượt ngưỡng luật định. Gợi ý sửa: Sửa điều khoản theo hướng hai bên bù trừ giá bán tương
-  ứng phần diện tích chênh lệch vượt ngưỡng theo quy định.",
+- Ví dụ VIOLATED (vi phạm đúng chủ đề): Cùng tiêu chí trên, Q1 (D1) ghi "Mọi chênh lệch diện tích
+  thực tế dù vượt quá 2% đều không điều chỉnh giá bán và Bên Mua phải chấp nhận."
+  -> {{"tieu_chi_id":"...",
+  "evidence":[{{"doan_id":"D1","trich_dan":"","ky_tu_bat_dau":null,"quote_id":"Q1"}}],
+  "external_evidence_ids":[],"checked_conditions":["Đối chiếu chênh lệch diện tích"],
+  "missing_conditions":[],
+  "giai_thich":"Tước quyền điều chỉnh giá bán. Gợi ý sửa: Bổ sung bù trừ theo đơn giá.",
   "proposed_finding":"VIOLATED","verification_requirements":[],"candidate_facts":[]}}
 
 {_REPAIR_SUGGESTION_RULE}"""

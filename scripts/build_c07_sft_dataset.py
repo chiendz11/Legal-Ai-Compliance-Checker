@@ -403,6 +403,17 @@ def build_semantic_target(
 
     checked = _build_checked_conditions(payload, evidence, ext_ids)
     missing_conds = [] if finding in {"SATISFIED", "VIOLATED"} else [reason[:220]]
+    explanation = reason
+    if finding == "VIOLATED" and "Gợi ý sửa:" not in reason:
+        sat_pred = _extract_rule_predicate(
+            (payload.get("decision_rules") or {}).get("SATISFIED") or {}
+        )[:120].strip(" .;")
+        repair_hint = (
+            f"Gợi ý sửa: Điều chỉnh điều khoản tương ứng trong hợp đồng để đáp ứng yêu cầu: {sat_pred}."
+            if sat_pred
+            else "Gợi ý sửa: Điều chỉnh hoặc lược bỏ nội dung trái quy định tại điều khoản này để bảo đảm phù hợp yêu cầu của tiêu chí."
+        )
+        explanation = f"{reason.rstrip()} {repair_hint}"
 
     target = {
         "tieu_chi_id": criterion_id,
@@ -410,7 +421,7 @@ def build_semantic_target(
         "external_evidence_ids": ext_ids,
         "checked_conditions": checked,
         "missing_conditions": missing_conds,
-        "giai_thich": reason,
+        "giai_thich": explanation,
         "proposed_finding": finding,
         "verification_requirements": [],
         "candidate_facts": [],
